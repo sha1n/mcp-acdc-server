@@ -3,7 +3,7 @@ module github.com/sha1n/mcp-acdc-server
 go 1.27.0
 
 require (
-	github.com/blevesearch/bleve/v2 v2.6.3
+	github.com/blevesearch/bleve/v2 v2.6.4
 	github.com/blevesearch/bleve_index_api v1.4.1
 	github.com/bmatcuk/doublestar/v4 v4.10.7
 	github.com/chromedp/cdproto v0.160.12
