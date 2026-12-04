@@ -9,13 +9,13 @@ import (
 	"github.com/sha1n/mcp-acdc-server/internal/testutil/slogtext"
 	"github.com/sha1n/mcp-acdc-server/tests/integration/testkit"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
-// The shared server ends a cancelled stream with a result, which reaches the
-// host only after the server consumed the cancellation, so the proxy wrote it
-// whole. The response to a later request is the first line after the loss:
-// an announcement would precede it.
+// The shared server sends nothing for a cancelled stream. It reads a
+// session's lines in order, so the answer to a later request shows it
+// consumed the cancellation, which the proxy therefore wrote whole. The
+// response to a request after the loss is the first line: an announcement
+// would precede it.
 func TestSessionListenRepair_CancelledStreamIsNotReissuedAndNothingIsAnnounced(t *testing.T) {
 	deadline := time.Now().Add(testkit.SharedServerDeadline)
 	h := testkit.NewSharedServerHarness(t)
@@ -26,9 +26,7 @@ func TestSessionListenRepair_CancelledStreamIsNotReissuedAndNothingIsAnnounced(t
 	l.WriteLine(modernListen(listenID))
 	readAcknowledgement(t, l, listenID)
 	l.WriteLine(cancelRequest(listenID))
-	end := decodeHostLine(t, l.ReadLine())
-	require.True(t, end.answers(listenID), "the cancelled stream ends: %s", end.raw)
-	require.Nil(t, end.Error, "the stream ends with a result: %s", end.raw)
+	requireNextLineAnswersALaterRequest(t, l, `"after-cancel"`)
 	h.StopSharedServers()
 	awaitStderrRecords(t, l, slogtext.Record{"level": "WARN", "msg": crashWarningMessage}, 1, deadline)
 

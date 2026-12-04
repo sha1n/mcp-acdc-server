@@ -28,9 +28,6 @@ type occurrence struct {
 	// line is kept for a listen request, re-issued verbatim, and for a
 	// handshake request, replayed verbatim once it is in effect.
 	line []byte
-	// cancelled takes a listen stream out of the open set, but the
-	// occurrence stays outstanding until its ending response consumes it.
-	cancelled bool
 	// acknowledged records that the host saw the stream's acknowledgement,
 	// so the one of a re-issue must not reach it again.
 	acknowledged bool
@@ -104,17 +101,21 @@ func (l *ledger) cancellationTarget(line decodedLine) *occurrence {
 	if !ok || key.unmatchable {
 		return nil
 	}
-	return l.oldest(func(o *occurrence) bool { return o.key == key && !o.cancelled })
+	return l.oldest(func(o *occurrence) bool { return o.key == key })
 }
 
-// cancel commits a cancellation the shared server received.
+// cancel commits a cancellation the shared server received: the occurrence
+// ends there. The MCP specification has the receiver send no response for a
+// cancelled request, and go-sdk sends none on a 2026-07-28 session, so
+// neither a crash error nor a re-issue may follow. A response the server
+// wrote anyway finds no occurrence and reaches the host untracked.
 func (l *ledger) cancel(o *occurrence) {
 	if o == nil {
 		return
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	o.cancelled = true
+	l.removeLocked(o)
 }
 
 // delivery is what a server line does to the occurrence it was read for,
@@ -184,21 +185,19 @@ func (l *ledger) drain() [][]byte {
 		e = e.Next()
 		if o.kind == ordinaryRequest {
 			lines = append(lines, crashAnswer(o.id))
-		}
-		if o.kind == ordinaryRequest || o.cancelled {
 			l.removeLocked(o)
 		}
 	}
 	return lines
 }
 
-// open returns the listen streams neither ended nor cancelled, oldest first.
+// open returns the listen streams not yet ended, oldest first.
 func (l *ledger) open() []*occurrence {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var streams []*occurrence
 	for e := l.entries.Front(); e != nil; e = e.Next() {
-		if o := e.Value.(*occurrence); o.kind == listenRequest && !o.cancelled {
+		if o := e.Value.(*occurrence); o.kind == listenRequest {
 			streams = append(streams, o)
 		}
 	}

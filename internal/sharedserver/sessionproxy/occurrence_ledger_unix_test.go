@@ -105,7 +105,6 @@ func TestRun_ACancellationOfAnOrdinaryRequestKeepsANewerListenStreamWithItsId(t 
 
 	old.crash()
 
-	require.Equal(t, crashError("7"), proxy.host.readLine(), "a cancelled request is still answered")
 	recovered := proxy.server.nextConn()
 	recovered.sendReadyAs("second")
 	proxy.host.write(request("9"))
@@ -145,7 +144,10 @@ func TestRun_AnAcknowledgementHeldOnItsWayToTheHostMarksOnlyTheStreamItWasReadFo
 	require.Equal(t, announcement(promptsKind, "7"), o.host.readLine())
 }
 
-func TestRun_TheEndingResponseOfACancelledStreamLeavesItsSuccessorOpen(t *testing.T) {
+// A cancelled stream ends at its cancellation, so a response the server
+// still writes for its id ends the stream that reused that id: the host,
+// which reads ids only, takes it for that stream's end too.
+func TestRun_AResponseAfterACancellationEndsTheStreamThatReusedItsId(t *testing.T) {
 	first := listen("7", resourcesKind)
 	successor := listen("7", resourcesKind, promptsKind)
 	tests := []struct {
@@ -169,11 +171,7 @@ func TestRun_TheEndingResponseOfACancelledStreamLeavesItsSuccessorOpen(t *testin
 			recovered := proxy.server.nextConn()
 			recovered.sendReadyAs("second")
 			proxy.host.write(request("9"))
-			require.Equal(t, successor, recovered.readLine(), "the response ended the cancelled stream")
-			recovered.write(acknowledged("7", promptsKind))
-			require.Equal(t, acknowledged("7", promptsKind), proxy.host.readLine())
-			require.Equal(t, announcement(promptsKind, "7"), proxy.host.readLine())
-			require.Equal(t, request("9"), recovered.readLine())
+			require.Equal(t, request("9"), recovered.readLine(), "no stream is re-issued")
 		})
 	}
 }

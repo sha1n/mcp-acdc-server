@@ -39,7 +39,7 @@ func TestSessionRecovery_RequestIDFormsAgainstTheRealSharedServer(t *testing.T) 
 		{name: "string control", id: `"abc"`, echo: `"abc"`},
 		{name: "fraction", id: `1.5`, echo: `1`},
 		{name: "exponent", id: `1e2`, echo: `100`},
-		{name: "beyond 2^53", id: `9007199254740993`, echo: `9007199254740992`},
+		{name: "beyond 2^53", id: `9007199254740993`, echo: `9007199254740993`},
 		{name: "beyond int64", id: `1e300`},
 		{name: "beyond float64", id: `1e400`, answer: endsTheSession},
 		{name: "null", id: `null`, answer: answersNothing},

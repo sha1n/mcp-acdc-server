@@ -10,9 +10,10 @@ const crashErrorPrefix = `{"jsonrpc":"2.0","id":`
 
 const crashErrorSuffix = `,"error":{"code":-32000,"message":"shared server connection lost before a response was received"}}` + "\n"
 
-// requestKey is a request id as the shared server's go-sdk reads it: a
-// number goes through float64 and then int64, so a response may carry
-// different bytes than the request did (1.5 and 1e2 come back as 1 and 100).
+// requestKey is a request id as the shared server's go-sdk reads it: an
+// integer literal in the int64 range is exact, any other number goes through
+// float64 and then int64, so a response may carry different bytes than the
+// request did (1.5 and 1e2 come back as 1 and 100).
 type requestKey struct {
 	text   string
 	number int64
@@ -59,6 +60,9 @@ func keyOf(id json.RawMessage) (requestKey, bool) {
 		return requestKey{text: text, isText: true}, err == nil
 	case 'n', 't', 'f', '{', '[':
 		return requestKey{}, false
+	}
+	if integer, err := strconv.ParseInt(string(id), 10, 64); err == nil {
+		return requestKey{number: integer}, true
 	}
 	number, err := strconv.ParseFloat(string(id), 64)
 	if err != nil {
