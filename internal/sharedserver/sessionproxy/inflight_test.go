@@ -47,7 +47,8 @@ func TestInFlight_ClearsARequestWithTheIdTheSharedServerEchoes(t *testing.T) {
 		{name: "negative fraction", id: `-1.5`, echo: `-1`},
 		{name: "exponent", id: `1e2`, echo: `100`},
 		{name: "upper case exponent", id: `1E2`, echo: `100`},
-		{name: "beyond 2^53", id: `9007199254740993`, echo: `9007199254740992`},
+		{name: "beyond 2^53", id: `9007199254740993`, echo: `9007199254740993`},
+		{name: "int64 max", id: `9223372036854775807`, echo: `9223372036854775807`},
 		{name: "beyond int64", id: `9223372036854775808`},
 		{name: "huge exponent", id: `1e300`},
 		{name: "string", id: `"q-1"`, echo: `"q-1"`},
@@ -165,6 +166,15 @@ func TestInFlight_ClearsOnlyOnAResponseFromTheServer(t *testing.T) {
 			assert.Equal(t, []string{crashErrorLine(`1`)}, lineStrings(requests.drain()))
 		})
 	}
+}
+
+func TestInFlight_IntegersBeyond2To53DoNotMatchTheirFloatNeighbour(t *testing.T) {
+	requests := newLedger()
+	require.NotNil(t, requests.register(decodeLine([]byte(`{"id":9007199254740993,"method":"x"}`+"\n"))))
+
+	requests.deliver(requests.resolve(decodeLine([]byte(`{"id":9007199254740992,"result":{}}` + "\n"))))
+
+	assert.Equal(t, []string{crashErrorLine(`9007199254740993`)}, lineStrings(requests.drain()))
 }
 
 func TestInFlight_StringIdDoesNotMatchANumericResponse(t *testing.T) {
