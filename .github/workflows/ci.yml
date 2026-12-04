@@ -179,7 +179,9 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ secrets.DOCKERHUB_USERNAME }}/mcp-acdc-server
+          # Dependabot runs get no Actions secrets; the PR build pushes nothing, so
+          # the repository owner stands in for the Docker Hub namespace there.
+          images: ${{ secrets.DOCKERHUB_USERNAME || github.repository_owner }}/mcp-acdc-server
           tags: |
             type=ref,event=branch
             type=ref,event=pr
