@@ -113,7 +113,9 @@ func TestSessionAttribution_HandlerEntriesCarryTheReadyLineSession(t *testing.T)
 	requireToolCallFailed(t, ctx, session, &mcp.CallToolParams{Name: "read", Arguments: map[string]any{"uri": handlerAttributionMissingURI}})
 	_, err = session.GetPrompt(ctx, &mcp.GetPromptParams{Name: handlerAttributionPrompt, Arguments: map[string]string{handlerAttributionPromptArg: "world"}})
 	require.NoError(t, err)
-	_, err = session.GetPrompt(ctx, &mcp.GetPromptParams{Name: handlerAttributionPrompt})
+	// go-sdk rejects an absent required argument before the handler runs; an
+	// empty one reaches the handler, which rejects it.
+	_, err = session.GetPrompt(ctx, &mcp.GetPromptParams{Name: handlerAttributionPrompt, Arguments: map[string]string{handlerAttributionPromptArg: ""}})
 	require.Error(t, err)
 	unsearchable := handlerAttributionUnsearchableQuery()
 	requireToolCallFailed(t, ctx, session, &mcp.CallToolParams{Name: "search", Arguments: map[string]any{"query": unsearchable}})
