@@ -21,7 +21,7 @@ The server reads Markdown from a content root, splits each document into heading
 
 | Tool | Input | Returns |
 |------|-------|---------|
-| `search` | a natural-language or keyword query | ranked chunk citations: source title, chunk URI, source path, heading path, line range, score, and a highlighted snippet. With `--search-result-mode content`, the chunk body is included too. |
+| `search` | a natural-language or keyword query | ranked chunk citations: source title, chunk URI, source path, heading path, line range, score, and a highlighted snippet. With `--search-result-mode content`, the chunk body is included too. The same results are also returned as `structuredContent` matching the tool's declared `outputSchema`. |
 | `read` | a URI returned by `search` or a resource listing | the raw Markdown of a document, a single chunk, or a whole multi-part section |
 
 **Resources.** Source documents (not chunks) are listed through the MCP `resources/list` capability, with a `<scheme>://` URI, a name, a description, and the `text/markdown` MIME type.
