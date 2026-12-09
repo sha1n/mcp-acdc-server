@@ -42,7 +42,7 @@ type SearchResult struct {
 	StartLine   int
 	EndLine     int
 	Score       float64
-	Snippet     string
+	Snippet     []SnippetSpan
 	Content     string
 }
 
@@ -284,7 +284,7 @@ func (s *Service) Search(queryStr string, candidateLimit int) ([]SearchResult, e
 	searchRequest := bleve.NewSearchRequest(s.textQuery(queryStr))
 	searchRequest.Size = s.resultLimit(candidateLimit)
 	searchRequest.Fields = []string{"*"}
-	searchRequest.Highlight = bleve.NewHighlight()
+	searchRequest.IncludeLocations = true
 	searchRequest.SortBy(rankedSortOrder)
 
 	searchResult, err := s.index.Search(searchRequest)
@@ -294,27 +294,21 @@ func (s *Service) Search(queryStr string, candidateLimit int) ([]SearchResult, e
 
 	results := make([]SearchResult, 0, len(searchResult.Hits))
 	for _, hit := range searchResult.Hits {
-		snippet := fieldString(hit.Fields, domain.FieldContent)
-		if fragments, ok := hit.Fragments[domain.FieldContent]; ok && len(fragments) > 0 {
-			snippet = fragments[0]
-		}
-		if snippet == "" {
-			snippet = fieldString(hit.Fields, domain.FieldSourceTitle)
-		}
-
+		content := fieldString(hit.Fields, domain.FieldContent)
+		title := fieldString(hit.Fields, domain.FieldSourceTitle)
 		results = append(results, SearchResult{
 			ChunkID:     fieldStringOr(hit.Fields, domain.FieldChunkID, hit.ID),
 			SourceID:    fieldString(hit.Fields, domain.FieldSourceID),
 			SourceURI:   fieldString(hit.Fields, domain.FieldSourceURI),
 			ChunkURI:    fieldString(hit.Fields, domain.FieldChunkURI),
-			SourceTitle: fieldString(hit.Fields, domain.FieldSourceTitle),
+			SourceTitle: title,
 			SourcePath:  fieldString(hit.Fields, domain.FieldSourcePath),
 			HeadingPath: fieldStrings(hit.Fields, domain.FieldHeadingPath),
 			StartLine:   fieldInt(hit.Fields, domain.FieldStartLine),
 			EndLine:     fieldInt(hit.Fields, domain.FieldEndLine),
 			Score:       hit.Score,
-			Snippet:     snippet,
-			Content:     fieldString(hit.Fields, domain.FieldContent),
+			Snippet:     snippetSpans(hit.Locations, content, title),
+			Content:     content,
 		})
 	}
 

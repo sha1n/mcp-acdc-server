@@ -71,13 +71,13 @@ func TestSearchToolHandler_Success_WithResults(t *testing.T) {
 				SourceID:    "result1",
 				SourceTitle: "Result 1",
 				ChunkURI:    "acdc://result1#chunk",
-				Snippet:     "This is result 1",
+				Snippet:     []search.SnippetSpan{{Text: "This is result 1"}},
 			},
 			{
 				SourceID:    "result2",
 				SourceTitle: "Result 2",
 				ChunkURI:    "acdc://result2#chunk",
-				Snippet:     "This is result 2",
+				Snippet:     []search.SnippetSpan{{Text: "This is result 2"}},
 			},
 		},
 	}
