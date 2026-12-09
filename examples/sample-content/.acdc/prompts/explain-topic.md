@@ -11,7 +11,7 @@ arguments:
 ---
 Explain the following ACDC topic: **{{.topic}}**.
 
-Start by reading `acdc://guides/getting-started` for context on key concepts.
+Start by reading `<scheme>://guides/getting-started` for context on key concepts.
 
 {{if .depth}}Provide a **{{.depth}}** explanation.{{else}}Provide a concise overview.{{end}}
 

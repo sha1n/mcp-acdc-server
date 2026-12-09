@@ -30,17 +30,17 @@ keywords: [optional, search, terms]
 
 ### Organising Files
 
-Place resources in subdirectories to keep things tidy. The directory structure is reflected in the resource URI:
+Place resources in subdirectories to keep things tidy. The directory structure is reflected in the resource URI, where `<scheme>` is `acdc` by default and set by `--uri-scheme`:
 
 ```
 .acdc/resources/
-  guides/getting-started.md    ->  acdc://guides/getting-started
-  reference/configuration.md   ->  acdc://reference/configuration
+  guides/getting-started.md    ->  <scheme>://guides/getting-started
+  reference/configuration.md   ->  <scheme>://reference/configuration
 ```
 
 ### Cross-Referencing
 
-Link between resources using relative Markdown paths. When the server runs with `--cross-ref`, these links are automatically transformed into `acdc://` URIs so the agent can follow them:
+Link between resources using relative Markdown paths. When the server runs with `--cross-ref`, these links are automatically transformed into `<scheme>://` URIs so the agent can follow them:
 
 ```markdown
 See the [Configuration Reference](../reference/configuration.md) for details.
@@ -77,7 +77,7 @@ Prompt bodies use Go templates. Reference arguments with `{{.argName}}` and use 
 Prompts can direct the agent to read specific resources using their URI:
 
 ```
-Start by reading `acdc://guides/getting-started`.
+Start by reading `<scheme>://guides/getting-started`.
 ```
 
 ## Further Reading

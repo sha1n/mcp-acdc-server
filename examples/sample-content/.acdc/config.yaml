@@ -10,10 +10,10 @@ server:
 
     Workflow:
     1. Use the `search` tool first to find resources relevant to the user's question.
-    2. Use the `read` tool to retrieve the full content of a specific resource by its URI (e.g., `acdc://guides/getting-started`).
+    2. Use the `read` tool to retrieve the full content of a specific resource by its URI (e.g., `<scheme>://guides/getting-started`).
     3. Use prompts (like `explain-topic` or `check-config`) when the user needs guided, structured assistance.
 
-    The URI scheme defaults to `acdc://` but can be changed with the `--uri-scheme` flag.
+    `<scheme>` in example URIs stands for the server's URI scheme: `acdc` by default, or the value of the `--uri-scheme` flag. Use resource URIs exactly as returned by `search` or the resource listing.
 
 tools:
   - name: search
@@ -30,4 +30,4 @@ tools:
 
       WHEN TO USE: Use this after you have found a relevant resource URI (e.g., via the search tool or by listing resources) and need to read its full content to understand specific standards, guidelines, or instructions.
 
-      HOW IT WORKS: Provide the URI of the resource you wish to read (e.g., 'acdc://guides/getting-started.md'). The tool returns the full markdown content of the resource with frontmatter removed.
+      HOW IT WORKS: Provide the URI of the resource you wish to read without a file extension (e.g., '<scheme>://guides/getting-started', where <scheme> is `acdc` by default). The tool returns the full markdown content of the resource with frontmatter removed.

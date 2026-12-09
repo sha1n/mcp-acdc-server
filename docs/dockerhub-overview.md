@@ -84,7 +84,7 @@ Every setting is available as a CLI flag or an `ACDC_MCP_*` environment variable
 | `ACDC_MCP_TRANSPORT` | `stdio` or `sse` | `stdio` |
 | `ACDC_MCP_HOST` | Bind host (SSE only) | `0.0.0.0` |
 | `ACDC_MCP_PORT` | Bind port (SSE only) | `8080` |
-| `ACDC_MCP_URI_SCHEME` | Resource URI scheme, e.g. `acdc://guides/setup` | `acdc` |
+| `ACDC_MCP_URI_SCHEME` | Resource URI scheme, e.g. `myorg` (URIs like `myorg://guides/setup`) | `acdc` |
 | `ACDC_MCP_CROSS_REF` | Rewrite relative Markdown links into resource URIs | `false` |
 | `ACDC_MCP_SERVER_MODE` | `shared` or `session` (stdio only) | `shared` |
 | `ACDC_MCP_SHARED_SERVER_CONNECT_WAIT` | How long a session tries to reach or start a shared server | `5s` |
