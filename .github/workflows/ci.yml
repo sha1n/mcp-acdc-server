@@ -10,26 +10,27 @@ on:
     - cron: '16 6 * * 2'
 
 permissions:
-  contents: write
-  security-events: write
-  pull-requests: read
-  packages: read
+  contents: read
 
 jobs:
   changes:
     runs-on: ubuntu-latest
+    # paths-filter lists a pull request's changed files through the API.
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       src: ${{ steps.filter.outputs.src }}
       docker: ${{ steps.filter.outputs.docker }}
       dockerhub_description: ${{ steps.filter.outputs.dockerhub_description }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # A push that creates a ref has no 'before' commit, so the filter diffs
       # against the default branch named in the event payload. A branch rename
       # is such a push, and its payload still names the old branch, which no
       # longer exists. Pushes run the tests regardless, and tag pushes run the
       # docker job on their own condition.
-      - uses: dorny/paths-filter@v4
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         if: github.event.created != true
         with:
@@ -72,9 +73,9 @@ jobs:
     if: needs.changes.outputs.src == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Install dependencies
@@ -83,7 +84,7 @@ jobs:
         run: make lint
       - name: Set up Chrome
         id: setup-chrome
-        uses: browser-actions/setup-chrome@v2
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
       # Ubuntu 24.04 runners restrict unprivileged user namespaces through AppArmor,
       # which Chrome's sandbox needs; relaxing it keeps the browser tests sandboxed.
       - name: Allow the Chrome sandbox
@@ -95,7 +96,7 @@ jobs:
           ACDC_TEST_CHROME: ${{ steps.setup-chrome.outputs.chrome-path }}
           ACDC_REQUIRE_BROWSER: "1"
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: ./coverage.out
           fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
@@ -110,9 +111,9 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Run shared server tests
@@ -128,9 +129,9 @@ jobs:
     if: needs.changes.outputs.src == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Run complexity analysis
@@ -143,9 +144,9 @@ jobs:
     if: needs.changes.outputs.src == 'true' || github.event_name != 'pull_request'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Build
@@ -166,18 +167,18 @@ jobs:
       BUILD_CACHE_SCOPE: ${{ github.event_name == 'pull_request' && 'buildkit-pr' || 'buildkit' }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Log in to Docker Hub
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Extract metadata (tags, labels)
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           # Dependabot runs get no Actions secrets; the PR build pushes nothing, so
           # the repository owner stands in for the Docker Hub namespace there.
@@ -193,7 +194,7 @@ jobs:
       # fails the job instead of being pushed. Their layers stay in the builder's
       # local cache, so the multi-platform build below reuses them.
       - name: Build amd64 image for smoke test
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
@@ -228,7 +229,7 @@ jobs:
       # Exported instead of run: executing arm64 needs QEMU, and reading the ELF
       # headers already shows whether cross-compilation targeted the platform.
       - name: Export arm64 image filesystem
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/arm64
@@ -247,7 +248,7 @@ jobs:
             fi
           done
       - name: Build and push Docker image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -276,9 +277,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Update Docker Hub repository overview
-        uses: peter-evans/dockerhub-description@v5
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           # Requires a Docker Hub PAT with read/write/delete scope; the
@@ -292,6 +293,7 @@ jobs:
   status-check:
     needs: [changes, test, test-macos, complexity, windows, docker]
     if: always()
+    permissions: {}
     runs-on: ubuntu-latest
     steps:
       - name: Verify status
