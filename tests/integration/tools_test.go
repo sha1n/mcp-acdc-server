@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -116,6 +117,14 @@ description: API documentation
 # API Reference
 
 This is the API documentation content.`,
+			"blank-line-guide.md": `---
+name: Blank Line Guide
+description: Body separated from frontmatter by a blank line
+---
+
+# Blank Line Guide
+
+Guide body.`,
 		},
 	})
 	defer client.Close()
@@ -134,6 +143,17 @@ This is the API documentation content.`,
 		assert.Contains(t, text, "API Reference", "should contain resource content")
 		assert.Contains(t, text, "API documentation content", "should contain body content")
 		assert.NotContains(t, text, "---", "should strip frontmatter")
+	})
+
+	t.Run("read of full document starts at first content line", func(t *testing.T) {
+		result, err := client.CallTool(ctx, "read", map[string]any{
+			"uri": "acdc://blank-line-guide",
+		})
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		text := getTextContent(t, result)
+		assert.True(t, strings.HasPrefix(text, "# Blank Line Guide"), "full read should not start with a blank line, got %q", text)
 	})
 
 	t.Run("read with invalid URI", func(t *testing.T) {

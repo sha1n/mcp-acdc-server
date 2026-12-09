@@ -182,7 +182,7 @@ Retrieves the raw content addressed by a URI: a full source document, a single c
     }
     ```
 *   **Behavior:**
-    *   A base document URI (`<scheme>://path`) returns the full document (frontmatter stripped).
+    *   A base document URI (`<scheme>://path`) returns the full document with frontmatter stripped; the output starts at the first content line: empty and whitespace-only (space/tab) lines between the closing `---` and the content are dropped, and the first content line keeps its indentation. A document without frontmatter keeps its leading blank lines. In both cases CRLF line endings are normalized to LF.
     *   A chunk fragment URI (`<scheme>://path#fragment`) returns that chunk's content only.
     *   A section fragment URI for a split section returns all of its parts joined together.
 *   **Output:**

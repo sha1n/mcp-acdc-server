@@ -104,7 +104,8 @@ func parseFrontmatter(raw []byte, mode FrontmatterMode) (map[string]any, []byte,
 	const delimiterLength = len("---\n")
 	remainder := raw[delimiterLength:]
 	if bytes.HasPrefix(remainder, []byte("---\n")) {
-		return map[string]any{}, remainder[delimiterLength:], 3, nil
+		body, bodyStartLine := skipLeadingBlankLines(remainder[delimiterLength:], 3)
+		return map[string]any{}, body, bodyStartLine, nil
 	}
 	if bytes.Equal(remainder, []byte("---")) {
 		return map[string]any{}, nil, 3, nil
@@ -133,7 +134,22 @@ func parseFrontmatter(raw []byte, mode FrontmatterMode) (map[string]any, []byte,
 
 	body := remainder[afterDelimiter+1:]
 	bodyStartLine := bytes.Count(raw[:delimiterLength+afterDelimiter+1], []byte("\n")) + 1
+	body, bodyStartLine = skipLeadingBlankLines(body, bodyStartLine)
 	return metadata, body, bodyStartLine, nil
+}
+
+// skipLeadingBlankLines drops the complete empty or space/tab-only lines that
+// separate frontmatter from content so read output starts at the first content
+// line. The body is already LF-normalized, so only '\n' ends a line.
+func skipLeadingBlankLines(body []byte, startLine int) ([]byte, int) {
+	for {
+		end := bytes.IndexByte(body, '\n')
+		if end == -1 || len(bytes.Trim(body[:end], " \t")) != 0 {
+			return body, startLine
+		}
+		body = body[end+1:]
+		startLine++
+	}
 }
 
 func metadataString(metadata map[string]any, key string) string {
