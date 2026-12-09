@@ -76,7 +76,7 @@ func TestServeSSEServer_ServesConnectionAcceptedButNotYetPublishedWhenShutdownBe
 	case <-time.After(readyTimeout):
 		require.FailNow(t, "the inner listener never accepted the connection")
 	}
-	_, err = io.WriteString(conn, "GET /handoff HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+	_, err = io.WriteString(conn, "GET /handoff HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
 	require.NoError(t, err)
 
 	cancel()

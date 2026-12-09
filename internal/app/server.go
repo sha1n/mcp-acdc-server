@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sha1n/mcp-acdc-server/internal/auth"
 	"github.com/sha1n/mcp-acdc-server/internal/config"
+	"github.com/sha1n/mcp-acdc-server/internal/hostguard"
 	"github.com/sha1n/mcp-acdc-server/internal/webui"
 )
 
@@ -110,7 +111,9 @@ func StartSSEServer(ctx context.Context, logger *slog.Logger, s *mcp.Server, set
 // returns nil once shutdown completes. Force-closing cannot stop a handler
 // goroutine that ignores cancellation, so such a handler may still be running
 // when ServeSSEServer returns. A listen or serve failure, including one
-// observed during shutdown, is returned as an error.
+// observed during shutdown, is returned as an error. When srv.Addr binds a
+// loopback address, every request except /health must carry a loopback Host;
+// see hostguard.ForListener.
 func ServeSSEServer(ctx context.Context, logger *slog.Logger, srv *http.Server, opts ...SSEOption) error {
 	if ctx.Err() != nil {
 		return nil
@@ -128,6 +131,7 @@ func ServeSSEServer(ctx context.Context, logger *slog.Logger, srv *http.Server, 
 	requestCtx, cancelRequests := context.WithCancel(context.Background())
 	defer cancelRequests()
 	srv.BaseContext = func(net.Listener) context.Context { return requestCtx }
+	srv.Handler = hostguard.ForListener(inner.Addr(), srv.Handler, healthPath)
 	unused.install(srv)
 
 	served := make(chan error, 1)
@@ -407,6 +411,9 @@ func (o sseOptions) shutdownGraceOrDefault() time.Duration {
 	return DefaultShutdownGrace
 }
 
+// healthPath is served without authentication or Host validation.
+const healthPath = "/health"
+
 // NewSSEServer creates a new SSE server with authentication middleware
 func NewSSEServer(logger *slog.Logger, s *mcp.Server, settings *config.Settings, opts ...SSEOption) (*http.Server, error) {
 	options := newSSEOptions(opts)
@@ -417,7 +424,7 @@ func NewSSEServer(logger *slog.Logger, s *mcp.Server, settings *config.Settings,
 	}, nil)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(healthPath, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))

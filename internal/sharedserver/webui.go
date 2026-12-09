@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/sha1n/mcp-acdc-server/internal/hostguard"
 )
 
 // UIHandlerFunc builds the handler the Web UI serves, applying maxResults as
@@ -94,7 +96,7 @@ func (u *webUI) start(maxResults int) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to start the web UI: %w", err)
 	}
-	u.server = &http.Server{Handler: handler, ReadHeaderTimeout: UIReadHeaderTimeout}
+	u.server = &http.Server{Handler: hostguard.ForListener(listener.Addr(), handler), ReadHeaderTimeout: UIReadHeaderTimeout}
 	u.url = fmt.Sprintf("http://%s/ui/", listener.Addr())
 	go u.serve(u.server, listener)
 	u.logger.Info("Web UI started", "url", u.url, "max_results", maxResults)
