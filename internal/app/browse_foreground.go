@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sha1n/mcp-acdc-server/internal/config"
+	"github.com/sha1n/mcp-acdc-server/internal/hostguard"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/identity"
 	"github.com/spf13/pflag"
@@ -58,7 +59,7 @@ func listenForegroundUI(listen func() (net.Listener, error)) (net.Listener, erro
 }
 
 func serveForegroundUI(ctx context.Context, logger *slog.Logger, params RunParams, flags *pflag.FlagSet, handler http.Handler, listener net.Listener) error {
-	ui := startForegroundUI(handler, listener)
+	ui := startForegroundUI(hostguard.ForListener(listener.Addr(), handler), listener)
 	err := awaitForegroundUI(ctx, logger, params, flags, ui, listener.Addr())
 	ui.shutdown(logger, uiShutdownGrace(params))
 	return err

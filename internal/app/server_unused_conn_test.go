@@ -47,7 +47,7 @@ func TestServeSSEServer_ServesFirstRequestArrivingShortlyAfterShutdownBegins(t *
 
 	cancel()
 	time.Sleep(lateFirstRequestDelay)
-	_, err := io.WriteString(conn, "GET /late HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+	_, err := io.WriteString(conn, "GET /late HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
 	require.NoError(t, err, "the pre-dialed connection was closed before its first request was written")
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(readyTimeout)))
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)

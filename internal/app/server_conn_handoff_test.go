@@ -81,7 +81,7 @@ func TestServeSSEServer_ServesFirstRequestWhoseHandlerHasNotStartedWhenShutdownB
 
 	armed.Store(true)
 	cancel()
-	_, err := io.WriteString(conn, "GET /handoff HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+	_, err := io.WriteString(conn, "GET /handoff HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
 	require.NoError(t, err, "the last pending connection was closed before its first request was written")
 	select {
 	case <-held:
@@ -139,7 +139,7 @@ func TestServeSSEServer_ServesConnectionAcceptedButNotYetRegisteredWhenShutdownB
 	}
 	cancel()
 	releaseCancelled()
-	_, err = io.WriteString(conn, "GET /handoff HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+	_, err = io.WriteString(conn, "GET /handoff HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
 	require.NoError(t, err, "the accepted connection was closed before its first request was written")
 
 	resp := readHandoffResponse(t, conn, "a connection accepted before shutdown but registered after the window check was closed without serving its first request")
