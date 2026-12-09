@@ -83,23 +83,7 @@ func TestSearchTool_StructuredContent(t *testing.T) {
 
 func searchOutputSchema(t *testing.T, ctx context.Context, client *testkit.TestClient) *jsonschema.Resolved {
 	t.Helper()
-	tools, err := client.ListTools(ctx)
-	require.NoError(t, err)
-	for _, tool := range tools.Tools {
-		if tool.Name != "search" {
-			continue
-		}
-		require.NotNil(t, tool.OutputSchema, "search declares no outputSchema")
-		raw, err := json.Marshal(tool.OutputSchema)
-		require.NoError(t, err)
-		var schema jsonschema.Schema
-		require.NoError(t, json.Unmarshal(raw, &schema))
-		resolved, err := schema.Resolve(nil)
-		require.NoError(t, err)
-		return resolved
-	}
-	t.Fatal("search tool not listed")
-	return nil
+	return resolveSchema(t, searchOutputSchemaJSON(t, ctx, client))
 }
 
 func validatedStructuredContent(t *testing.T, schema *jsonschema.Resolved, result *mcp.CallToolResult) map[string]any {
@@ -159,4 +143,118 @@ func textOf(t *testing.T, result *mcp.CallToolResult) string {
 	}
 	t.Fatal("tool result did not contain text content")
 	return ""
+}
+
+// TestSearchTool_OutputSchemaPinned pins the advertised outputSchema so it
+// cannot be widened (nullable arrays, optional fields, non-integer lines)
+// without failing, which validating emitted successes alone cannot detect.
+func TestSearchTool_OutputSchemaPinned(t *testing.T) {
+	client := testkit.NewStdioTestClient(t, &testkit.ContentDirOptions{
+		Resources: map[string]string{"guide.md": "---\nname: Guide\ndescription: Guide\n---\n# Setup\n\nWidget.\n"},
+	})
+	defer client.Close()
+	ctx := context.Background()
+
+	raw := searchOutputSchemaJSON(t, ctx, client)
+	require.Equal(t, "object", raw["type"], "root type")
+	require.ElementsMatch(t, []any{"query", "results"}, raw["required"], "root required")
+
+	properties := schemaObject(t, raw, "properties")
+	require.Equal(t, "string", schemaObject(t, properties, "query")["type"], "query type")
+	results := schemaObject(t, properties, "results")
+	require.Equal(t, "array", results["type"], "results type must be a non-nullable array")
+
+	item := schemaObject(t, results, "items")
+	require.Equal(t, "object", item["type"], "result item type")
+	require.ElementsMatch(t, []any{
+		"uri", "sourceUri", "sourceTitle", "sourcePath", "headingPath",
+		"startLine", "endLine", "score", "snippet",
+	}, item["required"], "result required fields (content is optional)")
+
+	fields := schemaObject(t, item, "properties")
+	wantTypes := map[string]string{
+		"uri": "string", "sourceUri": "string", "sourceTitle": "string", "sourcePath": "string",
+		"headingPath": "array", "startLine": "integer", "endLine": "integer",
+		"score": "number", "snippet": "string", "content": "string",
+	}
+	require.Len(t, fields, len(wantTypes), "result properties")
+	for field, want := range wantTypes {
+		require.Equal(t, want, schemaObject(t, fields, field)["type"], "%s type", field)
+	}
+	require.Equal(t, "string", schemaObject(t, schemaObject(t, fields, "headingPath"), "items")["type"], "headingPath item type")
+
+	schema := resolveSchema(t, raw)
+	valid := func() map[string]any {
+		return map[string]any{
+			"uri": "acdc://guide#setup", "sourceUri": "acdc://guide", "sourceTitle": "Guide",
+			"sourcePath": "guide.md", "headingPath": []any{"Setup"}, "startLine": 1, "endLine": 2,
+			"score": 0.5, "snippet": "<mark>Widget</mark>",
+		}
+	}
+	require.NoError(t, schema.Validate(map[string]any{"query": "q", "results": []any{valid()}}), "baseline instance")
+
+	withContent := valid()
+	withContent["content"] = "Widget."
+	require.NoError(t, schema.Validate(map[string]any{"query": "q", "results": []any{withContent}}), "content mode instance")
+
+	invalid := []struct {
+		name   string
+		mutate func(root map[string]any, result map[string]any)
+	}{
+		{name: "null results", mutate: func(root, _ map[string]any) { root["results"] = nil }},
+		{name: "missing results", mutate: func(root, _ map[string]any) { delete(root, "results") }},
+		{name: "missing query", mutate: func(root, _ map[string]any) { delete(root, "query") }},
+		{name: "null headingPath", mutate: func(_, result map[string]any) { result["headingPath"] = nil }},
+		{name: "missing uri", mutate: func(_, result map[string]any) { delete(result, "uri") }},
+		{name: "missing snippet", mutate: func(_, result map[string]any) { delete(result, "snippet") }},
+		{name: "non-integer startLine", mutate: func(_, result map[string]any) { result["startLine"] = 1.5 }},
+		{name: "non-integer endLine", mutate: func(_, result map[string]any) { result["endLine"] = 2.5 }},
+		{name: "null content", mutate: func(_, result map[string]any) { result["content"] = nil }},
+		{name: "string score", mutate: func(_, result map[string]any) { result["score"] = "high" }},
+	}
+	for _, tt := range invalid {
+		t.Run(tt.name, func(t *testing.T) {
+			result := valid()
+			root := map[string]any{"query": "q", "results": []any{result}}
+			tt.mutate(root, result)
+			require.Error(t, schema.Validate(root), "schema accepts an instance with %s", tt.name)
+		})
+	}
+}
+
+func searchOutputSchemaJSON(t *testing.T, ctx context.Context, client *testkit.TestClient) map[string]any {
+	t.Helper()
+	tools, err := client.ListTools(ctx)
+	require.NoError(t, err)
+	for _, tool := range tools.Tools {
+		if tool.Name != "search" {
+			continue
+		}
+		require.NotNil(t, tool.OutputSchema, "search declares no outputSchema")
+		raw, err := json.Marshal(tool.OutputSchema)
+		require.NoError(t, err)
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(raw, &decoded))
+		return decoded
+	}
+	t.Fatal("search tool not listed")
+	return nil
+}
+
+func resolveSchema(t *testing.T, raw map[string]any) *jsonschema.Resolved {
+	t.Helper()
+	encoded, err := json.Marshal(raw)
+	require.NoError(t, err)
+	var schema jsonschema.Schema
+	require.NoError(t, json.Unmarshal(encoded, &schema))
+	resolved, err := schema.Resolve(nil)
+	require.NoError(t, err)
+	return resolved
+}
+
+func schemaObject(t *testing.T, parent map[string]any, key string) map[string]any {
+	t.Helper()
+	child, ok := parent[key].(map[string]any)
+	require.True(t, ok, "schema %q is not an object: %v", key, parent[key])
+	return child
 }

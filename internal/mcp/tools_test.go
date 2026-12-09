@@ -198,9 +198,10 @@ func TestReadToolHandler_Success(t *testing.T) {
 	req := &mcp.CallToolRequest{}
 	args := ReadToolArgument{URI: "acdc://test-resource"}
 
-	result, _, err := handler(ctx, req, args)
+	result, extra, err := handler(ctx, req, args)
 
 	require.NoError(t, err)
+	require.Nil(t, extra)
 	require.NotNil(t, result)
 	require.Len(t, result.Content, 1)
 
