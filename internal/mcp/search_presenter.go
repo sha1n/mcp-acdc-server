@@ -99,6 +99,32 @@ func formatSearchResults(query string, results []search.SearchResult, mode confi
 	return output.String()
 }
 
+// structuredSearchResults builds the structured counterpart of
+// formatSearchResults. Slices are always non-nil so they serialize as [], which
+// the declared outputSchema requires.
+func structuredSearchResults(query string, results []search.SearchResult, mode config.SearchResultMode) *SearchToolOutput {
+	out := &SearchToolOutput{Query: query, Results: make([]SearchResultOutput, 0, len(results))}
+	for _, result := range results {
+		entry := SearchResultOutput{
+			URI:         result.ChunkURI,
+			SourceURI:   result.SourceURI,
+			SourceTitle: result.SourceTitle,
+			SourcePath:  result.SourcePath,
+			HeadingPath: append([]string{}, result.HeadingPath...),
+			StartLine:   result.StartLine,
+			EndLine:     result.EndLine,
+			Score:       result.Score,
+			Snippet:     renderSnippet(result.Snippet),
+		}
+		if mode == config.SearchResultModeContent {
+			content := result.Content
+			entry.Content = &content
+		}
+		out.Results = append(out.Results, entry)
+	}
+	return out
+}
+
 func searchBreadcrumb(result search.SearchResult) string {
 	parts := make([]string, 0, len(result.HeadingPath)+1)
 	if result.SourcePath != "" {

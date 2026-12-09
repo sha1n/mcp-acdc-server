@@ -173,6 +173,31 @@ Performs a full-text search over indexed chunks and returns chunk citations, opt
     `<Highlighted Snippet>` is one line of plain text from the chunk (Markdown syntax removed, line breaks replaced by spaces, at most 200 characters of text plus the `…` markers for omitted text) whose only markup is `<mark>` around matches; text is not escaped.
     *If no results found, returns a descriptive message.*
 
+    The text above is the only content item. The tool also declares an `outputSchema` and returns the same results as `structuredContent`:
+    ```json
+    {
+      "query": "<query>",
+      "results": [
+        {
+          "uri": "<Chunk URI>",
+          "sourceUri": "<Source URI>",
+          "sourceTitle": "<Source Title>",
+          "sourcePath": "<Source Path>",
+          "headingPath": ["<Heading>", "..."],
+          "startLine": 1,
+          "endLine": 9,
+          "score": 1.25,
+          "snippet": "<Highlighted Snippet>",
+          "content": "<Full chunk body>"
+        }
+      ]
+    }
+    ```
+    *   `results` holds the same entries, in the same order, as the text output; it is `[]` when nothing matched.
+    *   `headingPath` is always an array, `[]` for a chunk with no enclosing heading.
+    *   `snippet` is exactly the snippet line of the text output.
+    *   `content` is present only with `ACDC_MCP_SEARCH_RESULT_MODE=content`; in `references` mode the field is omitted.
+
 ### `read`
 Retrieves the raw content addressed by a URI: a full source document, a single chunk, or a whole (possibly multi-part) section — see [Chunking and Fragment URIs](#3-chunking-and-fragment-uris-both-modes).
 

@@ -3,9 +3,11 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sha1n/mcp-acdc-server/internal/config"
 	"github.com/sha1n/mcp-acdc-server/internal/domain"
@@ -23,6 +25,50 @@ type ReadToolArgument struct {
 	URI string `json:"uri" jsonschema_description:"The resource URI, exactly as returned by search or a resource listing (e.g. acdc://guides/setup#install)"`
 }
 
+// SearchToolOutput is the structured output of the search tool. It mirrors the
+// text output: same results, same order, same snippet text.
+type SearchToolOutput struct {
+	Query   string               `json:"query" jsonschema:"The query the results answer"`
+	Results []SearchResultOutput `json:"results" jsonschema:"Matching chunks in rank order; empty when nothing matched"`
+}
+
+// SearchResultOutput is one search result in the structured output.
+type SearchResultOutput struct {
+	URI         string   `json:"uri" jsonschema:"Chunk URI; pass it to read to fetch the chunk"`
+	SourceURI   string   `json:"sourceUri" jsonschema:"URI of the source document"`
+	SourceTitle string   `json:"sourceTitle" jsonschema:"Title of the source document"`
+	SourcePath  string   `json:"sourcePath" jsonschema:"Path of the source document relative to its content location"`
+	HeadingPath []string `json:"headingPath" jsonschema:"Headings enclosing the chunk, outermost first"`
+	StartLine   int      `json:"startLine" jsonschema:"First line of the chunk in the source document"`
+	EndLine     int      `json:"endLine" jsonschema:"Last line of the chunk in the source document"`
+	Score       float64  `json:"score" jsonschema:"Relevance score"`
+	Snippet     string   `json:"snippet" jsonschema:"Single-line excerpt with hits wrapped in <mark> tags"`
+	// Content is a pointer so content mode reports an empty chunk body as ""
+	// rather than dropping the field, which is reserved for references mode.
+	Content *string `json:"content,omitempty" jsonschema:"Chunk body; present only in content result mode"`
+}
+
+// searchOutputSchema returns the schema inferred from SearchToolOutput,
+// tightened to what the handler emits, because clients validate
+// structuredContent against it. Inference from the handler's *SearchToolOutput
+// would make the root nullable, and inference admits null for slices and
+// pointers; the handler always emits an object whose results and headingPath
+// are arrays and whose content, when present, is a string.
+func searchOutputSchema() *jsonschema.Schema {
+	schema, err := jsonschema.For[SearchToolOutput](nil)
+	if err != nil {
+		// SearchToolOutput is a fixed type, so this is a programming error;
+		// mcp.AddTool panics on the same condition for inferred schemas.
+		panic(fmt.Sprintf("search output schema: %v", err))
+	}
+	results := schema.Properties["results"]
+	results.Types, results.Type = nil, "array"
+	item := results.Items.Properties
+	item["headingPath"].Types, item["headingPath"].Type = nil, "array"
+	item["content"].Types, item["content"].Type = nil, "string"
+	return schema
+}
+
 var errEmptyQuery = errors.New("query must not be empty")
 
 // RegisterSearchTool registers the search tool with the server
@@ -32,6 +78,7 @@ func RegisterSearchTool(logger *slog.Logger, s *mcp.Server, searchService search
 			Name:        metadata.Name,
 			Description: metadata.Description,
 			// InputSchema auto-generated from SearchToolArgument
+			OutputSchema: searchOutputSchema(),
 		},
 		NewSearchToolHandler(logger, searchService, revalidator, settings),
 	)
@@ -50,8 +97,8 @@ func RegisterReadTool(logger *slog.Logger, s *mcp.Server, catalog resources.Cata
 }
 
 // NewSearchToolHandler creates the handler for the search tool
-func NewSearchToolHandler(logger *slog.Logger, searchService search.Searcher, revalidator Revalidator, settings config.SearchSettings) mcp.ToolHandlerFor[SearchToolArgument, any] {
-	return func(ctx context.Context, req *mcp.CallToolRequest, args SearchToolArgument) (*mcp.CallToolResult, any, error) {
+func NewSearchToolHandler(logger *slog.Logger, searchService search.Searcher, revalidator Revalidator, settings config.SearchSettings) mcp.ToolHandlerFor[SearchToolArgument, *SearchToolOutput] {
+	return func(ctx context.Context, req *mcp.CallToolRequest, args SearchToolArgument) (*mcp.CallToolResult, *SearchToolOutput, error) {
 		revalidator.Revalidate(ctx)
 		// Args are already validated and unmarshaled by SDK via jsonschema tags
 		logger.InfoContext(ctx, "Search request", "query", args.Query)
@@ -69,7 +116,7 @@ func NewSearchToolHandler(logger *slog.Logger, searchService search.Searcher, re
 			Content: []mcp.Content{
 				&mcp.TextContent{Text: formatSearchResults(args.Query, selected, settings.ResultMode)},
 			},
-		}, nil, nil
+		}, structuredSearchResults(args.Query, selected, settings.ResultMode), nil
 	}
 }
 

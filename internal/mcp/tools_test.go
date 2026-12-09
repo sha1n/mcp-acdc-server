@@ -89,10 +89,9 @@ func TestSearchToolHandler_Success_WithResults(t *testing.T) {
 	req := &mcp.CallToolRequest{}
 	args := SearchToolArgument{Query: "test query"}
 
-	result, extra, err := handler(ctx, req, args)
+	result, _, err := handler(ctx, req, args)
 
 	require.NoError(t, err)
-	require.Nil(t, extra)
 	require.NotNil(t, result)
 	require.Len(t, result.Content, 1)
 
@@ -131,10 +130,9 @@ func TestSearchToolHandler_Success_NoResults(t *testing.T) {
 	req := &mcp.CallToolRequest{}
 	args := SearchToolArgument{Query: "nonexistent"}
 
-	result, extra, err := handler(ctx, req, args)
+	result, _, err := handler(ctx, req, args)
 
 	require.NoError(t, err)
-	require.Nil(t, extra)
 	require.NotNil(t, result)
 	require.Len(t, result.Content, 1)
 
