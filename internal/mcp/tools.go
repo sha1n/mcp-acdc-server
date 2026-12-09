@@ -2,7 +2,9 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sha1n/mcp-acdc-server/internal/config"
@@ -20,6 +22,8 @@ type SearchToolArgument struct {
 type ReadToolArgument struct {
 	URI string `json:"uri" jsonschema_description:"The resource URI, exactly as returned by search or a resource listing (e.g. acdc://guides/setup#install)"`
 }
+
+var errEmptyQuery = errors.New("query must not be empty")
 
 // RegisterSearchTool registers the search tool with the server
 func RegisterSearchTool(logger *slog.Logger, s *mcp.Server, searchService search.Searcher, revalidator Revalidator, settings config.SearchSettings, metadata domain.ToolMetadata) {
@@ -51,6 +55,9 @@ func NewSearchToolHandler(logger *slog.Logger, searchService search.Searcher, re
 		revalidator.Revalidate(ctx)
 		// Args are already validated and unmarshaled by SDK via jsonschema tags
 		logger.InfoContext(ctx, "Search request", "query", args.Query)
+		if strings.TrimSpace(args.Query) == "" {
+			return nil, nil, errEmptyQuery
+		}
 
 		selected, err := fillSearchPage(searchService, args.Query, settings.ResultMode, settings.MaxResults)
 		if err != nil {

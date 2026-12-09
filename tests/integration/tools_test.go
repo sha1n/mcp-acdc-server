@@ -84,6 +84,27 @@ This document covers authentication and security best practices.`,
 	})
 }
 
+// TestSearchTool_EmptyQueryReturnsToolError verifies that an empty or
+// whitespace-only query is rejected as a tool error over MCP.
+func TestSearchTool_EmptyQueryReturnsToolError(t *testing.T) {
+	client := testkit.NewStdioTestClient(t, &testkit.ContentDirOptions{
+		Resources: map[string]string{
+			"guide.md": "---\nname: Guide\ndescription: A guide\n---\nGuide content.",
+		},
+	})
+	defer client.Close()
+
+	ctx := context.Background()
+
+	for _, query := range []string{"", "   "} {
+		result, err := client.CallTool(ctx, "search", map[string]any{"query": query})
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.True(t, result.IsError, "query %q should produce a tool error", query)
+		assert.Equal(t, "query must not be empty", getTextContent(t, result))
+	}
+}
+
 // TestReadToolExecution tests read tool via tools/call (TOOL-03, TOOL-04)
 func TestReadToolExecution(t *testing.T) {
 	client := testkit.NewStdioTestClient(t, &testkit.ContentDirOptions{
