@@ -87,7 +87,7 @@ func formatSearchResults(query string, results []search.SearchResult, mode confi
 	for _, result := range results {
 		fmt.Fprintf(&output, "- **%s** · [%s](%s)\n", result.SourceTitle, result.ChunkURI, result.ChunkURI)
 		fmt.Fprintf(&output, "  - %s · lines %d-%d · score %.2f\n", searchBreadcrumb(result), result.StartLine, result.EndLine, result.Score)
-		fmt.Fprintf(&output, "  - %s\n", result.Snippet)
+		fmt.Fprintf(&output, "  - %s\n", renderSnippet(result.Snippet))
 
 		if mode == config.SearchResultModeContent {
 			fmt.Fprintf(&output, "\n%s\n", result.Content)
@@ -106,4 +106,29 @@ func searchBreadcrumb(result search.SearchResult) string {
 	}
 	parts = append(parts, result.HeadingPath...)
 	return strings.Join(parts, " > ")
+}
+
+// lineBreaks maps every Unicode mandatory line break to one space so a snippet
+// stays on its single output line. "\r\n" precedes "\r" so the pair yields one space.
+var lineBreaks = strings.NewReplacer(
+	"\r\n", " ", "\n", " ", "\v", " ", "\f", " ", "\r", " ",
+	"\u0085", " ", "\u2028", " ", "\u2029", " ",
+)
+
+// renderSnippet marks hit spans with <mark> tags. The tool output is plain
+// text, not HTML, so span text is written unescaped after line-break
+// normalization.
+func renderSnippet(spans []search.SnippetSpan) string {
+	var b strings.Builder
+	for _, span := range spans {
+		text := lineBreaks.Replace(span.Text)
+		if span.Hit {
+			b.WriteString("<mark>")
+			b.WriteString(text)
+			b.WriteString("</mark>")
+			continue
+		}
+		b.WriteString(text)
+	}
+	return b.String()
 }

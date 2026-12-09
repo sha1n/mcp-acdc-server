@@ -149,12 +149,13 @@ func TestSearch_StoresChunkProvenanceAndSnippet(t *testing.T) {
 		SourceTitle: "OAuth guide", SourcePath: "guides/oauth.md", HeadingPath: []string{"Authentication", "OAuth"},
 		StartLine: 12, EndLine: 20, Content: chunk.Content,
 	}, withoutScoreAndSnippet(results[0]))
-	require.Contains(t, results[0].Snippet, "redirect")
+	require.Contains(t, joinedSpans(results[0].Snippet), "redirect")
+	require.Equal(t, []string{"redirect"}, spanTexts(results[0].Snippet, true))
 }
 
 func withoutScoreAndSnippet(result SearchResult) SearchResult {
 	result.Score = 0
-	result.Snippet = ""
+	result.Snippet = nil
 	return result
 }
 
@@ -234,7 +235,8 @@ func TestSearch_UsesSourceTitleWhenContentHasNoSnippet(t *testing.T) {
 	results, err := service.Search("title", 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
-	require.Equal(t, "Title fallback", results[0].Snippet)
+	require.Equal(t, []SnippetSpan{{Text: "Title fallback"}}, results[0].Snippet,
+		"a chunk with blank content falls back to its title as plain, unmarked text")
 }
 
 func TestSearch_FieldConversions(t *testing.T) {
@@ -760,20 +762,24 @@ func TestSearch_RankingIsIndependentOfBatchSize(t *testing.T) {
 	}
 }
 
-// TestSearch_HighlightsMatchedContent covers the fragment Search returns as a
-// result's Snippet. The highlight is requested with no field list, so bleve
-// resolves it against the fields recorded in each hit's Locations — the
-// fields that actually matched — rather than through the index mapping's
-// default field, which is why the composite _all field being empty does not
-// affect it.
+// TestSearch_HighlightsMatchedContent covers the snippet Search returns as a
+// result's Snippet: spans of the chunk's plain-text projection with the query
+// hits marked, bounded to one line of at most snippetRunes runes.
 func TestSearch_HighlightsMatchedContent(t *testing.T) {
 	service := goldenService(t, zeroConfigCorpus)
 
 	results, err := service.Search("bearer token", goldenCandidates)
 	require.NoError(t, err)
 	require.NotEmpty(t, results)
-	require.Contains(t, results[0].Snippet, "<mark>",
-		"the leading result must carry a highlighted fragment, not the raw chunk body")
+
+	spans := results[0].Snippet
+	requireCanonicalSpans(t, spans)
+	hits := spanTexts(spans, true)
+	require.NotEmpty(t, hits, "the leading result must carry a marked hit, not the raw chunk body")
+	for _, hit := range hits {
+		require.Contains(t, []string{"bearer", "token", "tokens"}, strings.ToLower(hit))
+	}
+	requirePlainSnippetLine(t, spans)
 }
 
 // TestSearch_CompositeAllFieldIsEmpty pins that nothing is written to bleve's

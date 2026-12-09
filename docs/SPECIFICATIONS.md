@@ -170,6 +170,7 @@ Performs a full-text search over indexed chunks and returns chunk citations, opt
     <Full chunk body — only when ACDC_MCP_SEARCH_RESULT_MODE=content>
     ...
     ```
+    `<Highlighted Snippet>` is one line of plain text from the chunk (Markdown syntax removed, line breaks replaced by spaces, at most 200 characters of text plus the `…` markers for omitted text) whose only markup is `<mark>` around matches; text is not escaped.
     *If no results found, returns a descriptive message.*
 
 ### `read`
