@@ -23,7 +23,18 @@ type sseOptions struct {
 	shutdownGrace time.Duration
 	// afterInnerAccept is a test seam; see withAfterInnerAccept.
 	afterInnerAccept func(net.Conn)
+	// readHeaderTimeout and idleTimeout are test seams; see withHTTPTimeouts.
+	readHeaderTimeout time.Duration
+	idleTimeout       time.Duration
 }
+
+// sseReadHeaderTimeout and sseIdleTimeout bound slow header senders and idle
+// keep-alive connections. ReadTimeout and WriteTimeout stay zero because they
+// would cut long-lived SSE streams.
+const (
+	sseReadHeaderTimeout = 10 * time.Second
+	sseIdleTimeout       = 120 * time.Second
+)
 
 // SSEOption configures optional SSE server capabilities.
 type SSEOption func(*sseOptions)
@@ -53,8 +64,17 @@ func withAfterInnerAccept(hook func(net.Conn)) SSEOption {
 	}
 }
 
+// withHTTPTimeouts replaces the SSE server's header-read and idle timeouts.
+// Tests only.
+func withHTTPTimeouts(readHeader, idle time.Duration) SSEOption {
+	return func(o *sseOptions) {
+		o.readHeaderTimeout = readHeader
+		o.idleTimeout = idle
+	}
+}
+
 func newSSEOptions(opts []SSEOption) sseOptions {
-	var options sseOptions
+	options := sseOptions{readHeaderTimeout: sseReadHeaderTimeout, idleTimeout: sseIdleTimeout}
 	for _, opt := range opts {
 		opt(&options)
 	}
@@ -445,7 +465,9 @@ func NewSSEServer(logger *slog.Logger, s *mcp.Server, settings *config.Settings,
 	addr := fmt.Sprintf("%s:%d", settings.Host, settings.Port)
 
 	return &http.Server{
-		Addr:    addr,
-		Handler: handler,
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: options.readHeaderTimeout,
+		IdleTimeout:       options.idleTimeout,
 	}, nil
 }

@@ -210,3 +210,18 @@ func TestWebUI_ServeFailureIsReturnedAndTheNextRequestStartsAgain(t *testing.T) 
 	assert.NotEqual(t, dead, uiURL)
 	assert.Equal(t, "/ui/ 9", getBody(t, uiURL), "the request that started the UI again decides its max results")
 }
+
+func TestWebUI_SetsHeaderAndIdleTimeouts(t *testing.T) {
+	handler := &recordingUIHandler{}
+	ui := newTestWebUI(t, io.Discard, handler.build)
+
+	_, err := ui.ensure(7)
+	require.NoError(t, err)
+
+	ui.mu.Lock()
+	server := ui.server
+	ui.mu.Unlock()
+	require.NotNil(t, server)
+	assert.Positive(t, server.ReadHeaderTimeout)
+	assert.Positive(t, server.IdleTimeout, "IdleTimeout must bound idle keep-alive connections")
+}

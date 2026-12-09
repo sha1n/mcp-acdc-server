@@ -21,6 +21,9 @@ type UIHandlerFunc func(maxResults int, heartbeat func(viewerID string)) (http.H
 // its request headers.
 const UIReadHeaderTimeout = 10 * time.Second
 
+// UIIdleTimeout bounds how long an idle Web UI keep-alive connection stays open.
+const UIIdleTimeout = 120 * time.Second
+
 var errWebUIUnavailable = errors.New("web UI is not available")
 
 // webUI is the shared server's Web UI: started by the first browse request
@@ -96,7 +99,7 @@ func (u *webUI) start(maxResults int) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to start the web UI: %w", err)
 	}
-	u.server = &http.Server{Handler: hostguard.ForListener(listener.Addr(), handler), ReadHeaderTimeout: UIReadHeaderTimeout}
+	u.server = &http.Server{Handler: hostguard.ForListener(listener.Addr(), handler), ReadHeaderTimeout: UIReadHeaderTimeout, IdleTimeout: UIIdleTimeout}
 	u.url = fmt.Sprintf("http://%s/ui/", listener.Addr())
 	go u.serve(u.server, listener)
 	u.logger.Info("Web UI started", "url", u.url, "max_results", maxResults)
