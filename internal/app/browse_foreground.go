@@ -100,6 +100,7 @@ func startForegroundUI(handler http.Handler, listener net.Listener) *foregroundU
 	ui.server = &http.Server{
 		Handler:           ui.track(handler),
 		ReadHeaderTimeout: sharedserver.UIReadHeaderTimeout,
+		IdleTimeout:       sharedserver.UIIdleTimeout,
 		BaseContext:       func(net.Listener) context.Context { return requestCtx },
 	}
 	go func() { ui.served <- ui.server.Serve(listener) }()
