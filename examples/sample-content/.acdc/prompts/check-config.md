@@ -11,6 +11,6 @@ arguments:
 ---
 Look up the ACDC configuration setting **{{.setting}}**.
 
-Read `acdc://reference/configuration` to find the relevant details.
+Read `<scheme>://reference/configuration` to find the relevant details.
 
 {{if .format}}Respond in **{{.format}}** format.{{else}}Respond with a brief summary including the flag name, environment variable, default value, and a usage example.{{end}}
