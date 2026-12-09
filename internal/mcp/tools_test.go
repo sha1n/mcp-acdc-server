@@ -24,9 +24,11 @@ type TestMockSearcher struct {
 	err            error
 	query          string
 	candidateLimit int
+	calls          int
 }
 
 func (m *TestMockSearcher) Search(query string, candidateLimit int) ([]search.SearchResult, error) {
+	m.calls++
 	m.query = query
 	m.candidateLimit = candidateLimit
 	return m.results, m.err
@@ -225,4 +227,37 @@ func TestReadToolHandler_Error_ResourceNotFound(t *testing.T) {
 	assert.Contains(t, err.Error(), "resource")
 	assert.Nil(t, result)
 	assert.Nil(t, extra)
+}
+
+func TestSearchToolHandler_RejectsEmptyQuery(t *testing.T) {
+	tests := []struct {
+		name    string
+		query   string
+		wantErr bool
+	}{
+		{name: "empty", query: "", wantErr: true},
+		{name: "spaces", query: "   ", wantErr: true},
+		{name: "tab and newline", query: "\t\n", wantErr: true},
+		{name: "non-empty", query: "guide", wantErr: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			searcher := &TestMockSearcher{}
+			handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
+
+			result, _, err := handler(context.Background(), &mcp.CallToolRequest{}, SearchToolArgument{Query: tt.query})
+
+			if tt.wantErr {
+				require.EqualError(t, err, "query must not be empty")
+				assert.Nil(t, result)
+				assert.Zero(t, searcher.calls, "searcher must not be called for an empty query")
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, result)
+			assert.Equal(t, 1, searcher.calls)
+			assert.Equal(t, tt.query, searcher.query)
+		})
+	}
 }

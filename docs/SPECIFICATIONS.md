@@ -154,6 +154,7 @@ Performs a full-text search over indexed chunks and returns chunk citations, opt
     }
     ```
 *   **Behavior:**
+    *   Rejects an empty or whitespace-only `query` with a tool error (`isError: true`) whose text is `query must not be empty`; no search runs.
     *   Searches against `source_title`, `path_labels`, `heading_path`, `content`, and `keywords` fields, with stemming throughout; fuzzy matching (distance 1) applies to all but `path_labels`, which is matched exactly.
     *   Applies boosting: `keywords` (3.0, configurable), `heading_path` (2.5), `source_title` (2.0, configurable), `path_labels` (1.25), `content` (1.0, configurable).
     *   Applies per-source-document result diversity — see [Chunking and Fragment URIs](#3-chunking-and-fragment-uris-both-modes).
