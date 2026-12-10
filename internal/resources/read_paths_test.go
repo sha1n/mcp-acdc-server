@@ -44,9 +44,9 @@ func TestResourceProvider_CrossRefReadPathsAgree(t *testing.T) {
 	for _, tc := range docs {
 		t.Run(tc.name, func(t *testing.T) {
 			guide, chunks, bodyStartLine := chunkedSource(t, "acdc://guide", "/content/guide.md", tc.doc)
-			code := domain.SourceDocument{ID: "acdc://code", URI: "acdc://code", FilePath: "/content/code.md", Content: "# Code\n"}
-			other := domain.SourceDocument{ID: "acdc://other", URI: "acdc://other", FilePath: "/content/other.md", Content: "# Other\n"}
-			sources := []domain.SourceDocument{guide, code, other}
+			code := domain.Document{ID: "acdc://code", URI: "acdc://code", FilePath: "/content/code.md", Content: "# Code\n"}
+			other := domain.Document{ID: "acdc://other", URI: "acdc://other", FilePath: "/content/other.md", Content: "# Other\n"}
+			sources := []domain.Document{guide, code, other}
 			provider, err := NewResourceProvider(sources, chunks, WithTransformer(NewCrossRefTransformer(sources, "acdc")))
 			require.NoError(t, err)
 
@@ -81,7 +81,7 @@ func TestResourceProvider_CrossRefReadPathsAgree(t *testing.T) {
 	}
 }
 
-func chunkedSource(t *testing.T, uri, filePath, doc string) (domain.SourceDocument, []domain.Chunk, int) {
+func chunkedSource(t *testing.T, uri, filePath, doc string) (domain.Document, []domain.Chunk, int) {
 	t.Helper()
 	raw := []byte(doc)
 	parsed, err := content.ParseMarkdown(raw, content.FrontmatterOptional)

@@ -28,6 +28,6 @@ func (c Chunk) Labels() []string {
 }
 
 // Labels returns the source document's normalised path labels and keywords.
-func (s SourceDocument) Labels() []string {
+func (s Document) Labels() []string {
 	return Labels(s.PathLabels, s.Keywords)
 }

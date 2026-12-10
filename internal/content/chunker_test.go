@@ -194,7 +194,7 @@ func TestChunkMarkdown_PopulatesCompleteChunkContract(t *testing.T) {
 	raw := []byte("# Guide\n\nBody.\n")
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 	require.NoError(t, err)
-	source := domain.SourceDocument{
+	source := domain.Document{
 		ID:           "source-1",
 		URI:          "acdc://guide",
 		Name:         "Guide title",
@@ -266,7 +266,7 @@ func TestChunkMarkdown_DocumentChunksUseSourceTitleOutsideHeadingPath(t *testing
 	raw := []byte("Body.\n")
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 	require.NoError(t, err)
-	source := domain.SourceDocument{ID: "source", URI: "acdc://guide", Name: "Guide"}
+	source := domain.Document{ID: "source", URI: "acdc://guide", Name: "Guide"}
 
 	chunks, err := ChunkMarkdown(source, parsed)
 	require.NoError(t, err)
@@ -370,7 +370,7 @@ func TestChunkMarkdown_InvalidParsedInputReturnsError(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			chunks, err := ChunkMarkdown(domain.SourceDocument{}, tt.parsed)
+			chunks, err := ChunkMarkdown(domain.Document{}, tt.parsed)
 
 			require.Nil(t, chunks)
 			require.Error(t, err)

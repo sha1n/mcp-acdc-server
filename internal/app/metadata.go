@@ -21,7 +21,7 @@ const defaultRepoBaseName = "Repository"
 
 // resolvedMetadata carries the effective server metadata and how it was obtained.
 type resolvedMetadata struct {
-	metadata  domain.McpMetadata
+	metadata  domain.Manifest
 	defaulted bool
 }
 
@@ -55,7 +55,7 @@ func resolveMetadata(logger *slog.Logger, cp *content.ContentProvider, version s
 		return resolvedMetadata{}, fmt.Errorf("failed to read metadata file: %w", err)
 	}
 
-	var metadata domain.McpMetadata
+	var metadata domain.Manifest
 	if err := yaml.Unmarshal(mdBytes, &metadata); err != nil {
 		return resolvedMetadata{}, fmt.Errorf("failed to parse metadata: %w", err)
 	}

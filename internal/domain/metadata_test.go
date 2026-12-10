@@ -11,66 +11,66 @@ import (
 func TestMcpMetadata_Validate(t *testing.T) {
 	tests := []struct {
 		name    string
-		meta    McpMetadata
+		meta    Manifest
 		wantErr bool
 	}{
 		{
 			name: "Valid",
-			meta: McpMetadata{
-				Server: ServerMetadata{Name: "s", Version: "1", Instructions: "i"},
-				Tools:  []ToolMetadata{{Name: "t", Description: "d"}},
+			meta: Manifest{
+				Server: ManifestServer{Name: "s", Version: "1", Instructions: "i"},
+				Tools:  []ManifestTool{{Name: "t", Description: "d"}},
 			},
 			wantErr: false,
 		},
 		{
 			name: "Missing Server Name",
-			meta: McpMetadata{
-				Server: ServerMetadata{Name: "", Version: "1", Instructions: "i"},
+			meta: Manifest{
+				Server: ManifestServer{Name: "", Version: "1", Instructions: "i"},
 			},
 			wantErr: true,
 		},
 		{
 			name: "Missing Server Version",
-			meta: McpMetadata{
-				Server: ServerMetadata{Name: "s", Version: "", Instructions: "i"},
+			meta: Manifest{
+				Server: ManifestServer{Name: "s", Version: "", Instructions: "i"},
 			},
 			wantErr: true,
 		},
 		{
 			name: "Missing Instructions",
-			meta: McpMetadata{
-				Server: ServerMetadata{Name: "s", Version: "1", Instructions: ""},
+			meta: Manifest{
+				Server: ManifestServer{Name: "s", Version: "1", Instructions: ""},
 			},
 			wantErr: true,
 		},
 		{
 			name: "Missing Tool Name",
-			meta: McpMetadata{
-				Server: ServerMetadata{Name: "s", Version: "1", Instructions: "i"},
-				Tools:  []ToolMetadata{{Name: "", Description: "d"}},
+			meta: Manifest{
+				Server: ManifestServer{Name: "s", Version: "1", Instructions: "i"},
+				Tools:  []ManifestTool{{Name: "", Description: "d"}},
 			},
 			wantErr: true,
 		},
 		{
 			name: "Missing Tool Description",
-			meta: McpMetadata{
-				Server: ServerMetadata{Name: "s", Version: "1", Instructions: "i"},
-				Tools:  []ToolMetadata{{Name: "t", Description: ""}},
+			meta: Manifest{
+				Server: ManifestServer{Name: "s", Version: "1", Instructions: "i"},
+				Tools:  []ManifestTool{{Name: "t", Description: ""}},
 			},
 			wantErr: true,
 		},
 		{
 			name: "Duplicate Tool Name",
-			meta: McpMetadata{
-				Server: ServerMetadata{Name: "s", Version: "1", Instructions: "i"},
-				Tools:  []ToolMetadata{{Name: "t", Description: "d"}, {Name: "t", Description: "d2"}},
+			meta: Manifest{
+				Server: ManifestServer{Name: "s", Version: "1", Instructions: "i"},
+				Tools:  []ManifestTool{{Name: "t", Description: "d"}, {Name: "t", Description: "d2"}},
 			},
 			wantErr: true,
 		},
 		{
 			name: "Valid with no tools",
-			meta: McpMetadata{
-				Server: ServerMetadata{Name: "s", Version: "1", Instructions: "i"},
+			meta: Manifest{
+				Server: ManifestServer{Name: "s", Version: "1", Instructions: "i"},
 			},
 			wantErr: false,
 		},
@@ -78,7 +78,7 @@ func TestMcpMetadata_Validate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if err := tt.meta.Validate(); (err != nil) != tt.wantErr {
-				t.Errorf("McpMetadata.Validate() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("Manifest.Validate() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -87,18 +87,18 @@ func TestMcpMetadata_Validate(t *testing.T) {
 func TestMcpMetadata_ValidateIndex(t *testing.T) {
 	tests := []struct {
 		name    string
-		index   *IndexMetadata
+		index   *ManifestIndex
 		wantErr string
 	}{
 		{name: "absent", index: nil},
-		{name: "configured", index: &IndexMetadata{Include: []string{"docs/**/*.md"}}},
-		{name: "empty include", index: &IndexMetadata{}, wantErr: "index.include requires at least one pattern"},
+		{name: "configured", index: &ManifestIndex{Include: []string{"docs/**/*.md"}}},
+		{name: "empty include", index: &ManifestIndex{}, wantErr: "index.include requires at least one pattern"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			metadata := McpMetadata{
-				Server: ServerMetadata{Name: "test", Version: "1", Instructions: "test"},
+			metadata := Manifest{
+				Server: ManifestServer{Name: "test", Version: "1", Instructions: "test"},
 				Index:  tt.index,
 			}
 			err := metadata.Validate()
@@ -112,9 +112,9 @@ func TestMcpMetadata_ValidateIndex(t *testing.T) {
 }
 
 func TestGetToolMetadata(t *testing.T) {
-	meta := McpMetadata{
-		Server: ServerMetadata{Name: "s", Version: "1", Instructions: "i"},
-		Tools: []ToolMetadata{
+	meta := Manifest{
+		Server: ManifestServer{Name: "s", Version: "1", Instructions: "i"},
+		Tools: []ManifestTool{
 			{Name: "search", Description: "custom search"},
 			{Name: "other", Description: "other tool"},
 		},
@@ -150,7 +150,7 @@ func TestGetToolMetadata(t *testing.T) {
 	})
 
 	t.Run("Empty Tools", func(t *testing.T) {
-		emptyMeta := McpMetadata{}
+		emptyMeta := Manifest{}
 		got := emptyMeta.GetToolMetadata("search")
 		if got.Description != DefaultToolMetadata["search"].Description {
 			t.Errorf("expected default search even with empty tools")
@@ -235,8 +235,8 @@ func TestDefaultMetadata_MutatingIndexIncludeDoesNotAffectPackageDefaultOrSecond
 
 func TestToolsMap(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
-		meta := McpMetadata{
-			Tools: []ToolMetadata{
+		meta := Manifest{
+			Tools: []ManifestTool{
 				{Name: "t1", Description: "d1"},
 				{Name: "t2", Description: "d2"},
 			},
@@ -251,7 +251,7 @@ func TestToolsMap(t *testing.T) {
 	})
 
 	t.Run("Empty", func(t *testing.T) {
-		meta := McpMetadata{}
+		meta := Manifest{}
 		m, err := meta.ToolsMap()
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -262,8 +262,8 @@ func TestToolsMap(t *testing.T) {
 	})
 
 	t.Run("Duplicate", func(t *testing.T) {
-		meta := McpMetadata{
-			Tools: []ToolMetadata{
+		meta := Manifest{
+			Tools: []ManifestTool{
 				{Name: "t", Description: "d1"},
 				{Name: "t", Description: "d2"},
 			},

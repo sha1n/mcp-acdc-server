@@ -17,7 +17,7 @@ import (
 // terms, so a label filter is an exact match and never a token match.
 const labelsField = "labels"
 
-var browseSortOrder = []string{domain.FieldSourceURI, domain.FieldStartLine, domain.FieldChunkID}
+var documentOrder = []string{domain.FieldSourceURI, domain.FieldStartLine, domain.FieldChunkID}
 
 // markdownField stores each chunk's raw markdown body for display. It is not
 // indexed: the content field indexes the body's plain-text projection instead,
@@ -107,7 +107,7 @@ func (s *Service) labelledSearchRequest(queryStr string, labels []string) *bleve
 	if queryStr == "" {
 		request := bleve.NewSearchRequest(bleve.NewConjunctionQuery(filters...))
 		request.Fields = []string{"*"}
-		request.SortBy(browseSortOrder)
+		request.SortBy(documentOrder)
 		return request
 	}
 

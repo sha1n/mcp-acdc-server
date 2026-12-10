@@ -10,7 +10,7 @@ import (
 )
 
 func TestCatalogDocuments_ResolvePathAcceptsColonInFileName(t *testing.T) {
-	sources := []domain.SourceDocument{
+	sources := []domain.Document{
 		{ID: "acdc://docs/1a", URI: "acdc://docs/1a", Name: "Digit", FilePath: filepath.Join(uiTestRoot, "docs", "1a:notes.md"), RelativePath: filepath.Join("docs", "1a:notes.md"), Content: "# Digit\n"},
 		{ID: "acdc://docs/v2", URI: "acdc://docs/v2", Name: "Space", FilePath: filepath.Join(uiTestRoot, "docs", "my notes:v2.md"), RelativePath: filepath.Join("docs", "my notes:v2.md"), Content: "# Space\n"},
 	}

@@ -17,20 +17,20 @@ import (
 
 func TestCreateServer(t *testing.T) {
 	// Basic smoke test
-	serverMeta := domain.ServerMetadata{
+	serverMeta := domain.ManifestServer{
 		Name:         "test-server",
 		Version:      "1.0.0",
 		Instructions: "Run tests",
 	}
-	metadata := domain.McpMetadata{
+	metadata := domain.Manifest{
 		Server: serverMeta,
-		Tools: []domain.ToolMetadata{
+		Tools: []domain.ManifestTool{
 			{Name: "search", Description: "Search tool"},
 			{Name: "read", Description: "Read tool"},
 		},
 	}
 
-	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{}, nil)
+	resourceProvider, err := resources.NewResourceProvider([]domain.Document{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,19 +52,19 @@ func TestCreateServer(t *testing.T) {
 func TestCreateServer_InstructionsReachClient(t *testing.T) {
 	const wantInstructions = "Search the docs before answering questions about this repository."
 
-	metadata := domain.McpMetadata{
-		Server: domain.ServerMetadata{
+	metadata := domain.Manifest{
+		Server: domain.ManifestServer{
 			Name:         "test-server",
 			Version:      "1.0.0",
 			Instructions: wantInstructions,
 		},
-		Tools: []domain.ToolMetadata{
+		Tools: []domain.ManifestTool{
 			{Name: "search", Description: "Search tool"},
 			{Name: "read", Description: "Read tool"},
 		},
 	}
 
-	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{}, nil)
+	resourceProvider, err := resources.NewResourceProvider([]domain.Document{}, nil)
 	require.NoError(t, err)
 	promptProvider := prompts.NewPromptProvider([]prompts.PromptDefinition{}, nil)
 
@@ -90,19 +90,19 @@ func TestCreateServer_InstructionsReachClient(t *testing.T) {
 // instructions string (bypassing domain.Validate, which normally requires
 // it) does not prevent server creation or client initialization.
 func TestCreateServer_EmptyInstructionsDoesNotBreakCreation(t *testing.T) {
-	metadata := domain.McpMetadata{
-		Server: domain.ServerMetadata{
+	metadata := domain.Manifest{
+		Server: domain.ManifestServer{
 			Name:         "test-server",
 			Version:      "1.0.0",
 			Instructions: "",
 		},
-		Tools: []domain.ToolMetadata{
+		Tools: []domain.ManifestTool{
 			{Name: "search", Description: "Search tool"},
 			{Name: "read", Description: "Read tool"},
 		},
 	}
 
-	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{}, nil)
+	resourceProvider, err := resources.NewResourceProvider([]domain.Document{}, nil)
 	require.NoError(t, err)
 	promptProvider := prompts.NewPromptProvider([]prompts.PromptDefinition{}, nil)
 

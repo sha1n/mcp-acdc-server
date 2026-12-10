@@ -90,7 +90,7 @@ func listResourceURIs(t *testing.T, s *mcpsdk.Server) []string {
 	return uris
 }
 
-func mustProvider(t *testing.T, sources []domain.SourceDocument) *resources.ResourceProvider {
+func mustProvider(t *testing.T, sources []domain.Document) *resources.ResourceProvider {
 	t.Helper()
 	p, err := resources.NewResourceProvider(sources, nil)
 	require.NoError(t, err)
@@ -210,7 +210,7 @@ func TestCatalogRefresher_Revalidate_ChangedWalkDigestEqualContentDigest_Updates
 	r, server := newTestRefresher(t, initial, clock)
 	r.walkDigest = "digest-a"
 
-	sameSources := []domain.SourceDocument{
+	sameSources := []domain.Document{
 		{URI: "acdc://a", Fingerprint: "same-content"},
 	}
 	// Seed the content digest to match the source set discover will return,
@@ -224,7 +224,7 @@ func TestCatalogRefresher_Revalidate_ChangedWalkDigestEqualContentDigest_Updates
 	}
 	r.discover = func(context.Context) (resources.DiscoveryResult, error) {
 		discoverCalls.Add(1)
-		return resources.DiscoveryResult{Sources: sameSources}, nil
+		return resources.DiscoveryResult{Documents: sameSources}, nil
 	}
 	// assemble/reindex remain the t.Fatal fakes: a pure touch must not reach
 	// them.
@@ -240,7 +240,7 @@ func TestCatalogRefresher_Revalidate_ChangedWalkDigestEqualContentDigest_Updates
 
 func TestCatalogRefresher_Revalidate_ChangedContent_AssemblesReindexesSwapsAndSyncs(t *testing.T) {
 	clock := newFakeClock()
-	initial := mustProvider(t, []domain.SourceDocument{
+	initial := mustProvider(t, []domain.Document{
 		{URI: "acdc://old", Name: "Old", MIMEType: "text/markdown", Content: "old"},
 	})
 	r, refresherServer := newTestRefresher(t, initial, clock)
@@ -248,11 +248,11 @@ func TestCatalogRefresher_Revalidate_ChangedContent_AssemblesReindexesSwapsAndSy
 	r.contentDigest = "content-a"
 
 	discovery := resources.DiscoveryResult{
-		Sources: []domain.SourceDocument{
+		Documents: []domain.Document{
 			{URI: "acdc://new", Name: "New", MIMEType: "text/markdown", Content: "new", Fingerprint: "f2"},
 		},
 	}
-	newProvider := mustProvider(t, discovery.Sources)
+	newProvider := mustProvider(t, discovery.Documents)
 
 	var assembleCalls, reindexCalls atomic.Int32
 	var reindexSawProvider *resources.ResourceProvider
@@ -285,7 +285,7 @@ func TestCatalogRefresher_Revalidate_ChangedContent_AssemblesReindexesSwapsAndSy
 	require.ElementsMatch(t, []string{"acdc://new"}, uris, "registrar must be synced to the new listing")
 
 	require.Equal(t, "digest-b", r.walkDigest)
-	require.Equal(t, computeContentDigest(discovery.Sources), r.contentDigest)
+	require.Equal(t, computeContentDigest(discovery.Documents), r.contentDigest)
 }
 
 func TestCatalogRefresher_Revalidate_FingerprintError_LeavesSnapshotAndDigestsUntouched(t *testing.T) {
@@ -335,7 +335,7 @@ func TestCatalogRefresher_Revalidate_AssembleError_LeavesSnapshotAndDigestsUntou
 	r.contentDigest = "content-a"
 
 	discovery := resources.DiscoveryResult{
-		Sources: []domain.SourceDocument{{URI: "acdc://a", Fingerprint: "f2"}},
+		Documents: []domain.Document{{URI: "acdc://a", Fingerprint: "f2"}},
 	}
 	r.fingerprint = func(context.Context) (string, error) { return "digest-b", nil }
 	r.discover = func(context.Context) (resources.DiscoveryResult, error) { return discovery, nil }
@@ -359,9 +359,9 @@ func TestCatalogRefresher_Revalidate_ReindexError_LeavesSnapshotAndDigestsUntouc
 	r.contentDigest = "content-a"
 
 	discovery := resources.DiscoveryResult{
-		Sources: []domain.SourceDocument{{URI: "acdc://a", Fingerprint: "f2"}},
+		Documents: []domain.Document{{URI: "acdc://a", Fingerprint: "f2"}},
 	}
-	assembled := mustProvider(t, discovery.Sources)
+	assembled := mustProvider(t, discovery.Documents)
 	r.fingerprint = func(context.Context) (string, error) { return "digest-b", nil }
 	r.discover = func(context.Context) (resources.DiscoveryResult, error) { return discovery, nil }
 	r.assemble = func(resources.DiscoveryResult) (*resources.ResourceProvider, error) { return assembled, nil }
@@ -410,9 +410,9 @@ func TestCatalogRefresher_Revalidate_ConcurrentCalls_SingleChangeProducesOneRebu
 	r.contentDigest = "content-a"
 
 	discovery := resources.DiscoveryResult{
-		Sources: []domain.SourceDocument{{URI: "acdc://a", Fingerprint: "f2"}},
+		Documents: []domain.Document{{URI: "acdc://a", Fingerprint: "f2"}},
 	}
-	assembled := mustProvider(t, discovery.Sources)
+	assembled := mustProvider(t, discovery.Documents)
 
 	var fingerprintCalls, discoverCalls, assembleCalls, reindexCalls atomic.Int32
 	r.fingerprint = func(context.Context) (string, error) {
@@ -464,11 +464,11 @@ func TestCatalogRefresher_Revalidate_CancelledContext_KeepsPreviousGenerationAnd
 	r.contentDigest = "content-a"
 
 	discovery := resources.DiscoveryResult{
-		Sources: []domain.SourceDocument{
+		Documents: []domain.Document{
 			{URI: "acdc://new", Name: "New", MIMEType: "text/markdown", Content: "new", Fingerprint: "f2"},
 		},
 	}
-	newProvider := mustProvider(t, discovery.Sources)
+	newProvider := mustProvider(t, discovery.Documents)
 	r.fingerprint = func(context.Context) (string, error) { return "digest-b", nil }
 	r.discover = func(context.Context) (resources.DiscoveryResult, error) { return discovery, nil }
 	r.assemble = func(resources.DiscoveryResult) (*resources.ResourceProvider, error) { return newProvider, nil }

@@ -24,7 +24,7 @@ type uiSearcher interface {
 }
 
 type factoryDeps struct {
-	discover  func(context.Context, *slog.Logger, *content.ContentProvider, *domain.IndexMetadata, string, ...resources.DiscoverOption) (resources.DiscoveryResult, error)
+	discover  func(context.Context, *slog.Logger, *content.ContentProvider, *domain.ManifestIndex, string, ...resources.DiscoverOption) (resources.DiscoveryResult, error)
 	newSearch func(config.SearchSettings) uiSearcher
 }
 
@@ -109,7 +109,7 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 	searchService := deps.newSearch(settings.Search)
 
 	// Index resources
-	if err := IndexResources(ctx, resourceProvider, searchService); err != nil {
+	if err := IndexChunks(ctx, resourceProvider, searchService); err != nil {
 		searchService.Close()
 		return Components{}, err
 	}
@@ -135,10 +135,10 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 		now:           time.Now,
 		interval:      refreshInterval,
 		walkDigest:    seedWalkDigest,
-		contentDigest: computeContentDigest(discovery.Sources),
+		contentDigest: computeContentDigest(discovery.Documents),
 	}
 	refresher.reindex = func(ctx context.Context, provider *resources.ResourceProvider) error {
-		return IndexResources(ctx, provider, refresher.searcher)
+		return IndexChunks(ctx, provider, refresher.searcher)
 	}
 
 	// Create MCP server. mcp.CreateServer needs the refresher to build the
@@ -167,10 +167,10 @@ func assembleResourceProvider(discovery resources.DiscoveryResult, crossRef bool
 	var opts []resources.Option
 	if crossRef {
 		opts = append(opts, resources.WithTransformer(
-			resources.NewCrossRefTransformer(discovery.Sources, scheme),
+			resources.NewCrossRefTransformer(discovery.Documents, scheme),
 		))
 	}
-	return resources.NewResourceProvider(discovery.Sources, discovery.Chunks, opts...)
+	return resources.NewResourceProvider(discovery.Documents, discovery.Chunks, opts...)
 }
 
 // warnIfLegacyLayoutIgnored flags the likely cause of a silently empty
@@ -195,7 +195,7 @@ func warnIfLegacyLayoutIgnored(logger *slog.Logger, cp *content.ContentProvider,
 // zero discovered sources while a .acdc/resources/ directory sits unindexed
 // at the content root.
 func shouldWarnLegacyLayoutIgnored(cp *content.ContentProvider, defaulted bool, discovery resources.DiscoveryResult) bool {
-	if !defaulted || len(discovery.Sources) > 0 {
+	if !defaulted || len(discovery.Documents) > 0 {
 		return false
 	}
 	info, err := os.Stat(cp.ResourcesDir)

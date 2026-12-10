@@ -88,7 +88,7 @@ func TestDiscoverWithOps_ConfiguredFilesystemFailures(t *testing.T) {
 			ops := successfulDiscoveryOps(root)
 			tt.configure(&ops)
 
-			_, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{Include: []string{"docs/*.md"}}, "acdc", ops)
+			_, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{Include: []string{"docs/*.md"}}, "acdc", ops)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 			}
@@ -174,7 +174,7 @@ func TestDiscoverWithOps_ConfiguredCancellationBeforeCatalogRead(t *testing.T) {
 		return nil, nil
 	}
 
-	_, err := discoverWithOps(ctx, slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{Include: []string{"docs/*.md"}}, "acdc", ops)
+	_, err := discoverWithOps(ctx, slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{Include: []string{"docs/*.md"}}, "acdc", ops)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -203,11 +203,11 @@ func TestDiscoverWithOps_ConfiguredSkipsUnreadableFileAndIndexesSibling(t *testi
 		}
 		return ops
 	}
-	index := &domain.IndexMetadata{Include: []string{"docs/*.md"}}
+	index := &domain.ManifestIndex{Include: []string{"docs/*.md"}}
 
 	result, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), index, "acdc", buildOps(), WithLenientIndex())
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Documents))
 }
 
 func TestDiscoverWithOps_ConfiguredSkipsNonregularFileAndIndexesSibling(t *testing.T) {
@@ -232,9 +232,9 @@ func TestDiscoverWithOps_ConfiguredSkipsNonregularFileAndIndexesSibling(t *testi
 		return []byte("# Good\n\nBody.\n"), nil
 	}
 
-	result, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{Include: []string{"docs/*.md"}}, "acdc", ops)
+	result, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{Include: []string{"docs/*.md"}}, "acdc", ops)
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Documents))
 }
 
 func TestDiscoverWithOps_LegacySkipsUnreadableAndNonregularEntries(t *testing.T) {
@@ -269,7 +269,7 @@ func TestDiscoverWithOps_LegacySkipsUnreadableAndNonregularEntries(t *testing.T)
 
 			result, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), nil, "acdc", ops)
 			require.NoError(t, err)
-			require.Empty(t, result.Sources)
+			require.Empty(t, result.Documents)
 			require.Empty(t, result.Chunks)
 		})
 	}

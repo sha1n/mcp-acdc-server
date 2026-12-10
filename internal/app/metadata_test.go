@@ -45,7 +45,7 @@ tools:
 	require.Equal(t, "test", resolved.metadata.Server.Name)
 	require.Equal(t, "1.0", resolved.metadata.Server.Version)
 	require.Equal(t, "inst", resolved.metadata.Server.Instructions)
-	require.Equal(t, []domain.ToolMetadata{{Name: "search", Description: "custom search"}}, resolved.metadata.Tools)
+	require.Equal(t, []domain.ManifestTool{{Name: "search", Description: "custom search"}}, resolved.metadata.Tools)
 }
 
 func TestResolveMetadata_MalformedYAMLReturnsError(t *testing.T) {

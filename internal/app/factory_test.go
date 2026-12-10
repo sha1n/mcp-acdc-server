@@ -50,12 +50,12 @@ type factoryContextKey struct{}
 // IsDir guard) fails here rather than silently mis-warning correctly
 // configured zero-config servers.
 func TestShouldWarnLegacyLayoutIgnored_ConditionMatrix(t *testing.T) {
-	oneSource := []domain.SourceDocument{{URI: "acdc://readme", Name: "readme"}}
+	oneSource := []domain.Document{{URI: "acdc://readme", Name: "readme"}}
 
 	tests := []struct {
 		name      string
 		defaulted bool
-		sources   []domain.SourceDocument
+		sources   []domain.Document
 		setupDir  func(t *testing.T, contentDir string)
 		wantWarn  bool
 	}{
@@ -113,7 +113,7 @@ func TestShouldWarnLegacyLayoutIgnored_ConditionMatrix(t *testing.T) {
 			contentDir := t.TempDir()
 			tt.setupDir(t, contentDir)
 			cp := content.NewContentProvider(contentDir)
-			discovery := resources.DiscoveryResult{Sources: tt.sources}
+			discovery := resources.DiscoveryResult{Documents: tt.sources}
 
 			got := shouldWarnLegacyLayoutIgnored(cp, tt.defaulted, discovery)
 
@@ -461,7 +461,7 @@ func TestCreateServer_IndexFailureStopsConstruction(t *testing.T) {
 `)
 	indexer := &fakeSearcher{indexErr: errors.New("index failed")}
 	deps := defaultFactoryDeps()
-	deps.discover = func(context.Context, *slog.Logger, *content.ContentProvider, *domain.IndexMetadata, string, ...resources.DiscoverOption) (resources.DiscoveryResult, error) {
+	deps.discover = func(context.Context, *slog.Logger, *content.ContentProvider, *domain.ManifestIndex, string, ...resources.DiscoverOption) (resources.DiscoveryResult, error) {
 		return resources.DiscoveryResult{}, nil
 	}
 	deps.newSearch = func(config.SearchSettings) uiSearcher {
@@ -487,7 +487,7 @@ func TestCreateServer_PassesCallerContextToDiscovery(t *testing.T) {
 	ctx := context.WithValue(context.Background(), factoryContextKey{}, "request-context")
 	deps := defaultFactoryDeps()
 	var discoveryCtx context.Context
-	deps.discover = func(gotCtx context.Context, _ *slog.Logger, _ *content.ContentProvider, _ *domain.IndexMetadata, _ string, _ ...resources.DiscoverOption) (resources.DiscoveryResult, error) {
+	deps.discover = func(gotCtx context.Context, _ *slog.Logger, _ *content.ContentProvider, _ *domain.ManifestIndex, _ string, _ ...resources.DiscoverOption) (resources.DiscoveryResult, error) {
 		discoveryCtx = gotCtx
 		return resources.DiscoveryResult{}, nil
 	}
@@ -522,7 +522,7 @@ index:
   include: ["/abs/pattern/**"]
 `)
 	deps := defaultFactoryDeps()
-	deps.discover = func(context.Context, *slog.Logger, *content.ContentProvider, *domain.IndexMetadata, string, ...resources.DiscoverOption) (resources.DiscoveryResult, error) {
+	deps.discover = func(context.Context, *slog.Logger, *content.ContentProvider, *domain.ManifestIndex, string, ...resources.DiscoverOption) (resources.DiscoveryResult, error) {
 		return resources.DiscoveryResult{}, nil
 	}
 	deps.newSearch = func(config.SearchSettings) uiSearcher {
@@ -581,7 +581,7 @@ index:
 	t.Cleanup(cleanup)
 }
 
-func TestCreateServer_InvalidToolMetadata_MissingName(t *testing.T) {
+func TestCreateServer_InvalidManifestTool_MissingName(t *testing.T) {
 	tempDir := t.TempDir()
 	contentDir := filepath.Join(tempDir, "content")
 	cp := content.NewContentProvider(contentDir)
@@ -602,7 +602,7 @@ tools:
 	}
 }
 
-func TestCreateServer_InvalidToolMetadata_MissingDescription(t *testing.T) {
+func TestCreateServer_InvalidManifestTool_MissingDescription(t *testing.T) {
 	tempDir := t.TempDir()
 	contentDir := filepath.Join(tempDir, "content")
 	cp := content.NewContentProvider(contentDir)
@@ -623,7 +623,7 @@ tools:
 	}
 }
 
-func TestCreateServer_InvalidToolMetadata_DuplicateNames(t *testing.T) {
+func TestCreateServer_InvalidManifestTool_DuplicateNames(t *testing.T) {
 	tempDir := t.TempDir()
 	contentDir := filepath.Join(tempDir, "content")
 	cp := content.NewContentProvider(contentDir)
@@ -732,7 +732,7 @@ func TestCreateServer_CrossRefTransformation_ContentVerification(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Discover error: %v", err)
 	}
-	defs := discovered.Sources
+	defs := discovered.Documents
 
 	transformer := resources.NewCrossRefTransformer(defs, "acdc")
 	provider, err := resources.NewResourceProvider(defs, nil, resources.WithTransformer(transformer))
@@ -785,7 +785,7 @@ func TestCreateServer_CrossRefDisabledByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Discover error: %v", err)
 	}
-	defs := discovered.Sources
+	defs := discovered.Documents
 
 	provider, err := resources.NewResourceProvider(defs, nil)
 	if err != nil {
@@ -826,7 +826,7 @@ func TestCreateServer_CrossRefTransformation_CustomScheme(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Discover error: %v", err)
 	}
-	defs := discovered.Sources
+	defs := discovered.Documents
 
 	transformer := resources.NewCrossRefTransformer(defs, "myco")
 	provider, err := resources.NewResourceProvider(defs, nil, resources.WithTransformer(transformer))
@@ -933,7 +933,7 @@ func TestCreateServer_ErrorReturnsZeroComponents(t *testing.T) {
   instructions: test
 `)
 	deps := defaultFactoryDeps()
-	deps.discover = func(context.Context, *slog.Logger, *content.ContentProvider, *domain.IndexMetadata, string, ...resources.DiscoverOption) (resources.DiscoveryResult, error) {
+	deps.discover = func(context.Context, *slog.Logger, *content.ContentProvider, *domain.ManifestIndex, string, ...resources.DiscoverOption) (resources.DiscoveryResult, error) {
 		return resources.DiscoveryResult{}, errors.New("discovery failed")
 	}
 
@@ -968,9 +968,9 @@ func TestCreateServer_DuplicateDiscoveredSourceURIStopsConstruction(t *testing.T
   instructions: test
 `)
 	deps := defaultFactoryDeps()
-	deps.discover = func(context.Context, *slog.Logger, *content.ContentProvider, *domain.IndexMetadata, string, ...resources.DiscoverOption) (resources.DiscoveryResult, error) {
-		duplicate := domain.SourceDocument{URI: "acdc://docs/guide"}
-		return resources.DiscoveryResult{Sources: []domain.SourceDocument{duplicate, duplicate}}, nil
+	deps.discover = func(context.Context, *slog.Logger, *content.ContentProvider, *domain.ManifestIndex, string, ...resources.DiscoverOption) (resources.DiscoveryResult, error) {
+		duplicate := domain.Document{URI: "acdc://docs/guide"}
+		return resources.DiscoveryResult{Documents: []domain.Document{duplicate, duplicate}}, nil
 	}
 
 	components, err := createServer(context.Background(), slog.New(slog.DiscardHandler), appTestSettings(contentDir), "test", deps)

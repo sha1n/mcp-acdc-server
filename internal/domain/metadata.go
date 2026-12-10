@@ -4,34 +4,34 @@ import (
 	"fmt"
 )
 
-// ServerMetadata represents the server section of .acdc/config.yaml
-type ServerMetadata struct {
+// ManifestServer represents the server section of .acdc/config.yaml
+type ManifestServer struct {
 	Name         string `yaml:"name"`
 	Version      string `yaml:"version"`
 	Instructions string `yaml:"instructions"`
 }
 
-// ToolMetadata represents a tool definition in .acdc/config.yaml
-type ToolMetadata struct {
+// ManifestTool represents a tool definition in .acdc/config.yaml
+type ManifestTool struct {
 	Name        string `yaml:"name"`
 	Description string `yaml:"description"`
 }
 
-// IndexMetadata represents the index section of .acdc/config.yaml.
-type IndexMetadata struct {
+// ManifestIndex represents the index section of .acdc/config.yaml.
+type ManifestIndex struct {
 	Include []string `yaml:"include"`
 	Exclude []string `yaml:"exclude,omitempty"`
 }
 
-// McpMetadata represents the root of .acdc/config.yaml
-type McpMetadata struct {
-	Server ServerMetadata `yaml:"server"`
-	Tools  []ToolMetadata `yaml:"tools"`
-	Index  *IndexMetadata `yaml:"index,omitempty"`
+// Manifest represents the root of .acdc/config.yaml
+type Manifest struct {
+	Server ManifestServer `yaml:"server"`
+	Tools  []ManifestTool `yaml:"tools"`
+	Index  *ManifestIndex `yaml:"index,omitempty"`
 }
 
 // DefaultToolMetadata provides sensible defaults for known tools
-var DefaultToolMetadata = map[string]ToolMetadata{
+var DefaultToolMetadata = map[string]ManifestTool{
 	"search": {
 		Name: "search",
 		Description: `Search across all indexed documentation using full-text search. This tool searches source titles, heading text, path segments, markdown content, and keywords to help you find relevant standards, guidelines, and documentation.
@@ -61,20 +61,20 @@ Search here before answering questions about this repository's conventions, arch
 
 // DefaultMetadata builds the metadata used when the content root has no .acdc/config.yaml.
 // repoName identifies the indexed repository in the server's display name and instructions.
-func DefaultMetadata(repoName, version string) McpMetadata {
-	return McpMetadata{
-		Server: ServerMetadata{
+func DefaultMetadata(repoName, version string) Manifest {
+	return Manifest{
+		Server: ManifestServer{
 			Name:         repoName + " Documentation",
 			Version:      version,
 			Instructions: fmt.Sprintf(defaultInstructionsFormat, repoName),
 		},
-		Index: &IndexMetadata{Include: append([]string(nil), DefaultIndexInclude...)},
+		Index: &ManifestIndex{Include: append([]string(nil), DefaultIndexInclude...)},
 	}
 }
 
 // GetToolMetadata returns metadata for the specified tool name, using overrides if provided
 // in the config, otherwise falling back to defaults.
-func (m *McpMetadata) GetToolMetadata(name string) ToolMetadata {
+func (m *Manifest) GetToolMetadata(name string) ManifestTool {
 	for _, t := range m.Tools {
 		if t.Name == name {
 			return t
@@ -84,8 +84,8 @@ func (m *McpMetadata) GetToolMetadata(name string) ToolMetadata {
 }
 
 // ToolsMap returns tools as a map for easy lookup
-func (m *McpMetadata) ToolsMap() (map[string]ToolMetadata, error) {
-	tools := make(map[string]ToolMetadata)
+func (m *Manifest) ToolsMap() (map[string]ManifestTool, error) {
+	tools := make(map[string]ManifestTool)
 	for _, t := range m.Tools {
 		if _, exists := tools[t.Name]; exists {
 			return nil, fmt.Errorf("duplicate tool name: %s", t.Name)
@@ -96,7 +96,7 @@ func (m *McpMetadata) ToolsMap() (map[string]ToolMetadata, error) {
 }
 
 // Validate checks for required fields
-func (m *McpMetadata) Validate() error {
+func (m *Manifest) Validate() error {
 	if m.Server.Name == "" {
 		return fmt.Errorf("server name is required")
 	}

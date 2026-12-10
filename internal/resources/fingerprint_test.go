@@ -16,7 +16,7 @@ func TestFingerprint_StableAcrossRepeatedCallsWithNoChange(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "docs/guide.md", "# Guide\n")
 	cp := content.NewContentProvider(root)
-	index := &domain.IndexMetadata{Include: []string{"docs/**/*.md"}}
+	index := &domain.ManifestIndex{Include: []string{"docs/**/*.md"}}
 
 	first, err := Fingerprint(context.Background(), cp, index)
 	require.NoError(t, err)
@@ -29,7 +29,7 @@ func TestFingerprint_StableAcrossRepeatedCallsWithNoChange(t *testing.T) {
 
 func TestFingerprint_ChangesWithSelectedFileSetOrContentSize(t *testing.T) {
 	cp := func(root string) *content.ContentProvider { return content.NewContentProvider(root) }
-	index := &domain.IndexMetadata{Include: []string{"docs/**/*.md"}}
+	index := &domain.ManifestIndex{Include: []string{"docs/**/*.md"}}
 
 	t.Run("a matching file is added", func(t *testing.T) {
 		root := t.TempDir()
@@ -94,7 +94,7 @@ func TestFingerprint_ChangesOnTimestampTouchWithIdenticalContent(t *testing.T) {
 	root := t.TempDir()
 	path := writeFile(t, root, "docs/guide.md", "# Guide\n")
 	cp := content.NewContentProvider(root)
-	index := &domain.IndexMetadata{Include: []string{"docs/**/*.md"}}
+	index := &domain.ManifestIndex{Include: []string{"docs/**/*.md"}}
 
 	before, err := Fingerprint(context.Background(), cp, index)
 	require.NoError(t, err)
@@ -117,7 +117,7 @@ func TestFingerprint_UnchangedForFilesOutsideSelection(t *testing.T) {
 		root := t.TempDir()
 		writeFile(t, root, "docs/guide.md", "# Guide\n")
 		cp := content.NewContentProvider(root)
-		index := &domain.IndexMetadata{Include: []string{"docs/**/*.md"}}
+		index := &domain.ManifestIndex{Include: []string{"docs/**/*.md"}}
 
 		before, err := Fingerprint(context.Background(), cp, index)
 		require.NoError(t, err)
@@ -134,7 +134,7 @@ func TestFingerprint_UnchangedForFilesOutsideSelection(t *testing.T) {
 		root := t.TempDir()
 		writeFile(t, root, "docs/guide.md", "# Guide\n")
 		cp := content.NewContentProvider(root)
-		index := &domain.IndexMetadata{Include: []string{"**/*.md"}}
+		index := &domain.ManifestIndex{Include: []string{"**/*.md"}}
 
 		before, err := Fingerprint(context.Background(), cp, index, WithLenientIndex())
 		require.NoError(t, err)
@@ -192,7 +192,7 @@ func TestFingerprint_EmptySelectionIsNotTheEmptyString(t *testing.T) {
 // access, so no content root is needed to observe it.
 func TestFingerprint_ConfiguredInvalidPatternReturnsError(t *testing.T) {
 	cp := content.NewContentProvider("")
-	index := &domain.IndexMetadata{Include: []string{"/abs/pattern/**"}}
+	index := &domain.ManifestIndex{Include: []string{"/abs/pattern/**"}}
 
 	_, err := Fingerprint(context.Background(), cp, index)
 
@@ -204,7 +204,7 @@ func TestFingerprint_ConfiguredCancelledContextReturnsError(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "docs/guide.md", "# Guide\n")
 	cp := content.NewContentProvider(root)
-	index := &domain.IndexMetadata{Include: []string{"docs/**/*.md"}}
+	index := &domain.ManifestIndex{Include: []string{"docs/**/*.md"}}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

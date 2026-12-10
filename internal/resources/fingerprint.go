@@ -15,7 +15,7 @@ import (
 // reads no file contents, so it is a cheap gate in front of a rediscovery
 // rather than a content comparison — a touched file with unchanged content
 // changes the digest.
-func Fingerprint(ctx context.Context, cp *content.ContentProvider, index *domain.IndexMetadata, opts ...DiscoverOption) (string, error) {
+func Fingerprint(ctx context.Context, cp *content.ContentProvider, index *domain.ManifestIndex, opts ...DiscoverOption) (string, error) {
 	ops := defaultDiscoveryOps()
 
 	var files []selectedFile

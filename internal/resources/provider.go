@@ -18,7 +18,7 @@ var (
 
 // ContentTransformer transforms resource content before it is returned.
 // It receives the raw content and the source containing the resource.
-type ContentTransformer func(content string, def domain.SourceDocument) string
+type ContentTransformer func(content string, def domain.Document) string
 
 // Option configures a ResourceProvider.
 type Option func(*ResourceProvider)
@@ -33,22 +33,22 @@ func WithTransformer(transformer ContentTransformer) Option {
 
 // ResourceProvider is an immutable catalog of discovered sources and chunks.
 type ResourceProvider struct {
-	sources      []domain.SourceDocument
+	sources      []domain.Document
 	chunks       []domain.Chunk
-	sourceByURI  map[string]domain.SourceDocument
-	sourceByPath map[string]domain.SourceDocument
+	sourceByURI  map[string]domain.Document
+	sourceByPath map[string]domain.Document
 	chunkByURI   map[string]domain.Chunk
 	sectionByURI map[string][]domain.Chunk
 	transformers []ContentTransformer
 }
 
 // NewResourceProvider creates an immutable source and chunk catalog.
-func NewResourceProvider(sources []domain.SourceDocument, chunks []domain.Chunk, opts ...Option) (*ResourceProvider, error) {
+func NewResourceProvider(sources []domain.Document, chunks []domain.Chunk, opts ...Option) (*ResourceProvider, error) {
 	provider := &ResourceProvider{
-		sources:      make([]domain.SourceDocument, 0, len(sources)),
+		sources:      make([]domain.Document, 0, len(sources)),
 		chunks:       make([]domain.Chunk, 0, len(chunks)),
-		sourceByURI:  make(map[string]domain.SourceDocument, len(sources)),
-		sourceByPath: make(map[string]domain.SourceDocument, len(sources)),
+		sourceByURI:  make(map[string]domain.Document, len(sources)),
+		sourceByPath: make(map[string]domain.Document, len(sources)),
 		chunkByURI:   make(map[string]domain.Chunk, len(chunks)),
 		sectionByURI: make(map[string][]domain.Chunk),
 	}
@@ -102,29 +102,29 @@ func (p *ResourceProvider) ListResources() []mcp.Resource {
 }
 
 // Source returns a copy of the source document registered under uri.
-func (p *ResourceProvider) Source(uri string) (domain.SourceDocument, bool) {
+func (p *ResourceProvider) Source(uri string) (domain.Document, bool) {
 	return lookupSource(p.sourceByURI, uri)
 }
 
 // SourceWithContent returns a copy of the source document registered under uri
 // together with its content as ReadResource serves it.
-func (p *ResourceProvider) SourceWithContent(uri string) (domain.SourceDocument, string, bool) {
+func (p *ResourceProvider) SourceWithContent(uri string) (domain.Document, string, bool) {
 	source, ok := p.sourceByURI[uri]
 	if !ok {
-		return domain.SourceDocument{}, "", false
+		return domain.Document{}, "", false
 	}
 	return cloneSource(source), p.transform(source.Content, source), true
 }
 
 // SourceByPath returns a copy of the source document at the catalog-relative slash path.
-func (p *ResourceProvider) SourceByPath(relativePath string) (domain.SourceDocument, bool) {
+func (p *ResourceProvider) SourceByPath(relativePath string) (domain.Document, bool) {
 	return lookupSource(p.sourceByPath, relativePath)
 }
 
-func lookupSource(index map[string]domain.SourceDocument, key string) (domain.SourceDocument, bool) {
+func lookupSource(index map[string]domain.Document, key string) (domain.Document, bool) {
 	source, ok := index[key]
 	if !ok {
-		return domain.SourceDocument{}, false
+		return domain.Document{}, false
 	}
 	return cloneSource(source), true
 }
@@ -169,21 +169,21 @@ func (p *ResourceProvider) StreamChunks(ctx context.Context, ch chan<- domain.Ch
 	return nil
 }
 
-func (p *ResourceProvider) transform(body string, source domain.SourceDocument) string {
+func (p *ResourceProvider) transform(body string, source domain.Document) string {
 	for _, transformer := range p.transformers {
 		body = transformer(body, source)
 	}
 	return body
 }
 
-func (p *ResourceProvider) chunkSource(chunk domain.Chunk) domain.SourceDocument {
+func (p *ResourceProvider) chunkSource(chunk domain.Chunk) domain.Document {
 	if source, ok := p.sourceByURI[chunk.SourceURI]; ok {
 		return source
 	}
-	return domain.SourceDocument{ID: chunk.SourceID, URI: chunk.SourceURI}
+	return domain.Document{ID: chunk.SourceID, URI: chunk.SourceURI}
 }
 
-func cloneSource(source domain.SourceDocument) domain.SourceDocument {
+func cloneSource(source domain.Document) domain.Document {
 	source.Keywords = append([]string(nil), source.Keywords...)
 	source.PathLabels = append([]string(nil), source.PathLabels...)
 	return source

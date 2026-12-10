@@ -20,8 +20,8 @@ import (
 
 // DiscoveryResult is the immutable source and chunk catalog input.
 type DiscoveryResult struct {
-	Sources []domain.SourceDocument
-	Chunks  []domain.Chunk
+	Documents []domain.Document
+	Chunks    []domain.Chunk
 }
 
 // discoveryOps keeps filesystem operations explicit for deterministic error
@@ -100,11 +100,11 @@ func shouldPruneDir(name string, lenient bool) bool {
 // index is nil. A selected file that cannot be read, parsed or addressed is
 // always skipped with a warning; an empty selection fails discovery unless
 // WithLenientIndex is passed.
-func Discover(ctx context.Context, logger *slog.Logger, cp *content.ContentProvider, index *domain.IndexMetadata, scheme string, opts ...DiscoverOption) (DiscoveryResult, error) {
+func Discover(ctx context.Context, logger *slog.Logger, cp *content.ContentProvider, index *domain.ManifestIndex, scheme string, opts ...DiscoverOption) (DiscoveryResult, error) {
 	return discoverWithOps(ctx, logger, cp, index, scheme, defaultDiscoveryOps(), opts...)
 }
 
-func discoverWithOps(ctx context.Context, logger *slog.Logger, cp *content.ContentProvider, index *domain.IndexMetadata, scheme string, ops discoveryOps, opts ...DiscoverOption) (DiscoveryResult, error) {
+func discoverWithOps(ctx context.Context, logger *slog.Logger, cp *content.ContentProvider, index *domain.ManifestIndex, scheme string, ops discoveryOps, opts ...DiscoverOption) (DiscoveryResult, error) {
 	if index == nil {
 		return discoverLegacy(ctx, logger, cp, scheme, ops)
 	}
@@ -147,7 +147,7 @@ type selectedFile struct {
 // leaves the "selected nothing" decision to the caller, since that decision
 // differs between Discover (fatal unless lenient) and Fingerprint (an empty
 // selection is a legitimate digest).
-func selectConfiguredFiles(ctx context.Context, cp *content.ContentProvider, index *domain.IndexMetadata, ops discoveryOps, policy discoverPolicy) (string, []selectedFile, error) {
+func selectConfiguredFiles(ctx context.Context, cp *content.ContentProvider, index *domain.ManifestIndex, ops discoveryOps, policy discoverPolicy) (string, []selectedFile, error) {
 	patterns, err := validatePatterns(index.Include)
 	if err != nil {
 		return "", nil, err
@@ -307,7 +307,7 @@ func discoverLegacy(ctx context.Context, logger *slog.Logger, cp *content.Conten
 			URI: uri, FilePath: file.path, RelativePath: file.relativePath, Raw: raw,
 		})
 		chunks := chunkParsedSource(source, parsed)
-		result.Sources = append(result.Sources, source)
+		result.Documents = append(result.Documents, source)
 		result.Chunks = append(result.Chunks, chunks...)
 		logger.Info("Loaded resource", "uri", uri, "name", source.Name)
 	}
@@ -428,12 +428,12 @@ func buildCatalog(ctx context.Context, logger *slog.Logger, root string, files [
 			URI: uri, FilePath: filePath, RelativePath: relativePath, Raw: raw,
 		})
 		chunks := chunkParsedSource(source, parsed)
-		result.Sources = append(result.Sources, source)
+		result.Documents = append(result.Documents, source)
 		result.Chunks = append(result.Chunks, chunks...)
 	}
 	if skipped > 0 {
 		logger.Warn("Skipped configured files that could not be indexed",
-			"skipped", skipped, "indexed", len(result.Sources), "root", root)
+			"skipped", skipped, "indexed", len(result.Documents), "root", root)
 	}
 	return result, nil
 }
@@ -464,12 +464,12 @@ func claimSourceURI(logger *slog.Logger, claimed map[string]string, uri, relativ
 // ParseMarkdown returns a non-nil ParsedMarkdown with an AST on success.
 // The two construction helpers reject only that invalid input state, so their
 // errors are unreachable after a successful parse.
-func buildParsedSource(parsed *content.ParsedMarkdown, opts content.SourceOptions) domain.SourceDocument {
+func buildParsedSource(parsed *content.ParsedMarkdown, opts content.SourceOptions) domain.Document {
 	source, _ := content.BuildSourceDocument(parsed, opts)
 	return source
 }
 
-func chunkParsedSource(source domain.SourceDocument, parsed *content.ParsedMarkdown) []domain.Chunk {
+func chunkParsedSource(source domain.Document, parsed *content.ParsedMarkdown) []domain.Chunk {
 	chunks, _ := content.ChunkMarkdown(source, parsed)
 	return chunks
 }

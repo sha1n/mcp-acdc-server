@@ -119,7 +119,7 @@ func (r *catalogRefresher) revalidateLocked(ctx context.Context) {
 		return
 	}
 
-	newContentDigest := computeContentDigest(discovery.Sources)
+	newContentDigest := computeContentDigest(discovery.Documents)
 	if newContentDigest == r.contentDigest {
 		// Pure touch: the walk saw different paths, sizes or mtimes, but
 		// every source's content fingerprint is unchanged, so there is
@@ -155,14 +155,14 @@ func (r *catalogRefresher) revalidateLocked(ctx context.Context) {
 
 	r.walkDigest = walkDigest
 	r.contentDigest = newContentDigest
-	r.logger.Info("Catalog refresh republished catalog", "sources", len(discovery.Sources))
+	r.logger.Info("Catalog refresh republished catalog", "sources", len(discovery.Documents))
 }
 
 // computeContentDigest digests the selected source set's content fingerprints
 // in discovery order: a SHA-256 over, per source, its URI, a NUL separator,
 // its Fingerprint, and a newline. Unlike Fingerprint (which detects that the
 // file set may have changed at all), this detects whether it actually did.
-func computeContentDigest(sources []domain.SourceDocument) string {
+func computeContentDigest(sources []domain.Document) string {
 	hasher := sha256.New()
 	for _, source := range sources {
 		// hash.Hash.Write never returns an error (per the io.Writer contract
