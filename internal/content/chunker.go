@@ -152,7 +152,7 @@ func splitSection(section markdownSection, source []byte) [][]markdownBlock {
 }
 
 func sourceBlock(node ast.Node, source []byte, bodyStartLine int) markdownBlock {
-	start, stop, ok := nodeSourceRange(node)
+	start, stop, ok := nodeSourceRange(node, source)
 	if !ok {
 		start = node.Pos()
 		stop = start
@@ -160,14 +160,6 @@ func sourceBlock(node ast.Node, source []byte, bodyStartLine int) markdownBlock 
 
 	start = lineStart(source, start)
 	stop = lineStop(source, stop)
-	if _, fenced := node.(*ast.FencedCodeBlock); fenced {
-		if !isFenceLine(source, start) {
-			start = previousLineStart(source, start)
-		}
-		if stop < len(source) && isFenceLine(source, stop) {
-			stop = lineStop(source, stop)
-		}
-	}
 	if _, isHeading := node.(*ast.Heading); isHeading && !isATXHeadingLine(source, start) {
 		stop = lineStop(source, stop)
 	}
@@ -181,7 +173,63 @@ func sourceBlock(node ast.Node, source []byte, bodyStartLine int) markdownBlock 
 	}
 }
 
-func nodeSourceRange(node ast.Node) (int, int, bool) {
+// openingFence returns the fence run (e.g. "````") that opens the line at
+// offset, or nil if the line is not a fence.
+func openingFence(source []byte, offset int) []byte {
+	offset = skipFenceIndent(source, offset)
+	end := offset
+	for end < len(source) && (source[end] == '`' || source[end] == '~') && source[end] == source[offset] {
+		end++
+	}
+	if end-offset < 3 {
+		return nil
+	}
+	return source[offset:end]
+}
+
+// isClosingFence reports whether the line at offset closes a block opened by
+// opener: the same fence character, at least as long, and nothing but
+// whitespace after it.
+func isClosingFence(source []byte, offset int, opener []byte) bool {
+	if len(opener) == 0 || offset >= len(source) {
+		return false
+	}
+	offset = skipFenceIndent(source, offset)
+	count := 0
+	for offset < len(source) && source[offset] == opener[0] {
+		count++
+		offset++
+	}
+	if count < len(opener) {
+		return false
+	}
+	rest := source[offset:lineStop(source, offset)]
+	return len(bytes.TrimSpace(rest)) == 0
+}
+
+// skipFenceIndent skips up to three leading spaces, the most a fence may have.
+func skipFenceIndent(source []byte, offset int) int {
+	for indent := 0; indent < 3 && offset < len(source) && source[offset] == ' '; indent++ {
+		offset++
+	}
+	return offset
+}
+
+// fenceOpenerStart returns the start of a fenced block's opening line, or -1
+// when the node has no position. The opener is located from the node itself,
+// because a first body line that is a nested, shorter fence looks like an
+// opener too.
+func fenceOpenerStart(node *ast.FencedCodeBlock, source []byte) int {
+	if pos := node.Pos(); pos >= 0 && pos < len(source) {
+		return lineStart(source, pos)
+	}
+	return -1
+}
+
+// nodeSourceRange spans the node's segments. A fenced block's segments are its
+// body lines only, so its opener and closing lines are added explicitly;
+// otherwise a list or blockquote holding a fence would lose them.
+func nodeSourceRange(node ast.Node, source []byte) (int, int, bool) {
 	start, stop := 0, 0
 	found := false
 	visit := func(segmentStart, segmentStop int) {
@@ -197,22 +245,71 @@ func nodeSourceRange(node ast.Node) (int, int, bool) {
 		found = true
 	}
 
+	limit := len(source)
+	if next := node.NextSibling(); next != nil && next.Pos() >= 0 {
+		// Pos is past the next block's indentation; its line is the boundary.
+		limit = lineStart(source, next.Pos())
+	}
 	_ = ast.Walk(node, func(descendant ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
-		if descendant.Type() != ast.TypeInline {
-			for index := 0; index < descendant.Lines().Len(); index++ {
-				segment := descendant.Lines().At(index)
-				visit(segment.Start, segment.Stop)
-			}
-		}
-		if textNode, ok := descendant.(*ast.Text); ok {
-			visit(textNode.Segment.Start, textNode.Segment.Stop)
-		}
+		visitNodeSegments(descendant, source, limit, visit)
 		return ast.WalkContinue, nil
 	})
 	return start, stop, found
+}
+
+// visitNodeSegments visits the source ranges of node. limit is where the
+// enclosing top-level block's next sibling starts; a fence closer is never
+// looked for at or past it.
+func visitNodeSegments(node ast.Node, source []byte, limit int, visit func(start, stop int)) {
+	if fenced, ok := node.(*ast.FencedCodeBlock); ok {
+		if opener := fenceOpenerStart(fenced, source); opener >= 0 {
+			// The visited stop stays inside the last line, which callers
+			// extend to its end.
+			visit(opener, containedFenceStop(fenced, source, opener, limit)-1)
+		}
+		return
+	}
+	if node.Type() != ast.TypeInline {
+		for index := 0; index < node.Lines().Len(); index++ {
+			segment := node.Lines().At(index)
+			visit(segment.Start, segment.Stop)
+		}
+	}
+	if textNode, ok := node.(*ast.Text); ok {
+		visit(textNode.Segment.Start, textNode.Segment.Stop)
+	}
+}
+
+// containedFenceStop returns the end of a fenced block's last line: its own
+// closing fence when the line after its body (or opener) is one, otherwise its
+// last body line. Container prefixes ('>' and indentation) are skipped when
+// matching the closer.
+func containedFenceStop(node *ast.FencedCodeBlock, source []byte, opener, limit int) int {
+	stop := lineStop(source, opener)
+	if lines := node.Lines(); lines.Len() > 0 {
+		stop = lineStop(source, lines.At(lines.Len()-1).Stop-1)
+	}
+	if stop >= limit {
+		return stop
+	}
+	// Pos is the fence run itself, past any container prefix on the opener line.
+	fence := openingFence(source, node.Pos())
+	if isClosingFence(source, skipContainerPrefix(source, stop), fence) {
+		return lineStop(source, stop)
+	}
+	return stop
+}
+
+// skipContainerPrefix skips the blockquote markers and indentation that open
+// the line at offset.
+func skipContainerPrefix(source []byte, offset int) int {
+	for offset < len(source) && (source[offset] == ' ' || source[offset] == '\t' || source[offset] == '>') {
+		offset++
+	}
+	return offset
 }
 
 func lineStart(source []byte, offset int) int {
@@ -220,11 +317,6 @@ func lineStart(source []byte, offset int) int {
 		offset--
 	}
 	return offset
-}
-
-func previousLineStart(source []byte, offset int) int {
-	start := lineStart(source, offset)
-	return lineStart(source, start-1)
 }
 
 func lineStop(source []byte, offset int) int {
@@ -239,22 +331,6 @@ func lineStop(source []byte, offset int) int {
 
 func sourceLine(source []byte, offset int) int {
 	return bytes.Count(source[:offset], []byte("\n")) + 1
-}
-
-func isFenceLine(source []byte, offset int) bool {
-	for offset < len(source) && source[offset] == ' ' {
-		offset++
-	}
-	if offset >= len(source) || (source[offset] != '`' && source[offset] != '~') {
-		return false
-	}
-	fence := source[offset]
-	count := 0
-	for offset < len(source) && source[offset] == fence {
-		count++
-		offset++
-	}
-	return count >= 3
 }
 
 func isATXHeadingLine(source []byte, offset int) bool {

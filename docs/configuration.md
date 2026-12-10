@@ -20,7 +20,7 @@ When the same setting is specified in multiple places, the following priority ap
 | `--host` | `-H` | `ACDC_MCP_HOST` | Host for SSE server (SSE mode only) | `0.0.0.0` |
 | `--port` | `-p` | `ACDC_MCP_PORT` | Port for SSE server (SSE mode only) | `8080` |
 | `--uri-scheme` | `-s` | `ACDC_MCP_URI_SCHEME` | URI scheme of document URIs (e.g. `acdc`, `myorg`) | `acdc` |
-| `--cross-ref` | — | `ACDC_MCP_CROSS_REF` | Transform relative markdown links between documents into document URIs | `false` |
+| `--cross-ref` | — | `ACDC_MCP_CROSS_REF` | Transform relative markdown links between documents into document URIs. Links inside code blocks and code spans are left verbatim | `false` |
 | `--search-max-results` | `-m` | `ACDC_MCP_SEARCH_MAX_RESULTS` | Maximum search results | `10` |
 | `--search-keywords-boost` | — | `ACDC_MCP_SEARCH_KEYWORDS_BOOST` | Boost for keywords matches | `3.0` |
 | `--search-heading-boost` | — | `ACDC_MCP_SEARCH_HEADING_BOOST` | Boost for heading path (`heading_path`) matches | `2.5` |

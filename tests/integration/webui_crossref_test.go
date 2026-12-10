@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/url"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,11 +96,12 @@ func TestWebUIAPI_CrossRefMCPReadMatchesLegacyTransformer(t *testing.T) {
 
 	body := readResourceOverSSE(t, baseURL, "acdc://guide")
 
-	require.Contains(t, body, "## Use `[Guide](acdc://other)`")
+	require.Contains(t, body, "## Use `[Guide](other.md)`")
 	require.Contains(t, body, "## \\[Guide](acdc://other)")
 	require.Contains(t, body, "## [literal\\](acdc://other)")
 	require.Contains(t, body, "## See [Other](acdc://other)")
-	require.NotContains(t, body, "(other.md)")
+	require.Contains(t, body, "\nSee [Other](acdc://other).\n")
+	require.Equal(t, 1, strings.Count(body, "(other.md)"), "only the code span keeps the relative link")
 }
 
 var headingIDByTextRe = regexp.MustCompile(`<h[1-6]\b[^>]*\bid="([^"]*)"[^>]*>([^<]*)</h[1-6]>`)
