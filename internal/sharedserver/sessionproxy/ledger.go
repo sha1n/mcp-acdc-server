@@ -31,6 +31,10 @@ type occurrence struct {
 	// acknowledged records that the host saw the stream's acknowledgement,
 	// so the one of a re-issue must not reach it again.
 	acknowledged bool
+	// cancelling records that the host has sent a cancellation for the
+	// occurrence, which the host takes for its end at once: no server line
+	// may select it, though the cancellation is committed only once written.
+	cancelling bool
 	// element is nil once the occurrence is no longer outstanding, so a
 	// commit resolved earlier can never land on another occurrence.
 	element *list.Element
@@ -86,7 +90,10 @@ func (l *ledger) undo(o *occurrence) {
 
 // cancellationTarget resolves the occurrence a host cancellation names before
 // it is written: once it is, the server may end that occurrence and a later
-// lookup would find its successor.
+// lookup would find its successor. The target is marked cancelling until the
+// write's outcome commits the cancellation or withdraws it, so a response
+// the server writes after reading the cancellation finds the successor even
+// before the write returns.
 func (l *ledger) cancellationTarget(line decodedLine) *occurrence {
 	if !line.methodIs(cancelledMethod) {
 		return nil
@@ -101,7 +108,24 @@ func (l *ledger) cancellationTarget(line decodedLine) *occurrence {
 	if !ok || key.unmatchable {
 		return nil
 	}
-	return l.oldest(func(o *occurrence) bool { return o.key == key })
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	o := l.oldestLocked(func(o *occurrence) bool { return o.key == key })
+	if o != nil {
+		o.cancelling = true
+	}
+	return o
+}
+
+// withdraw takes back a cancellation whose write failed: the server never
+// read it, so its target can still be answered.
+func (l *ledger) withdraw(o *occurrence) {
+	if o == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	o.cancelling = false
 }
 
 // cancel commits a cancellation the shared server received: the occurrence
@@ -213,8 +237,13 @@ func (l *ledger) isOutstanding(o *occurrence) bool {
 func (l *ledger) oldest(matches func(*occurrence) bool) *occurrence {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.oldestLocked(matches)
+}
+
+// oldestLocked skips an occurrence being cancelled: the host has ended it.
+func (l *ledger) oldestLocked(matches func(*occurrence) bool) *occurrence {
 	for e := l.entries.Front(); e != nil; e = e.Next() {
-		if o := e.Value.(*occurrence); matches(o) {
+		if o := e.Value.(*occurrence); !o.cancelling && matches(o) {
 			return o
 		}
 	}

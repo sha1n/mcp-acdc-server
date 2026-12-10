@@ -199,7 +199,8 @@ func (s *session) copyLines(fromServer *bufio.Reader) error {
 // trackingWriter registers a request before writing it, so a line that
 // arrives while the write returns still finds it, and undoes exactly that
 // registration when the line was not fully written. A cancellation's target
-// is resolved before the write for the same reason.
+// is resolved before the write for the same reason, and withdrawn with the
+// registration when the line was not fully written.
 type trackingWriter struct {
 	conn   net.Conn
 	ledger *ledger
@@ -213,6 +214,7 @@ func (w trackingWriter) Write(raw []byte) (int, error) {
 	n, err := w.conn.Write(raw)
 	if err != nil {
 		w.ledger.undo(request)
+		w.ledger.withdraw(cancellation)
 		w.ledger.undoInitialized(initialized)
 		return n, &connectionLost{err: err}
 	}
