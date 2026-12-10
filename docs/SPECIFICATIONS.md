@@ -170,7 +170,8 @@ Performs a full-text search over indexed chunks and returns chunk citations, opt
     <Full chunk body — only when ACDC_MCP_SEARCH_RESULT_MODE=content>
     ...
     ```
-    `<Highlighted Snippet>` is one line of plain text from the chunk (Markdown syntax removed, line breaks replaced by spaces, at most 200 characters of text plus the `…` markers for omitted text) whose only markup is `<mark>` around matches; text is not escaped.
+    `<Highlighted Snippet>` is one line of plain text from the chunk (Markdown syntax removed from prose, line breaks replaced by spaces, at most 200 characters of text plus the `…` markers for omitted text) whose only markup is `<mark>` around matches; text is not escaped.
+    Code span and code block text is not parsed as Markdown: its syntax is kept. In an inline code span, the backtick delimiters are dropped, each line ending (LF, CRLF or CR) becomes a space, and then, unless the content is all spaces, one space is trimmed from each side when it both begins and ends with a space, per the CommonMark code span rules. In a code block, the fence delimiters are dropped and the lines are joined with spaces, without their line endings and trailing whitespace. Either way the snippet stays on one line. That text is indexed and searchable, and its matches are marked, so Markdown syntax or URLs inside a code example can appear, and be marked, in a snippet.
     *If no results found, returns a descriptive message.*
 
     The text above is the only content item. The tool also declares an `outputSchema` and returns the same results as `structuredContent`:
@@ -271,7 +272,7 @@ Enabled by `ui.enabled`; when disabled, none of these routes is registered and t
 *   **GET /ui/doc?uri=<source URI>**: Document page, always `200`; the page reports missing or unknown URIs.
 *   **GET /api/v1/config**: `{"default_limit", "max_limit"}`.
 *   **GET /api/v1/labels?q=<prefix>&limit=<1-100, default 10>**: `{"labels": [{"name", "count"}]}`, count descending then name.
-*   **GET /api/v1/search?q=<text>&label=<label>&limit=<1-100, default ui.max_results>**: `{"query", "labels", "limit", "total", "results"}`. Labels combine with AND; with neither `q` nor `label`, `results` is empty. Each result's `snippet` is HTML-escaped plain text (Markdown syntax removed, at most 200 characters, `…` marking omitted text) whose only markup is `<mark>` around matches.
+*   **GET /api/v1/search?q=<text>&label=<label>&limit=<1-100, default ui.max_results>**: `{"query", "labels", "limit", "total", "results"}`. Labels combine with AND; with neither `q` nor `label`, `results` is empty. Each result's `snippet` is the `search` tool's snippet text, HTML-escaped (Markdown syntax removed from prose, code syntax kept, at most 200 characters, `…` marking omitted text), whose only markup is `<mark>` around matches.
 *   **GET /api/v1/document?uri=<source URI>**: `{"uri", "title", "path", "labels", "content", "content_html"}`.
 *   **POST /api/v1/viewers/heartbeat**: body `{"viewer_id": "<1-64 of [A-Za-z0-9_-]>"}` with `Content-Type: application/json`; `204` with `Cache-Control: no-store`, `400` (bad `viewer_id`, or trailing non-whitespace after the object), `413` (body over 1 KiB), `415` (other content type), `405` (non-`POST`, `Allow: POST`). Each page sends one on load and about every 30 s. On a shared server the page is a live viewer for 2 minutes after its last heartbeat, and the linger counts down only with no attached session and no live viewer; on the SSE server it has no effect.
 
@@ -288,14 +289,14 @@ A chunk's labels are its path labels plus frontmatter `keywords`, lower-cased an
 *   **Features**:
     *   **Fuzzy Search**: Matches terms with an edit distance of 1 on four of the five indexed fields; `path_labels` is matched exactly.
     *   **Stemming**: Uses the standard English analyzer for language-aware matching.
-    *   **Highlighting**: Generates dynamic snippets with search term context, marking matches in the indexed plain text of the chunk body. A match inside a URI written in prose — an autolink, a bare URL, or any other `scheme://` URI such as `http://localhost:8080/…` or `acdc://…` — is shown but not marked; a URI in code is code text and is marked as written.
+    *   **Highlighting**: Generates dynamic snippets with search term context, marking matches in the indexed plain text of the chunk body. A match inside a URI written in prose — an autolink, a bare URL, or any other `scheme://` URI such as `http://localhost:8080/…` or `acdc://…` — is shown but not marked; a URI in code is code text and is marked as written. Code text is not parsed as Markdown, so a Markdown link inside a code example keeps its syntax in the snippet.
     *   **Result Diversity**: Caps results per source document (1 in `references` mode, 2 in `content` mode) so results aren't dominated by a single document, over-fetching candidates — and widening that window when the cap discards them — so the cap does not shorten the page instead.
 *   **Indexed Fields (Default Boosts)**:
     *   `chunk_id`, `source_id`, `source_uri`, `chunk_uri`, `source_path` (Stored, Identifier)
     *   `source_title` (Stored, Indexed, Boost x2.0)
     *   `path_labels` (Stored, Indexed, Boost x1.25)
     *   `heading_path` (Stored, Indexed, Boost x2.5)
-    *   `content` (Indexed, Boost x1.0): the chunk body's plain text — the same Markdown-free projection snippets are cut from. Link and image text is indexed; link and image destinations (URLs and paths) are not, so a word that appears only in a destination does not match. Code spans and code blocks are indexed verbatim.
+    *   `content` (Indexed, Boost x1.0): the chunk body's plain text — the same projection snippets are cut from, with Markdown syntax removed from prose. In prose, link and image text is indexed; link and image destinations (URLs and paths) are not, so a word that appears only in a prose destination does not match. Code span and code block text keeps its syntax (it is not parsed as Markdown), including any link destinations it contains, with code block lines joined by spaces.
     *   `content_markdown` (Stored, not indexed): the chunk body's raw Markdown, returned as-is by `content` result mode and the web UI.
     *   `keywords` (Stored, Indexed, Boost x3.0, Optional)
     *   `start_line`, `end_line` (Stored, Numeric)

@@ -93,6 +93,9 @@ func (p *plainTextProjector) visit(node ast.Node, entering bool) (ast.WalkStatus
 		p.separate(blockBoundary(node))
 	}
 	switch n := node.(type) {
+	case *ast.CodeSpan:
+		p.writeCodeText(codeSpanContent(p.source, n))
+		return ast.WalkSkipChildren, nil
 	case *ast.Text:
 		p.writeText(n)
 	case *ast.AutoLink:
@@ -112,17 +115,73 @@ func (p *plainTextProjector) visit(node ast.Node, entering bool) (ast.WalkStatus
 	return ast.WalkContinue, nil
 }
 
-// writeText decodes escapes and references the way goldmark's renderer does,
-// except inside code spans, where markdown treats them literally.
+// writeText decodes escapes and references the way goldmark's renderer does.
 func (p *plainTextProjector) writeText(n *ast.Text) {
-	if _, code := n.Parent().(*ast.CodeSpan); code {
-		p.writeCodeSource(n.Segment)
-	} else {
-		p.writeDecodedText(n.Segment)
-	}
+	p.writeDecodedText(n.Segment)
 	if n.SoftLineBreak() || n.HardLineBreak() {
 		p.separate(spaceSeparator)
 	}
+}
+
+// codeSpanContent returns a code span's content as CommonMark defines it:
+// line endings become spaces, then one paired padding space is stripped
+// unless the content is all spaces. goldmark's text segments are already
+// trimmed, and not always as CommonMark trims them (it leaves the CR of a
+// trailing CRLF), so the raw content is rebuilt from the source. The gaps
+// between the opening delimiter, the segments and the closing delimiter hold
+// the whitespace goldmark trimmed and, after a line ending, the indentation
+// or container markers of the next line, which are not content.
+func codeSpanContent(source []byte, n *ast.CodeSpan) []byte {
+	pos := n.Pos()
+	for pos < len(source) && source[pos] == '`' {
+		pos++
+	}
+	var raw []byte
+	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+		segment := c.(*ast.Text).Segment
+		raw = append(raw, contentGap(raw, source[pos:segment.Start])...)
+		raw = append(raw, segment.Value(source)...)
+		pos = segment.Stop
+	}
+	end := pos
+	for end < len(source) && source[end] != '`' {
+		end++
+	}
+	raw = append(raw, contentGap(raw, source[pos:end])...)
+	content := joinCodeSpanLines(raw)
+	if len(content) > 1 && content[0] == ' ' && content[len(content)-1] == ' ' &&
+		len(bytes.Trim(content, " ")) > 0 {
+		content = content[1 : len(content)-1]
+	}
+	return content
+}
+
+// contentGap returns the part of gap that is content: none of it when raw
+// ends a line, and only up to its first line ending otherwise.
+func contentGap(raw, gap []byte) []byte {
+	if bytes.HasSuffix(raw, []byte("\n")) {
+		return nil
+	}
+	if i := bytes.IndexByte(gap, '\n'); i >= 0 {
+		return gap[:i+1]
+	}
+	return gap
+}
+
+// joinCodeSpanLines turns each LF, CRLF or CR into one space.
+func joinCodeSpanLines(raw []byte) []byte {
+	content := make([]byte, 0, len(raw))
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '\r' && raw[i] != '\n' {
+			content = append(content, raw[i])
+			continue
+		}
+		if raw[i] == '\r' && i+1 < len(raw) && raw[i+1] == '\n' {
+			i++
+		}
+		content = append(content, ' ')
+	}
+	return content
 }
 
 func (p *plainTextProjector) writeDecodedText(segment text.Segment) {
@@ -205,9 +264,14 @@ func (p *plainTextProjector) writeCode(lines *text.Segments) {
 // writeCodeSource writes code text and records its range, so that URIs in
 // code are not taken for prose URIs.
 func (p *plainTextProjector) writeCodeSource(segment text.Segment) {
-	p.writeSource(segment)
-	if end := p.text.Len(); segment.Stop > segment.Start {
-		p.code = append(p.code, span{end - (segment.Stop - segment.Start), end})
+	p.writeCodeText(p.source[segment.Start:segment.Stop])
+}
+
+func (p *plainTextProjector) writeCodeText(value []byte) {
+	if len(value) > 0 {
+		p.write(value)
+		end := p.text.Len()
+		p.code = append(p.code, span{end - len(value), end})
 	}
 }
 
