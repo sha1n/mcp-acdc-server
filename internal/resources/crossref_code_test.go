@@ -3,6 +3,7 @@ package resources
 import (
 	"testing"
 
+	"github.com/sha1n/mcp-acdc-server/internal/domain"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -11,13 +12,13 @@ import (
 // An unclosed fence runs to the end of the document (CommonMark), so every
 // link after its opening line is code and is kept.
 func TestCrossRefTransformer_CodeIsVerbatim(t *testing.T) {
-	defs := []ResourceDefinition{
+	defs := []domain.SourceDocument{
 		{URI: "acdc://reference/configuration", FilePath: "/content/resources/reference/configuration.md"},
 		{URI: "acdc://guides/target", FilePath: "/content/resources/guides/target.md"},
 		{URI: "acdc://guides/config", FilePath: "/content/resources/guides/config.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
-	current := ResourceDefinition{FilePath: "/content/resources/guides/authoring.md"}
+	current := domain.SourceDocument{FilePath: "/content/resources/guides/authoring.md"}
 
 	const link = "[Configuration Reference](../reference/configuration.md)"
 	const rewritten = "[Configuration Reference](acdc://reference/configuration)"

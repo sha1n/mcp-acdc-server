@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sha1n/mcp-acdc-server/internal/content"
+	"github.com/sha1n/mcp-acdc-server/internal/domain"
 	"github.com/sha1n/mcp-acdc-server/internal/prompts"
 	"github.com/sha1n/mcp-acdc-server/internal/resources"
 	"github.com/stretchr/testify/assert"
@@ -24,7 +25,7 @@ func TestMakeResourceHandler_Success(t *testing.T) {
 	err := os.WriteFile(filePath, []byte(resourceContent), 0644)
 	require.NoError(t, err)
 
-	resourceProvider, err := resources.NewResourceProvider([]resources.ResourceDefinition{
+	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{
 		{
 			Name:        "Test Resource",
 			URI:         "acdc://test-resource",
@@ -62,7 +63,7 @@ func TestMakeResourceHandler_Success(t *testing.T) {
 // at construction time instead of the holder would keep serving stale
 // content here.
 func TestMakeResourceHandler_ServesSwappedCatalogContent(t *testing.T) {
-	initial, err := resources.NewResourceProvider([]resources.ResourceDefinition{
+	initial, err := resources.NewResourceProvider([]domain.SourceDocument{
 		{URI: "acdc://doc", Name: "Doc", Description: "d", MIMEType: "text/markdown", Content: "old content"},
 	}, nil)
 	require.NoError(t, err)
@@ -78,7 +79,7 @@ func TestMakeResourceHandler_ServesSwappedCatalogContent(t *testing.T) {
 	require.Len(t, result.Contents, 1)
 	assert.Equal(t, "old content", result.Contents[0].Text)
 
-	updated, err := resources.NewResourceProvider([]resources.ResourceDefinition{
+	updated, err := resources.NewResourceProvider([]domain.SourceDocument{
 		{URI: "acdc://doc", Name: "Doc", Description: "d", MIMEType: "text/markdown", Content: "new content"},
 	}, nil)
 	require.NoError(t, err)
@@ -91,7 +92,7 @@ func TestMakeResourceHandler_ServesSwappedCatalogContent(t *testing.T) {
 }
 
 func TestMakeResourceHandler_Error_NotFound(t *testing.T) {
-	resourceProvider, err := resources.NewResourceProvider([]resources.ResourceDefinition{}, nil)
+	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{}, nil)
 	require.NoError(t, err)
 
 	handler := makeResourceHandler(slog.New(slog.DiscardHandler), resourceProvider, noopRevalidator{}, "acdc://nonexistent")

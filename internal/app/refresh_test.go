@@ -10,6 +10,7 @@ import (
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/sha1n/mcp-acdc-server/internal/domain"
 	mcpserver "github.com/sha1n/mcp-acdc-server/internal/mcp"
 	"github.com/sha1n/mcp-acdc-server/internal/resources"
 	"github.com/stretchr/testify/require"
@@ -89,7 +90,7 @@ func listResourceURIs(t *testing.T, s *mcpsdk.Server) []string {
 	return uris
 }
 
-func mustProvider(t *testing.T, sources []resources.ResourceDefinition) *resources.ResourceProvider {
+func mustProvider(t *testing.T, sources []domain.SourceDocument) *resources.ResourceProvider {
 	t.Helper()
 	p, err := resources.NewResourceProvider(sources, nil)
 	require.NoError(t, err)
@@ -209,7 +210,7 @@ func TestCatalogRefresher_Revalidate_ChangedWalkDigestEqualContentDigest_Updates
 	r, server := newTestRefresher(t, initial, clock)
 	r.walkDigest = "digest-a"
 
-	sameSources := []resources.ResourceDefinition{
+	sameSources := []domain.SourceDocument{
 		{URI: "acdc://a", Fingerprint: "same-content"},
 	}
 	// Seed the content digest to match the source set discover will return,
@@ -239,7 +240,7 @@ func TestCatalogRefresher_Revalidate_ChangedWalkDigestEqualContentDigest_Updates
 
 func TestCatalogRefresher_Revalidate_ChangedContent_AssemblesReindexesSwapsAndSyncs(t *testing.T) {
 	clock := newFakeClock()
-	initial := mustProvider(t, []resources.ResourceDefinition{
+	initial := mustProvider(t, []domain.SourceDocument{
 		{URI: "acdc://old", Name: "Old", MIMEType: "text/markdown", Content: "old"},
 	})
 	r, refresherServer := newTestRefresher(t, initial, clock)
@@ -247,7 +248,7 @@ func TestCatalogRefresher_Revalidate_ChangedContent_AssemblesReindexesSwapsAndSy
 	r.contentDigest = "content-a"
 
 	discovery := resources.DiscoveryResult{
-		Sources: []resources.ResourceDefinition{
+		Sources: []domain.SourceDocument{
 			{URI: "acdc://new", Name: "New", MIMEType: "text/markdown", Content: "new", Fingerprint: "f2"},
 		},
 	}
@@ -334,7 +335,7 @@ func TestCatalogRefresher_Revalidate_AssembleError_LeavesSnapshotAndDigestsUntou
 	r.contentDigest = "content-a"
 
 	discovery := resources.DiscoveryResult{
-		Sources: []resources.ResourceDefinition{{URI: "acdc://a", Fingerprint: "f2"}},
+		Sources: []domain.SourceDocument{{URI: "acdc://a", Fingerprint: "f2"}},
 	}
 	r.fingerprint = func(context.Context) (string, error) { return "digest-b", nil }
 	r.discover = func(context.Context) (resources.DiscoveryResult, error) { return discovery, nil }
@@ -358,7 +359,7 @@ func TestCatalogRefresher_Revalidate_ReindexError_LeavesSnapshotAndDigestsUntouc
 	r.contentDigest = "content-a"
 
 	discovery := resources.DiscoveryResult{
-		Sources: []resources.ResourceDefinition{{URI: "acdc://a", Fingerprint: "f2"}},
+		Sources: []domain.SourceDocument{{URI: "acdc://a", Fingerprint: "f2"}},
 	}
 	assembled := mustProvider(t, discovery.Sources)
 	r.fingerprint = func(context.Context) (string, error) { return "digest-b", nil }
@@ -409,7 +410,7 @@ func TestCatalogRefresher_Revalidate_ConcurrentCalls_SingleChangeProducesOneRebu
 	r.contentDigest = "content-a"
 
 	discovery := resources.DiscoveryResult{
-		Sources: []resources.ResourceDefinition{{URI: "acdc://a", Fingerprint: "f2"}},
+		Sources: []domain.SourceDocument{{URI: "acdc://a", Fingerprint: "f2"}},
 	}
 	assembled := mustProvider(t, discovery.Sources)
 
@@ -463,7 +464,7 @@ func TestCatalogRefresher_Revalidate_CancelledContext_KeepsPreviousGenerationAnd
 	r.contentDigest = "content-a"
 
 	discovery := resources.DiscoveryResult{
-		Sources: []resources.ResourceDefinition{
+		Sources: []domain.SourceDocument{
 			{URI: "acdc://new", Name: "New", MIMEType: "text/markdown", Content: "new", Fingerprint: "f2"},
 		},
 	}

@@ -57,7 +57,7 @@ func TestResourceProvider_DuplicateIdentities(t *testing.T) {
 func TestResourceProvider_StreamChunks_TransformsAndCancels(t *testing.T) {
 	source := domain.SourceDocument{ID: "acdc://guide", URI: "acdc://guide", Name: "Guide"}
 	chunk := domain.Chunk{ID: "acdc://guide#document", SourceID: source.ID, SourceURI: source.URI, ChunkURI: "acdc://guide#document", Content: "body"}
-	provider, err := NewResourceProvider([]domain.SourceDocument{source}, []domain.Chunk{chunk}, WithTransformer(func(body string, _ ResourceDefinition) string {
+	provider, err := NewResourceProvider([]domain.SourceDocument{source}, []domain.Chunk{chunk}, WithTransformer(func(body string, _ domain.SourceDocument) string {
 		return strings.ToUpper(body)
 	}))
 	require.NoError(t, err)
@@ -77,7 +77,7 @@ func TestResourceProvider_TransformerAppliesToEveryReadForm(t *testing.T) {
 		{ID: "acdc://guide#part~1", SourceURI: source.URI, ChunkURI: "acdc://guide#part~1", SectionFragment: "part", Content: "first"},
 		{ID: "acdc://guide#part~2", SourceURI: source.URI, ChunkURI: "acdc://guide#part~2", SectionFragment: "part", Content: "second"},
 	}
-	provider, err := NewResourceProvider([]domain.SourceDocument{source}, chunks, WithTransformer(func(body string, definition ResourceDefinition) string {
+	provider, err := NewResourceProvider([]domain.SourceDocument{source}, chunks, WithTransformer(func(body string, definition domain.SourceDocument) string {
 		return definition.Name + ":" + strings.ToUpper(body)
 	}))
 	require.NoError(t, err)
@@ -108,12 +108,12 @@ func TestResourceProvider_StreamChunks_StopsWhileBlocked(t *testing.T) {
 	require.ErrorIs(t, <-errs, context.Canceled)
 }
 
-func TestResourceProvider_ListsAndStreamsImmutableSources(t *testing.T) {
+func TestResourceProvider_ListsAndServesImmutableSources(t *testing.T) {
 	source := domain.SourceDocument{
 		ID: "acdc://guide", URI: "acdc://guide", Name: "Guide", Description: "Read this", MIMEType: "text/markdown",
 		Content: "body", Keywords: []string{"guide"},
 	}
-	provider, err := NewResourceProvider([]domain.SourceDocument{source}, nil, WithTransformer(func(body string, _ ResourceDefinition) string {
+	provider, err := NewResourceProvider([]domain.SourceDocument{source}, nil, WithTransformer(func(body string, _ domain.SourceDocument) string {
 		return strings.ToUpper(body)
 	}))
 	require.NoError(t, err)
@@ -127,38 +127,17 @@ func TestResourceProvider_ListsAndStreamsImmutableSources(t *testing.T) {
 	require.Equal(t, "Read this", listed[0].Description)
 	require.Equal(t, "text/markdown", listed[0].MIMEType)
 
-	stream := make(chan domain.Document, 1)
-	require.NoError(t, provider.StreamResources(context.Background(), stream))
-	document := <-stream
+	document, body, ok := provider.SourceWithContent("acdc://guide")
+	require.True(t, ok)
 	require.Equal(t, "acdc://guide", document.URI)
 	require.Equal(t, "Guide", document.Name)
-	require.Equal(t, "BODY", document.Content)
+	require.Equal(t, "BODY", body)
 	require.Equal(t, []string{"guide"}, document.Keywords)
-}
-
-func TestResourceProvider_StreamResourcesHonorsCancellation(t *testing.T) {
-	provider, err := NewResourceProvider([]domain.SourceDocument{{ID: "acdc://guide", URI: "acdc://guide"}}, nil)
-	require.NoError(t, err)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	require.ErrorIs(t, provider.StreamResources(ctx, make(chan domain.Document)), context.Canceled)
-}
-
-func TestResourceProvider_StreamResourcesStopsWhileBlocked(t *testing.T) {
-	provider, err := NewResourceProvider([]domain.SourceDocument{{ID: "acdc://guide", URI: "acdc://guide", Content: "body"}}, nil)
-	require.NoError(t, err)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	errs := make(chan error, 1)
-	go func() { errs <- provider.StreamResources(ctx, make(chan domain.Document)) }()
-	time.Sleep(20 * time.Millisecond)
-	cancel()
-	require.ErrorIs(t, <-errs, context.Canceled)
 }
 
 func TestResourceProvider_StreamsOrphanChunkWithSourceIdentity(t *testing.T) {
 	chunk := domain.Chunk{ID: "acdc://orphan#document", SourceID: "acdc://orphan", SourceURI: "acdc://orphan", ChunkURI: "acdc://orphan#document", Content: "body"}
-	provider, err := NewResourceProvider(nil, []domain.Chunk{chunk}, WithTransformer(func(body string, source ResourceDefinition) string {
+	provider, err := NewResourceProvider(nil, []domain.Chunk{chunk}, WithTransformer(func(body string, source domain.SourceDocument) string {
 		return source.ID + ":" + body
 	}))
 	require.NoError(t, err)
@@ -168,16 +147,16 @@ func TestResourceProvider_StreamsOrphanChunkWithSourceIdentity(t *testing.T) {
 	require.Equal(t, "acdc://orphan:body", (<-stream).Content)
 }
 
-func TestDiscoverResources_LegacyCompatibility(t *testing.T) {
+func TestDiscover_LegacyCompatibility(t *testing.T) {
 	root := t.TempDir()
 	resourcesDir := content.NewContentProvider(root).ResourcesDir
 	writeFile(t, resourcesDir, "nested/guide.md", "---\nname: Guide\ndescription: Existing resource\n---\n# Guide\n")
 	writeFile(t, resourcesDir, "invalid.md", "# No required frontmatter\n")
 
-	definitions, err := DiscoverResources(slog.New(slog.DiscardHandler), content.NewContentProvider(root), "acdc")
+	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), nil, "acdc")
 	require.NoError(t, err)
-	require.Len(t, definitions, 1)
-	require.Equal(t, "acdc://nested/guide", definitions[0].URI)
+	require.Len(t, result.Sources, 1)
+	require.Equal(t, "acdc://nested/guide", result.Sources[0].URI)
 }
 
 func newLookupProvider(t *testing.T) *ResourceProvider {

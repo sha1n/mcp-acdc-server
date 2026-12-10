@@ -14,7 +14,6 @@ type Catalog interface {
 	ListResources() []mcp.Resource
 	ReadResource(uri string) (string, error)
 	StreamChunks(ctx context.Context, ch chan<- domain.Chunk) error
-	StreamResources(ctx context.Context, ch chan<- domain.Document) error
 }
 
 var (
@@ -65,10 +64,4 @@ func (h *CatalogHolder) ReadResource(uri string) (string, error) {
 // call; a later Swap does not affect an in-flight stream.
 func (h *CatalogHolder) StreamChunks(ctx context.Context, ch chan<- domain.Chunk) error {
 	return h.current.Load().StreamChunks(ctx, ch)
-}
-
-// StreamResources streams resources from the snapshot current at the time of
-// the call; a later Swap does not affect an in-flight stream.
-func (h *CatalogHolder) StreamResources(ctx context.Context, ch chan<- domain.Document) error {
-	return h.current.Load().StreamResources(ctx, ch)
 }

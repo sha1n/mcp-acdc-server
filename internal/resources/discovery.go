@@ -267,16 +267,6 @@ func (s *configuredSelector) visitFile(filePath string, entry fs.DirEntry) error
 	return nil
 }
 
-// DiscoverResources returns legacy .acdc/resources definitions for callers that
-// only need source metadata.
-func DiscoverResources(logger *slog.Logger, cp *content.ContentProvider, scheme string) ([]ResourceDefinition, error) {
-	result, err := Discover(context.Background(), logger, cp, nil, scheme)
-	if err != nil {
-		return nil, err
-	}
-	return result.Sources, nil
-}
-
 func discoverLegacy(ctx context.Context, logger *slog.Logger, cp *content.ContentProvider, scheme string, ops discoveryOps) (DiscoveryResult, error) {
 	_, files, err := selectLegacyFiles(ctx, cp, ops)
 	if err != nil {

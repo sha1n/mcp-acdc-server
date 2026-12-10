@@ -42,11 +42,6 @@ func (c tracingCatalog) StreamChunks(_ context.Context, ch chan<- domain.Chunk) 
 	return nil
 }
 
-func (c tracingCatalog) StreamResources(_ context.Context, ch chan<- domain.Document) error {
-	close(ch)
-	return nil
-}
-
 // tracingSearcher is a minimal search.Searcher that records searches onto the
 // trace a tracingRevalidator writes to.
 type tracingSearcher struct {

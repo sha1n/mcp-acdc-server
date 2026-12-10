@@ -165,38 +165,3 @@ func TestCatalogHolder_StreamChunksUsesOneSnapshot(t *testing.T) {
 		require.Contains(t, chunk.ChunkURI, "acdc://a-")
 	}
 }
-
-// TestCatalogHolder_StreamResourcesUsesOneSnapshot verifies StreamResources
-// delegates to the current snapshot's own StreamResources rather than being
-// left unimplemented or bypassed, and that it resolves that snapshot once at
-// the start of the call: swapping the holder mid-stream must not change
-// which provider's resources are delivered.
-func TestCatalogHolder_StreamResourcesUsesOneSnapshot(t *testing.T) {
-	providerA := newTestProvider(t, "acdc://a-", 5)
-	providerB := newTestProvider(t, "acdc://b-", 5)
-	holder := NewCatalogHolder(providerA)
-
-	// Small buffer plus a pausing reader forces StreamResources to block
-	// mid-flight so the swap below lands while the call is in progress.
-	stream := make(chan domain.Document, 1)
-	errs := make(chan error, 1)
-	go func() {
-		errs <- holder.StreamResources(context.Background(), stream)
-	}()
-
-	first := <-stream
-	require.Contains(t, first.URI, "acdc://a-")
-
-	holder.Swap(providerB)
-
-	received := []domain.Document{first}
-	for len(received) < 5 {
-		received = append(received, <-stream)
-	}
-	require.NoError(t, <-errs)
-
-	require.Len(t, received, 5)
-	for _, document := range received {
-		require.Contains(t, document.URI, "acdc://a-")
-	}
-}
