@@ -1,8 +1,8 @@
-# Repository Docs (Configured Chunk Indexing)
+# Repository Docs (Selection)
 
-This example shows the other way to point ACDC at content: instead of curating a dedicated `.acdc/resources/` tree with required frontmatter, it indexes an **existing repository's `docs/` directory** directly. Documents are split into heading-aware chunks for search — see the [Authoring Resources Guide](../../docs/authoring-resources.md#configured-chunk-indexing-index) for the full behavior.
+This example shows the other way to point ACDC at content: instead of curating a dedicated `.acdc/resources/` tree with required frontmatter, it indexes an **existing repository's `docs/` directory** directly. Documents are split into heading-aware chunks for search — see the [Authoring Resources Guide](../../docs/authoring-resources.md#selection-index) for the full behavior.
 
-Two variants are shown below: running with **no manifest at all** (zero-config defaults), and running with the `.acdc/config.yaml` in this directory to customize identity or the indexed patterns.
+Two variants are shown below: running with **no manifest at all** (zero-config defaults), and running with the `.acdc/config.yaml` in this directory to customize server info or the selection.
 
 ## No-Manifest Variant (Zero-Config)
 
@@ -22,11 +22,11 @@ Add a manifest when you want a custom server name/instructions, or `index.includ
 
 - metadata index.include selects Markdown relative to --content-dir
 - index.exclude wins over include
-- frontmatter is optional for configured Markdown
+- frontmatter is optional for documents chosen by a selection
 - references is the default result mode
 - content mode is selected with --search-result-mode=content
-- base URIs read full documents; search-returned fragments read chunks
-- existing .acdc/resources behavior remains when index is absent
+- document URIs read whole documents; chunk URIs read chunks
+- the resources directory is used when `index` is absent
 - persistence across restarts is not part of this release; mid-session content changes are still picked up via debounced refresh
 
 ### Usage
@@ -40,9 +40,9 @@ acdc-mcp --content-dir /path/to/repository
 acdc-mcp --content-dir /path/to/repository --search-result-mode content
 ```
 
-The first command returns chunk citations (title, URI, breadcrumb, and a snippet) that agents follow up on with the `read` tool. The second additionally inlines the full matched chunk body in the search response itself.
+The first command returns search results (title, chunk URI, heading path, and a snippet) that agents follow up on with the `read` tool. The second additionally inlines the full matched chunk body in the search response itself.
 
 ## Notes (Both Variants)
 
 - No frontmatter is required in the indexed Markdown; `name`/`description` fall back to the first H1 (`#`) heading and first paragraph when frontmatter is absent. A document whose first heading is `##` or deeper gets an empty name.
-- The server rebuilds its chunk catalog and search index fully at startup; there is no persistence across restarts. You don't need to restart it to pick up documentation changes, though: a `search` call, a `read` call, or a resource read re-checks the content root (debounced to at most once every 2 seconds) and rebuilds the catalog and index in place when something changed. See [Content Refresh](../../docs/SPECIFICATIONS.md#content-refresh) for the details, including the brief pause a rebuild puts on concurrent searches.
+- The server rebuilds its catalog and search index fully at startup; there is no persistence across restarts. You don't need to restart it to pick up documentation changes, though: a `search` call, a `read` call, or a resource read re-checks the content directory (debounced to at most once every 2 seconds) and rebuilds the catalog and index in place when something changed. See [Content Refresh](../../docs/SPECIFICATIONS.md#content-refresh) for the details, including the brief pause a rebuild puts on concurrent searches.

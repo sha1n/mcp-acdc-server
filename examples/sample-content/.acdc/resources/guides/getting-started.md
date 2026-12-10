@@ -11,19 +11,19 @@ ACDC turns a directory of Markdown files into a fully searchable MCP resource se
 
 ## Key Concepts
 
-- **Resources** — Markdown files with YAML frontmatter. They live under `.acdc/resources/` and are exposed via the `resources/list` MCP method.
+- **Documents** — Markdown files with YAML frontmatter. In this sample they live in the resources directory, `.acdc/resources/`, and are exposed via the `resources/list` MCP method.
 - **Prompts** — Template files under `.acdc/prompts/` that provide reusable, parameterised instructions an agent can invoke.
-- **Search** — Full-text search powered by Bleve. Every resource is indexed automatically; add `keywords` in frontmatter to boost discoverability.
-- **Metadata** — The `.acdc/config.yaml` file at the content root defines server identity, instructions, and optional tool-description overrides.
+- **Search** — Full-text search powered by Bleve. Every document is indexed automatically; add `keywords` in frontmatter to boost discoverability.
+- **Manifest** — The `.acdc/config.yaml` file in the content directory defines server info, instructions, and optional tool-description overrides.
 
 ## Your First Steps
 
-1. Browse the resources in this sample content directory to see how frontmatter and Markdown work together.
+1. Read the documents in this sample content directory to see how frontmatter and Markdown work together.
 2. Use the `search` tool to find content — try searching for *"configuration"* or *"keywords"*.
 3. Invoke one of the sample prompts (e.g., `explain-topic` with `topic: resources`) to see templated prompts in action.
 
 ## Learn More
 
-- [Authoring Content](authoring-content.md) — How to write resources and prompts.
+- [Authoring Content](authoring-content.md) — How to write documents and prompts.
 - [Configuration Reference](../reference/configuration.md) — CLI flags, environment variables, and authentication.
 - [Search Features](../reference/search-features.md) — How the search engine works and how to optimise for it.

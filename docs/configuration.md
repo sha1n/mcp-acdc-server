@@ -19,15 +19,15 @@ When the same setting is specified in multiple places, the following priority ap
 | `--transport` | `-t` | `ACDC_MCP_TRANSPORT` | Transport type: `stdio` or `sse` | `stdio` |
 | `--host` | `-H` | `ACDC_MCP_HOST` | Host for SSE server (SSE mode only) | `0.0.0.0` |
 | `--port` | `-p` | `ACDC_MCP_PORT` | Port for SSE server (SSE mode only) | `8080` |
-| `--uri-scheme` | `-s` | `ACDC_MCP_URI_SCHEME` | URI scheme for resources (e.g. `acdc`, `myorg`) | `acdc` |
-| `--cross-ref` | — | `ACDC_MCP_CROSS_REF` | Transform relative markdown links between resources into resource URIs | `false` |
+| `--uri-scheme` | `-s` | `ACDC_MCP_URI_SCHEME` | URI scheme of document URIs (e.g. `acdc`, `myorg`) | `acdc` |
+| `--cross-ref` | — | `ACDC_MCP_CROSS_REF` | Transform relative markdown links between documents into document URIs | `false` |
 | `--search-max-results` | `-m` | `ACDC_MCP_SEARCH_MAX_RESULTS` | Maximum search results | `10` |
 | `--search-keywords-boost` | — | `ACDC_MCP_SEARCH_KEYWORDS_BOOST` | Boost for keywords matches | `3.0` |
 | `--search-heading-boost` | — | `ACDC_MCP_SEARCH_HEADING_BOOST` | Boost for heading path (`heading_path`) matches | `2.5` |
 | `--search-title-boost` | — | `ACDC_MCP_SEARCH_TITLE_BOOST` | Boost for document title (`source_title`) matches | `2.0` |
 | `--search-path-boost` | — | `ACDC_MCP_SEARCH_PATH_BOOST` | Boost for path label (`path_labels`) matches | `1.25` |
 | `--search-content-boost` | — | `ACDC_MCP_SEARCH_CONTENT_BOOST` | Boost for content matches | `1.0` |
-| `--search-result-mode` | — | `ACDC_MCP_SEARCH_RESULT_MODE` | Search output detail: `references` (chunk citations only) or `content` (citations plus the full matched chunk body) | `references` |
+| `--search-result-mode` | — | `ACDC_MCP_SEARCH_RESULT_MODE` | Search output detail: `references` (search results only) or `content` (search results plus the full matched chunk body) | `references` |
 | `--search-in-memory` | — | `ACDC_MCP_SEARCH_IN_MEMORY` | Hold the search index in memory instead of on disk | `true` |
 
 ### What the search boosts actually do
@@ -80,10 +80,10 @@ does not: it is matched exactly.
 
 The asymmetry is deliberate. Path labels are a small vocabulary of short path segments, and they
 are the only field whose terms appear nowhere else in the index — heading text is also indexed as
-content, but a path label comes from the file path alone. Nearly every segment therefore has a
+content, but a path label comes from the document path alone. Nearly every segment therefore has a
 neighbour within one edit, so tolerating differences there retrieves documents on words they do
 not contain: a query for `readiness` matched the path label `readme` and filled ranks 2 through 5
-of the result page with README chunks that never mention it.
+of the result list with README chunks that never mention it.
 
 Tolerance is narrow, and it applies to *stems* rather than to the words you typed — the English
 analyzer reduces both the query term and the indexed term before they are compared. How much a
@@ -143,7 +143,7 @@ indistinguishably.
 
 These figures time the search engine answering one query, below the MCP tool
 clients call. That tool retries — up to twice, with a wider candidate window —
-only if the result page is still short and the candidate set was truncated;
+only if the result list is still short and the candidate set was truncated;
 treat these figures as a floor, not an end-to-end number.
 
 `--search-in-memory=false` also pays off when Go heap matters more than
@@ -169,12 +169,12 @@ change briefly holds two complete indexes at once.
 
 | CLI Flag | Short | Environment Variable | Description | Default |
 |----------|-------|---------------------|-------------|---------|
-| `--ui-enabled` | — | `ACDC_MCP_UI_ENABLED` | Serve the read-only [web UI](web-ui.md) at `/ui/` and its JSON API at `/api/v1/` (SSE mode only) | `false` |
-| `--ui-max-results` | — | `ACDC_MCP_UI_MAX_RESULTS` | Default number of web UI search results, `1`–`100`. Independent of `--search-max-results` | `20` |
+| `--ui-enabled` | — | `ACDC_MCP_UI_ENABLED` | Serve the read-only [Web UI](web-ui.md) at `/ui/` and its JSON API at `/api/v1/` (SSE mode only) | `false` |
+| `--ui-max-results` | — | `ACDC_MCP_UI_MAX_RESULTS` | Default number of Web UI search results, `1`–`100`. Independent of `--search-max-results` | `20` |
 
 The `.env` keys are `ui.enabled` and `ui.max_results`. The UI shares the SSE server's host, port, and authentication. Under `--transport stdio`, `--ui-enabled` is ignored and the server logs a warning instead of failing. See [Web UI](web-ui.md) for routes, the API, and authentication behaviour.
 
-`acdc-mcp browse` takes the same settings as an MCP launch and prints the URL of a web UI served by the [shared server](#server-mode) for their [server identity](#server-identity), starting the shared server and its UI on demand, and opens the browser on that URL; `--no-open` only prints it. A browser that cannot be opened is a warning on stderr, not a failure. An open page is a viewer that keeps the shared server alive: with no session attached and no page open, the shared server exits once its [linger](#detached-shared-server-process) runs out. That UI listens on `127.0.0.1` on an ephemeral port with no authentication; `--ui-enabled`, `--host`, `--port` and `auth.*` are ignored, and the `ui.max_results` of the `browse` that started the UI applies for the life of its shared server. Under the `session` server mode, and on Windows, `browse` instead builds the index itself, serves the UI on `127.0.0.1` on an ephemeral port, prints the URL, opens the browser unless `--no-open` is set (on Windows it only prints the URL and logs a warning that the browser was not opened), and runs until `SIGINT` or `SIGTERM`, then exits `0` (a later signal during that exit ends it at once, see [Lifecycle](#lifecycle)); it starts no shared server and writes no endpoint files, and exits `1` when the UI cannot bind or the index build fails. `browse` exits `1` under `--transport sse`. See [`acdc-mcp browse`](web-ui.md#acdc-mcp-browse).
+`acdc-mcp browse` takes the same settings as an MCP launch and prints the URL of a Web UI served by the [shared server](#server-mode) for their [server identity](#server-identity), starting the shared server and its UI on demand, and opens the browser on that URL; `--no-open` only prints it. A browser that cannot be opened is a warning on stderr, not a failure. An open page is a viewer that keeps the shared server alive: with no session attached and no page open, the shared server exits once its [linger](#detached-shared-server-process) runs out. That UI listens on `127.0.0.1` on an ephemeral port with no authentication; `--ui-enabled`, `--host`, `--port` and `auth.*` are ignored, and the `ui.max_results` of the `browse` that started the UI applies for the life of its shared server. Under the `session` server mode, and on Windows, `browse` instead builds the index itself, serves the UI on `127.0.0.1` on an ephemeral port, prints the URL, opens the browser unless `--no-open` is set (on Windows it only prints the URL and logs a warning that the browser was not opened), and runs until `SIGINT` or `SIGTERM`, then exits `0` (a later signal during that exit ends it at once, see [Lifecycle](#lifecycle)); it starts no shared server and writes no endpoint files, and exits `1` when the UI cannot bind or the index build fails. `browse` exits `1` under `--transport sse`. See [`acdc-mcp browse`](web-ui.md#acdc-mcp-browse).
 
 ## Server Mode
 
@@ -270,7 +270,7 @@ A recovery fails when no shared server can be reached or started within the conn
 
 #### Detached shared server process
 
-A shared server is a detached process that outlives the host session by the linger: it exits once it has had no attached session and no live viewer for the linger, counted from its startup and then from when the last session detached, the last viewer stopped being live or the last `browse` was answered, whichever is later. A viewer is a [web UI](web-ui.md#acdc-mcp-browse) page open on the shared server: the page sends a heartbeat about every 30 seconds and counts as live for 2 minutes after its last one, so a closed page holds off the linger for up to 2 minutes more. It runs in its own session, outside the host's process group, and is started from the same binary with the hidden `--shared-server-identity` flag; that flag is internal and unsupported, with no compatibility promise, and must not be passed by hand. Environments that can end it earlier are listed under [Process lifetime](#process-lifetime).
+A shared server is a detached process that outlives the host session by the linger: it exits once it has had no attached session and no live viewer for the linger, counted from its startup and then from when the last session detached, the last viewer stopped being live or the last `browse` was answered, whichever is later. A viewer is a [Web UI](web-ui.md#acdc-mcp-browse) page open on the shared server: the page sends a heartbeat about every 30 seconds and counts as live for 2 minutes after its last one, so a closed page holds off the linger for up to 2 minutes more. It runs in its own session, outside the host's process group, and is started from the same binary with the hidden `--shared-server-identity` flag; that flag is internal and unsupported, with no compatibility promise, and must not be passed by hand. Environments that can end it earlier are listed under [Process lifetime](#process-lifetime).
 
 #### Socket and lock file
 
@@ -289,7 +289,7 @@ Each shared server logs to `<id>.log` in the log directory at the platform locat
 
 The launch never fails because of the server mode. If, before its session is attached, the session proxy cannot compute the server identity, cannot create or verify the endpoint directory, finds the socket path over the limit, cannot start a shared server, runs out the connect wait, or loses the connection before the shared server is ready twice in a row, it writes the `Shared server unavailable, continuing as a per-session server` warning on stderr and serves the session itself as a per-session server. Nothing the host sent is lost or reordered.
 
-#### Document refresh
+#### Content refresh
 
 Documents refresh exactly as before, as described in [Content Refresh](SPECIFICATIONS.md#content-refresh): a shared server re-checks the content on `search`, `read` and resource reads, at most once every 2 seconds; when the content changed it rebuilds the index in place, and when the resource set changed it sends `notifications/resources/list_changed`.
 
@@ -377,7 +377,7 @@ Every limitation below comes from sharing or proxying and is avoided by [opting 
 ./bin/acdc-mcp -t sse --port 9000 --auth-type basic -u admin -P secret
 ```
 
-**CLI flags (SSE with the web UI):**
+**CLI flags (SSE with the Web UI):**
 ```bash
 ./bin/acdc-mcp -t sse --ui-enabled --ui-max-results 50
 ```
@@ -387,14 +387,14 @@ Every limitation below comes from sharing or proxying and is avoided by [opting 
 ./bin/acdc-mcp -c /path/to/content --uri-scheme myorg
 ```
 
-This produces resource URIs like `myorg://guides/getting-started` instead of the default `acdc://guides/getting-started`.
+This produces document URIs like `myorg://guides/getting-started` instead of the default `acdc://guides/getting-started`.
 
 **CLI flags (content result mode):**
 ```bash
 ./bin/acdc-mcp -c /path/to/content --search-result-mode content
 ```
 
-By default (`references`), the `search` tool returns chunk citations — title, URI, breadcrumb, and a highlighted snippet — so agents follow up with a `read` call for the full chunk. Setting `--search-result-mode content` (or `ACDC_MCP_SEARCH_RESULT_MODE=content`) additionally inlines the full matched chunk body in the search response itself. See the [Authoring Resources Guide](authoring-resources.md#configured-chunk-indexing-index) for how content is split into chunks.
+By default (`references`), the `search` tool returns search results — title, chunk URI, heading path, and a snippet — so agents follow up with a `read` call for the full chunk. Setting `--search-result-mode content` (or `ACDC_MCP_SEARCH_RESULT_MODE=content`) additionally inlines the full matched chunk body in the search response itself. See the [Authoring Resources Guide](authoring-resources.md#selection-index) for how content is split into chunks.
 
 **CLI flags (per-session server under stdio, see [Opting out](#opting-out)):**
 ```bash

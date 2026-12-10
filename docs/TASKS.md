@@ -17,7 +17,7 @@
 - [x] [MCP] Add prompts support
 - [x] [MCP] Explore how to implement content based commands
 - [x] [CLI] Implement version flags (`--version` / `-v`)
-- [ ] [CONTENT] Support Git repositories as content sources
+- [ ] [CONTENT] Support Git repositories as content directories
   - [ ] [CONTENT] Implement scheduled synchronization and re-indexing (Note: Server metadata updates require reconnection)
 - [x] [SEARCH] Support keyword boosting in the search API, so that agents can improve search quality based on context
 - [ ] [CONTENT] Support additional content file types (e.g. PDF, DOCX, etc.) as MD resource attachments. MD provides context and metadata, attachments provide content.

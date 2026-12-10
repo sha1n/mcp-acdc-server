@@ -15,11 +15,11 @@ The ACDC server can be configured through CLI flags, environment variables, or a
 | `--content-dir` | `ACDC_MCP_CONTENT_DIR` | `.` | Path to the content directory |
 | `--transport` | `ACDC_MCP_TRANSPORT` | `stdio` | Transport protocol: `stdio` or `sse` |
 | `--port` | `ACDC_MCP_PORT` | `8080` | Port for the SSE transport |
-| `--uri-scheme` | `ACDC_MCP_URI_SCHEME` | `acdc` | Scheme used in resource URIs (e.g., `acdc`, `myteam`) |
+| `--uri-scheme` | `ACDC_MCP_URI_SCHEME` | `acdc` | Scheme used in document URIs (e.g., `acdc`, `myteam`) |
 | `--cross-ref` | `ACDC_MCP_CROSS_REF` | `false` | Transform relative Markdown links into `<scheme>://` URIs |
 | `--auth-type` | `ACDC_MCP_AUTH_TYPE` | `none` | Authentication mode: `none`, `basic`, or `apikey` |
-| `--ui-enabled` | `ACDC_MCP_UI_ENABLED` | `false` | Serve the read-only web UI at `/ui/` (SSE transport only) |
-| `--ui-max-results` | `ACDC_MCP_UI_MAX_RESULTS` | `20` | Default number of web UI search results, `1`–`100` |
+| `--ui-enabled` | `ACDC_MCP_UI_ENABLED` | `false` | Serve the read-only Web UI at `/ui/` (SSE transport only) |
+| `--ui-max-results` | `ACDC_MCP_UI_MAX_RESULTS` | `20` | Default number of Web UI search results, `1`–`100` |
 
 ## Environment Variables
 
@@ -67,7 +67,7 @@ export ACDC_MCP_UI_ENABLED=true
 
 ## URI Scheme
 
-By default, resources are exposed with the `acdc://` scheme. Use `--uri-scheme` to customise this — for example, `--uri-scheme myteam` makes every resource URI start with `myteam://` instead of `acdc://`.
+By default, documents are exposed with the `acdc://` scheme. Use `--uri-scheme` to customise this — for example, `--uri-scheme myteam` makes every document URI start with `myteam://` instead of `acdc://`.
 
 ## See Also
 

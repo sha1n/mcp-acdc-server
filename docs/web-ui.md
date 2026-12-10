@@ -1,14 +1,14 @@
 # Web UI
 
-The SSE server, and a stdio [shared server](configuration.md#server-mode) through [`acdc-mcp browse`](#acdc-mcp-browse), can serve a read-only browser interface over the same index that MCP clients search. People can search the content, filter by label, preview matching sections, and read whole documents rendered from Markdown, without an MCP client.
+The SSE server, and a stdio [shared server](configuration.md#server-mode) through [`acdc-mcp browse`](#acdc-mcp-browse), can serve a read-only browser interface over the same search index that MCP hosts search. People can search the content, filter by label, preview matching chunks, and read whole documents rendered from Markdown, without an MCP host.
 
-On the SSE server the web UI is **disabled by default**. A deployment that does not enable it behaves exactly as before: `/ui` and `/api/v1/` are not registered and return `404`.
+On the SSE server the Web UI is **disabled by default**. A deployment that does not enable it behaves exactly as before: `/ui` and `/api/v1/` are not registered and return `404`.
 
 ## Enabling it
 
 | CLI Flag | Environment Variable | `.env` key | Description | Default |
 |----------|---------------------|------------|-------------|---------|
-| `--ui-enabled` | `ACDC_MCP_UI_ENABLED` | `ui.enabled` | Serve the web UI and its JSON API on the SSE server | `false` |
+| `--ui-enabled` | `ACDC_MCP_UI_ENABLED` | `ui.enabled` | Serve the Web UI and its JSON API on the SSE server | `false` |
 | `--ui-max-results` | `ACDC_MCP_UI_MAX_RESULTS` | `ui.max_results` | Number of search results the page requests when no limit is chosen. Must be between `1` and `100` | `20` |
 
 `--ui-max-results` is validated only when the UI is enabled: an out-of-range value fails startup with `ui.max_results must be between 1 and 100`, but the same value is ignored while the UI is off. It is independent of `--search-max-results`, which limits the MCP `search` tool only.
@@ -39,7 +39,7 @@ To get the UI for stdio launches, use [`acdc-mcp browse`](#acdc-mcp-browse).
 
 ## `acdc-mcp browse`
 
-`acdc-mcp browse` prints the URL of a web UI over the content that stdio launches with the same settings are served from. It takes the same settings as an MCP launch (flags, `.env`, `ACDC_MCP_*`) and computes the [server identity](configuration.md#server-identity) from them, so the same settings reach the same [shared server](configuration.md#server-mode). It finds that shared server, or starts one with the same discovery and connect wait as a session proxy, and waits for its index build with no time limit. The shared server starts its UI on the first `browse` request and keeps it for the rest of its life; every later `browse` gets the same URL. `browse` prints the URL on stdout, then opens the system browser on it (`open` on macOS, `xdg-open` on Linux and the BSDs) and logs to stderr; with a shared server it then exits `0` right away (for the foreground path, see [Without a shared server](#without-a-shared-server)). `--no-open` only prints the URL, for scripts and SSH sessions. When the browser cannot be opened (no opener on the `PATH`, a headless machine, or an opener error), `browse` logs a warning on stderr and carries on as if it had opened; open the printed URL yourself. On Windows, `browse` has no opener: it prints the URL, logs a `Failed to open the browser` warning on stderr unless `--no-open` is set, and does not open a browser.
+`acdc-mcp browse` prints the URL of a Web UI over the content that stdio launches with the same settings are served from. It takes the same settings as an MCP launch (flags, `.env`, `ACDC_MCP_*`) and computes the [server identity](configuration.md#server-identity) from them, so the same settings reach the same [shared server](configuration.md#server-mode). It finds that shared server, or starts one, with the same connect wait as a session proxy, and waits for its index build with no time limit. The shared server starts its UI on the first `browse` request and keeps it for the rest of its life; every later `browse` gets the same URL. `browse` prints the URL on stdout, then opens the system browser on it (`open` on macOS, `xdg-open` on Linux and the BSDs) and logs to stderr; with a shared server it then exits `0` right away (for the foreground path, see [Without a shared server](#without-a-shared-server)). `--no-open` only prints the URL, for scripts and SSH sessions. When the browser cannot be opened (no opener on the `PATH`, a headless machine, or an opener error), `browse` logs a warning on stderr and carries on as if it had opened; open the printed URL yourself. On Windows, `browse` has no opener: it prints the URL, logs a `Failed to open the browser` warning on stderr unless `--no-open` is set, and does not open a browser.
 
 ```bash
 acdc-mcp browse --content-dir ./content
@@ -76,7 +76,7 @@ A requested UI is a required UI. `browse` prints `Error: ...` and exits `1`, and
 
 `/ui` and `/api/v1/` sit behind the same authentication middleware as `/sse`. `/health` stays public and unchanged in every mode.
 
-| `--auth-type` | Effect on the web UI |
+| `--auth-type` | Effect on the Web UI |
 |---------------|----------------------|
 | `none` | Open to anyone who can reach the port. |
 | `basic` | Unauthenticated requests get `401` with `WWW-Authenticate: Basic realm="Restricted"`, so the browser shows its native login prompt. The page then reuses the credentials for its API calls. |
@@ -86,9 +86,9 @@ There is no login page and no session; the UI relies entirely on what the browse
 
 ## Using the page
 
-**Search page — `/ui/`.** Type a query to search: results update once typing pauses for a quarter of a second, and `Enter` searches immediately. As you type, labels that start with the current word are suggested alongside. Suggestions are optional and never hold back the text search; pick one with the arrow keys and `Enter`, or with `Tab`, to add it as a filter chip, and press `Backspace` in an empty box to remove the last one. Before anything is typed, the page lists the most common labels for browsing. Each result is one chunk — a section of a document — with its title, path, heading path, labels, and a highlighted snippet. Expanding a result previews the chunk's rendered Markdown and links to the full document at that section. A result-count selector offers 5, 10, 20, 50, and 100, plus the configured default if it is not one of those.
+**Search page — `/ui/`.** Type a query to search: results update once typing pauses for a quarter of a second, and `Enter` searches immediately. As you type, labels that start with the current word are suggested alongside. Suggestions are optional and never hold back the text search; pick one with the arrow keys and `Enter`, or with `Tab`, to add it as a filter chip, and press `Backspace` in an empty box to remove the last one. Before anything is typed, the page shows the label list. Each result is one chunk — a section of a document — with its title, path, heading path, labels, and a snippet. Expanding a result previews the chunk's rendered Markdown and links to the full document at that section. A result-count selector offers 5, 10, 20, 50, and 100, plus the configured default if it is not one of those.
 
-Unlike the MCP `search` tool, the web UI does not cap results per document: several sections of the same document can appear in one result list.
+Unlike the MCP `search` tool, the Web UI does not cap results per document: several sections of the same document can appear in one result list.
 
 The search state lives in the URL, so a search can be bookmarked or shared:
 
@@ -96,7 +96,7 @@ The search state lives in the URL, so a search can be bookmarked or shared:
 /ui/?q=deployment&label=guides&label=docker&limit=50
 ```
 
-**Document page — `/ui/doc?uri=<source URI>`.** Renders a whole source document. Headings carry ids, so `/ui/doc?uri=acdc%3A%2F%2Fguides%2Fsetup#installation` opens at that heading, and search results link straight to the section they matched. The content is exactly what the MCP `read` tool returns for the same URI, so `--cross-ref` applies here too. Clicking a label on this page starts a label search.
+**Document page — `/ui/doc?uri=<document URI>`.** Renders a whole document. Headings carry ids, so `/ui/doc?uri=acdc%3A%2F%2Fguides%2Fsetup#installation` opens at that heading, and search results link straight to the section they matched. The content is exactly what the MCP `read` tool returns for the same URI, so `--cross-ref` applies here too. Clicking a label on this page starts a label-only search.
 
 **Theme.** A toggle switches between the system theme, light, and dark. The choice is stored in the browser's local storage.
 
@@ -107,7 +107,7 @@ A chunk's labels are the union of its document's [path labels](authoring-resourc
 - Label filters are exact, case-insensitive matches. They are not stemmed and not fuzzy.
 - Several label filters are combined with **AND**: a result must carry every selected label.
 - A label filter narrows a text search without changing its scores or its order.
-- Labels without a text query list every chunk carrying all selected labels, in document order (by source URI, then line), with a score of `0`.
+- Labels without a text query list every chunk carrying all selected labels, in document order (by document URI, then line), with a score of `0`.
 - Label counts are numbers of chunks, not documents.
 
 ## What is rendered, and what is not
@@ -122,13 +122,13 @@ Content is rendered on the server with GitHub-flavored Markdown (tables, task li
 
 | Link target | Rendered as |
 |-------------|-------------|
-| `#fragment` | On the document page, an in-page link, unchanged. In a result preview (and the search API's `content_html`), a link to that section of the source document: `/ui/doc?uri=<source URI>#fragment`. |
+| `#fragment` | On the document page, an in-page link, unchanged. In a result preview (and the search API's `content_html`), a link to that section of the document: `/ui/doc?uri=<document URI>#fragment`. |
 | `http://…`, `https://…`, `www.…` | A link that opens in a new tab with `rel="noopener noreferrer"`. |
-| A relative path or a resource URI that resolves to a document in the catalog | A link to that document's page, keeping any `#fragment`. A relative path with percent-encoded characters is still a relative path: `notes%3Av2.md` resolves to the catalog document `notes:v2.md`, not to a URI with scheme `notes`. |
-| `mailto:…` and bare e-mail addresses | Plain text — valid, but not navigable from a read-only viewer. |
-| Anything else: a missing document, an absolute path (`/…`), a path containing `?`, a path that climbs out of the content root, or another scheme (`javascript:`, `data:`, `ftp:`, …) | The link text, marked as a broken link, with the target in its tooltip. |
+| A relative path or a document URI that resolves to a document in the catalog | A link to that document's page, keeping any `#fragment`. A relative path with percent-encoded characters is still a relative path: `notes%3Av2.md` resolves to the catalog document `notes:v2.md`, not to a URI with scheme `notes`. |
+| `mailto:…` and bare e-mail addresses | Plain text — valid, but not navigable from a read-only page. |
+| Anything else: a missing document, an absolute path (`/…`), a path containing `?`, a path that climbs out of the content directory, or another scheme (`javascript:`, `data:`, `ftp:`, …) | The link text, marked as a broken link, with the target in its tooltip. |
 
-**Images are never loaded.** Every Markdown image is shown as a placeholder with its alt text (or `image` when there is none) and the image path in its tooltip. This keeps the page from making requests outside the server, and the server does not serve files from the content root, so relative image paths would not resolve anyway.
+**Images are never loaded.** Every Markdown image is shown as a placeholder with its alt text (or `image` when there is none) and the image path in its tooltip. This keeps the page from making requests outside the server, and the server does not serve files from the content directory, so relative image paths would not resolve anyway.
 
 ## Network and browser security
 
@@ -141,7 +141,7 @@ Content is rendered on the server with GitHub-flavored Markdown (tables, task li
 - The UI is read-only. Nothing in it can change content, the index, or configuration.
 
 > [!CAUTION]
-> With `--auth-type none`, the web UI and its JSON API are readable by anyone who can reach the listener; the default `--host 0.0.0.0` binds every interface. Binding to `127.0.0.1` is not enough on its own: the server does not validate the `Host` header, so a malicious web page open in a local browser can read the content through DNS rebinding. Use `basic` or `apikey` authentication whenever the UI is enabled anywhere other than a trusted, single-user machine.
+> With `--auth-type none`, the Web UI and its JSON API are readable by anyone who can reach the listener; the default `--host 0.0.0.0` binds every interface. Binding to `127.0.0.1` is not enough on its own: the server does not validate the `Host` header, so a malicious web page open in a local browser can read the content through DNS rebinding. Use `basic` or `apikey` authentication whenever the UI is enabled anywhere other than a trusted, single-user machine.
 
 ## Routes
 
@@ -154,14 +154,14 @@ Content is rendered on the server with GitHub-flavored Markdown (tables, task li
 | `/api/v1/config` | `GET` | UI limits |
 | `/api/v1/labels` | `GET` | Label suggestions with counts |
 | `/api/v1/search` | `GET` | Search results |
-| `/api/v1/document` | `GET` | One source document |
+| `/api/v1/document` | `GET` | One document |
 | `/api/v1/viewers/heartbeat` | `POST` | `204`; marks the page as a live viewer |
 
 Any other method on a `/ui` route returns `405` with `Allow: GET, HEAD`.
 
 ## HTTP API
 
-The page is built on a small JSON API under `/api/v1/`. It is the web UI's backend: it is served only when the UI is enabled, under the same authentication.
+The page is built on a small JSON API under `/api/v1/`. It is the Web UI's backend: it is served only when the UI is enabled, under the same authentication.
 
 Every response, success or error, has `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-store`, and `X-Content-Type-Options: nosniff`, except the heartbeat's bodiless `204`, which carries only `Cache-Control: no-store`. Array fields are always arrays, never `null`.
 
@@ -177,7 +177,7 @@ Every response, success or error, has `Content-Type: application/json; charset=u
 | `400` | `uri is required` | `/api/v1/document` without a non-blank `uri` |
 | `400` | `viewer_id must be 1 to 64 letters, digits, '-' or '_'` | Heartbeat body is not exactly one JSON object, or its `viewer_id` is invalid |
 | `404` | `not found` | Unknown path under `/api/v1/` (checked before the method) |
-| `404` | `document not found` | `uri` is not a source document in the catalog |
+| `404` | `document not found` | `uri` is not a document in the catalog |
 | `405` | `method not allowed` | Any method other than `GET` (`POST` for the heartbeat); the response carries `Allow: GET` (`Allow: POST`) |
 | `413` | `request body too large` | Heartbeat body over 1 KiB |
 | `415` | `content type must be application/json` | Heartbeat without `Content-Type: application/json` |
@@ -212,7 +212,7 @@ Ordered by `count` descending, then `name` ascending. `count` is the number of c
 | `label` | Label filter. Repeatable; values are trimmed and lower-cased, empty values are dropped, duplicates removed. All given labels must match. |
 | `limit` | `1`–`100`. Default `--ui-max-results`. |
 
-With neither `q` nor a `label`, the response is `200` with an empty `results` array. With a query, results are ordered by score; with labels only, by source URI and line.
+With neither `q` nor a `label`, the response is `200` with an empty `results` array. With a query, results are ordered by score; with labels only, by document URI and line.
 
 ```json
 {
@@ -261,14 +261,14 @@ With neither `q` nor a `label`, the response is `200` with an empty `results` ar
 |-------|-------------|
 | `query`, `labels`, `limit` | The request as the server applied it, after trimming, normalization, and defaults |
 | `total` | Number of entries in `results` — not the number of matches in the index |
-| `chunk_id`, `chunk_uri` | The chunk's resource URI, readable with the MCP `read` tool |
-| `source_uri`, `title`, `path` | The document the chunk belongs to |
+| `chunk_id`, `chunk_uri` | The chunk URI, readable with the MCP `read` tool |
+| `source_uri`, `title`, `path` | The document the chunk belongs to; `source_uri` is its document URI |
 | `heading_path` | Headings enclosing the chunk, outermost first |
 | `labels` | The chunk's labels |
-| `start_line`, `end_line` | Line range of the chunk in the source file |
-| `score` | Relevance score; `0` for a label-only listing |
+| `start_line`, `end_line` | Line range of the chunk in the document |
+| `score` | Relevance score; `0` for a label-only search |
 | `document_url` | Document page URL, anchored at the chunk's section heading. No anchor for text that precedes the first heading. |
-| `snippet` | Up to 200 characters of the chunk's plain text around its densest run of matches, HTML-escaped, with matches wrapped in `<mark>`. Cuts fall between words, and `…` marks text omitted before or after. Without a text match (a label-only listing), the start of the chunk's text, or the document title when the chunk has no text. |
+| `snippet` | Up to 200 characters of the chunk's plain text around its densest run of matches, HTML-escaped, with matches wrapped in `<mark>`. Cuts fall between words, and `…` marks text omitted before or after. Without a text match (a label-only search), the start of the chunk's text, or the document title when the chunk has no text. |
 | `content` | The chunk's Markdown |
 | `content_html` | `content` rendered under the rules in [What is rendered](#what-is-rendered-and-what-is-not), without heading ids |
 
@@ -276,7 +276,7 @@ With neither `q` nor a `label`, the response is `200` with an empty `results` ar
 
 | Parameter | Description |
 |-----------|-------------|
-| `uri` | Required. A source document URI, e.g. `acdc://guides/setup`. Chunk URIs (with a `#fragment`) are not documents and return `404`. |
+| `uri` | Required. A document URI, e.g. `acdc://guides/setup`. Chunk URIs (with a `#fragment`) are not documents and return `404`. |
 
 ```json
 {

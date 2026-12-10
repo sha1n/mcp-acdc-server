@@ -38,14 +38,14 @@ Under stdio the container's process is a session proxy that starts a detached sh
 
 ### Zero-config content
 
-No manifest required. Mount any repository and the server indexes `README.md` and `docs/**/*.md` using built-in server identity and instructions:
+No manifest required. Mount any repository and the server indexes `README.md` and `docs/**/*.md` using built-in server info and instructions:
 
 ```bash
 docker run -d -p 8080:8080 -e ACDC_MCP_TRANSPORT=sse \
   -v "$(pwd):/app/content:ro" sha1n/mcp-acdc-server:latest
 ```
 
-Add a `.acdc/config.yaml` to the content root to override the defaults — customize server identity and instructions, and add an `index` block to select Markdown by glob pattern. See the [Authoring Resources Guide](https://github.com/sha1n/mcp-acdc-server/blob/master/docs/authoring-resources.md).
+Add a `.acdc/config.yaml` to the content directory to override the defaults — customize server info and instructions, and add an `index` block to select Markdown by glob pattern. See the [Authoring Resources Guide](https://github.com/sha1n/mcp-acdc-server/blob/master/docs/authoring-resources.md).
 
 ---
 
@@ -84,8 +84,8 @@ Every setting is available as a CLI flag or an `ACDC_MCP_*` environment variable
 | `ACDC_MCP_TRANSPORT` | `stdio` or `sse` | `stdio` |
 | `ACDC_MCP_HOST` | Bind host (SSE only) | `0.0.0.0` |
 | `ACDC_MCP_PORT` | Bind port (SSE only) | `8080` |
-| `ACDC_MCP_URI_SCHEME` | Resource URI scheme, e.g. `myorg` (URIs like `myorg://guides/setup`) | `acdc` |
-| `ACDC_MCP_CROSS_REF` | Rewrite relative Markdown links into resource URIs | `false` |
+| `ACDC_MCP_URI_SCHEME` | URI scheme, e.g. `myorg` (URIs like `myorg://guides/setup`) | `acdc` |
+| `ACDC_MCP_CROSS_REF` | Rewrite relative Markdown links into document URIs | `false` |
 | `ACDC_MCP_SERVER_MODE` | `shared` or `session` (stdio only) | `shared` |
 | `ACDC_MCP_SHARED_SERVER_CONNECT_WAIT` | How long a session tries to reach or start a shared server | `5s` |
 | `ACDC_MCP_SHARED_SERVER_LINGER` | How long a shared server keeps running with no attached session | `30s` |
@@ -95,13 +95,13 @@ Every setting is available as a CLI flag or an `ACDC_MCP_*` environment variable
 | Environment Variable | Description | Default |
 |---|---|---|
 | `ACDC_MCP_SEARCH_MAX_RESULTS` | Maximum results returned | `10` |
-| `ACDC_MCP_SEARCH_RESULT_MODE` | `references` (citations) or `content` (citations plus chunk body) | `references` |
+| `ACDC_MCP_SEARCH_RESULT_MODE` | `references` (search results) or `content` (search results plus chunk body) | `references` |
 | `ACDC_MCP_SEARCH_IN_MEMORY` | Hold the index in memory instead of on disk | `true` |
-| `ACDC_MCP_SEARCH_KEYWORDS_BOOST` | Weight for frontmatter keyword matches | `3.0` |
-| `ACDC_MCP_SEARCH_HEADING_BOOST` | Weight for heading-path matches | `2.5` |
-| `ACDC_MCP_SEARCH_TITLE_BOOST` | Weight for document-title matches | `2.0` |
-| `ACDC_MCP_SEARCH_PATH_BOOST` | Weight for path-label matches | `1.25` |
-| `ACDC_MCP_SEARCH_CONTENT_BOOST` | Weight for body-content matches | `1.0` |
+| `ACDC_MCP_SEARCH_KEYWORDS_BOOST` | Boost for frontmatter keyword matches | `3.0` |
+| `ACDC_MCP_SEARCH_HEADING_BOOST` | Boost for heading-path matches | `2.5` |
+| `ACDC_MCP_SEARCH_TITLE_BOOST` | Boost for document-title matches | `2.0` |
+| `ACDC_MCP_SEARCH_PATH_BOOST` | Boost for path-label matches | `1.25` |
+| `ACDC_MCP_SEARCH_CONTENT_BOOST` | Boost for body-content matches | `1.0` |
 
 ### Authentication (SSE only)
 
@@ -128,7 +128,7 @@ Startup fails fast on contradictory auth configuration — for example `basic` w
 | Environment Variable | Description | Default |
 |---|---|---|
 | `ACDC_MCP_UI_ENABLED` | Serve the read-only browser UI at `/ui/` and its JSON API at `/api/v1/` | `false` |
-| `ACDC_MCP_UI_MAX_RESULTS` | Default number of web UI search results, `1`–`100`; validated only when the UI is enabled | `20` |
+| `ACDC_MCP_UI_MAX_RESULTS` | Default number of Web UI search results, `1`–`100`; validated only when the UI is enabled | `20` |
 
 ```bash
 docker run -d -p 8080:8080 \
@@ -227,20 +227,20 @@ stdio (the agent launches the container):
 gemini mcp add --scope user --transport stdio --trust acdc docker -- run -i --rm -v "$(pwd)/content:/app/content:ro" sha1n/mcp-acdc-server:latest
 ```
 
-For authenticated servers, supply the `Authorization` or `X-API-Key` header through your client's configuration.
+For authenticated servers, supply the `Authorization` or `X-API-Key` header through your MCP host's configuration.
 
 ---
 
 ## Features
 
 - **Full-text search** — stemming, bounded fuzzy matching, and per-field boosting
-- **Dynamic resource discovery** — content directories scanned automatically
-- **Dynamic prompt discovery** — prompt templates scanned automatically
-- **Content refresh** — `search`, `read`, and resource reads re-check the content root (debounced to once every 2s) and rebuild in place, so mid-session edits appear without a restart
+- **Document discovery** — finds documents automatically
+- **Dynamic prompt discovery** — prompts scanned automatically
+- **Content refresh** — `search`, `read`, and resource reads re-check the content directory (debounced to once every 2s) and rebuild in place, so mid-session edits appear without a restart
 - **MCP compliant** — works with any MCP-capable agent
 - **Dual transport** — `stdio` for local agents, `sse` for remote/containerized deployments
 - **Optional authentication** — basic auth or API keys
-- **Optional web UI** — read-only browser search and document viewer on the SSE port, off by default
+- **Optional Web UI** — read-only browser search and document page on the SSE port, off by default
 
 ---
 
