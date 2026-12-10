@@ -28,7 +28,7 @@ type markdownSection struct {
 }
 
 // ChunkMarkdown divides parsed Markdown into stable, heading-aware chunks.
-func ChunkMarkdown(source domain.SourceDocument, parsed *ParsedMarkdown) ([]domain.Chunk, error) {
+func ChunkMarkdown(source domain.Document, parsed *ParsedMarkdown) ([]domain.Chunk, error) {
 	if parsed == nil {
 		return nil, fmt.Errorf("parsed markdown is required")
 	}

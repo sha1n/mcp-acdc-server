@@ -14,7 +14,7 @@ import (
 // Each pattern contributes the literal directory prefix that precedes its first
 // meta character. What such a prefix cannot describe -- a wildcard or brace in
 // the first segment, a globstar -- degrades to a full descent, so the filter
-// never hides a matchable file. A base that leaves the content root contributes
+// never hides a matchable file. A base that leaves the content directory contributes
 // nothing, which is equally correct: those patterns match no path relative to
 // the root either.
 //

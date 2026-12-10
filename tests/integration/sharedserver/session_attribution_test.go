@@ -163,7 +163,7 @@ func TestSessionAttribution_RequestEntriesCarryTheirSessionAndServerEntriesNone(
 	unattributed := map[string]string{
 		"startup":     `msg="Starting MCP Acdc shared server"`,
 		"index build": `msg="Registered tool"`,
-		"refresh":     `msg="Catalog refresh republished catalog"`,
+		"refresh":     `msg="Content refresh republished catalog"`,
 		"linger":      `linger expired`,
 		"shutdown":    `msg="Shared server stopped"`,
 	}

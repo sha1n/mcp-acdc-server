@@ -73,7 +73,7 @@ func TestDescentFilter_AllowsOnlyDirectoriesAnIncludePatternCanReach(t *testing.
 			denied:   []string{"docs"},
 		},
 		{
-			name:     "a base outside the content root admits nothing",
+			name:     "a base outside the content directory admits nothing",
 			includes: []string{"../outside/*.md"},
 			denied:   []string{"outside", "docs"},
 		},
@@ -94,7 +94,7 @@ func TestDescentFilter_AllowsOnlyDirectoriesAnIncludePatternCanReach(t *testing.
 		t.Run(tt.name, func(t *testing.T) {
 			filter := newDescentFilter(tt.includes)
 
-			require.True(t, filter.allows("."), "the content root is never pruned")
+			require.True(t, filter.allows("."), "the content directory is never pruned")
 			for _, dir := range tt.allowed {
 				require.True(t, filter.allows(dir), "expected %q to be descended", dir)
 			}

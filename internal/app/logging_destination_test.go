@@ -18,7 +18,7 @@ import (
 
 const loggingDestinationTestDeadline = 10 * time.Second
 
-// writeLoggingDestinationContent lays out a legacy content root, the layout
+// writeLoggingDestinationContent lays out a legacy content directory, the layout
 // whose discovery logs every loaded resource, with a single resource carrying
 // the given name so a test can tell apart the discovery entries of two builds.
 func writeLoggingDestinationContent(t *testing.T, resourceName string) string {
@@ -91,7 +91,7 @@ func runOrdinaryStdioSession(t *testing.T, params RunParams, flags *pflag.FlagSe
 }
 
 func loadedResourceEntry(resourceName string) *regexp.Regexp {
-	return regexp.MustCompile(`(?m)^time=\S+ level=INFO msg="Loaded resource" uri=\S+ name="` + regexp.QuoteMeta(resourceName) + `"$`)
+	return regexp.MustCompile(`(?m)^time=\S+ level=INFO msg="Loaded document" uri=\S+ name="` + regexp.QuoteMeta(resourceName) + `"$`)
 }
 
 func TestRunWithDeps_OrdinaryStdioLaunchWritesTextEntriesToStderr(t *testing.T) {

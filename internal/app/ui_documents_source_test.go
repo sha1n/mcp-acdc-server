@@ -12,7 +12,7 @@ import (
 const authoredGuideBody = "# Guide\n\n## \\[Guide](other.md)\n\nSee [Other](other.md).\n"
 
 func crossRefSourceDiscovery() resources.DiscoveryResult {
-	return resources.DiscoveryResult{Sources: []domain.SourceDocument{
+	return resources.DiscoveryResult{Documents: []domain.Document{
 		{
 			ID: "acdc://docs/guide", URI: "acdc://docs/guide", Name: "Guide",
 			FilePath:     filepath.Join(uiTestRoot, "docs", "guide.md"),

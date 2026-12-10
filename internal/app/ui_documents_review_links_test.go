@@ -12,7 +12,7 @@ import (
 
 func newColonPathTestHolder(t *testing.T) *resources.CatalogHolder {
 	t.Helper()
-	sources := append(uiTestSources(), domain.SourceDocument{
+	sources := append(uiTestSources(), domain.Document{
 		ID: "acdc://docs/notes-v2", URI: "acdc://docs/notes-v2", Name: "Notes v2",
 		FilePath:     filepath.Join(uiTestRoot, "docs", "notes:v2.md"),
 		RelativePath: filepath.Join("docs", "notes:v2.md"),

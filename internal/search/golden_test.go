@@ -68,7 +68,7 @@ func goldenService(t *testing.T, corpora ...string) *Service {
 func corpusChunks(t *testing.T, corpora ...string) []domain.Chunk {
 	t.Helper()
 
-	index := &domain.IndexMetadata{Include: []string{"**/*.md"}}
+	index := &domain.ManifestIndex{Include: []string{"**/*.md"}}
 	var chunks []domain.Chunk
 	for _, corpus := range corpora {
 		result, err := resources.Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(corpus), index, "acdc")
@@ -284,7 +284,7 @@ func TestGolden_CuratedRanking(t *testing.T) {
 // repository documentation does not have. In the mode the server now defaults
 // to, the strongest signal has no documents to match.
 func TestGolden_KeywordsAreInertInZeroConfigMode(t *testing.T) {
-	index := &domain.IndexMetadata{Include: []string{"**/*.md"}}
+	index := &domain.ManifestIndex{Include: []string{"**/*.md"}}
 	result, err := resources.Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(zeroConfigCorpus), index, "acdc")
 	require.NoError(t, err)
 	require.NotEmpty(t, result.Chunks)
@@ -317,7 +317,7 @@ func TestGolden_KeywordsAreInertInZeroConfigMode(t *testing.T) {
 // already matched: two of the model's five fields carry no signal of their own
 // in the mode the server now defaults to.
 func TestGolden_TitleNeverFiresAloneInZeroConfigMode(t *testing.T) {
-	index := &domain.IndexMetadata{Include: []string{"**/*.md"}}
+	index := &domain.ManifestIndex{Include: []string{"**/*.md"}}
 	result, err := resources.Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(zeroConfigCorpus), index, "acdc")
 	require.NoError(t, err)
 	require.NotEmpty(t, result.Chunks)

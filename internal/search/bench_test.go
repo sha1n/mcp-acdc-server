@@ -112,7 +112,7 @@ func dedupeInts(sizes []int) []int {
 }
 
 // benchCorpus loads every Markdown file under dir through ParseMarkdown ->
-// BuildSourceDocument -> ChunkMarkdown, so path_labels, keywords, heading
+// BuildDocument -> ChunkMarkdown, so path_labels, keywords, heading
 // paths and content are populated exactly as they are at runtime. A file the
 // production path would reject is skipped, as discovery skips it under the
 // lenient policy.
@@ -143,7 +143,7 @@ func benchCorpus(tb testing.TB, dir string, dup int) []domain.Chunk {
 			return err
 		}
 		relative = filepath.ToSlash(relative)
-		source, err := content.BuildSourceDocument(parsed, content.SourceOptions{
+		source, err := content.BuildDocument(parsed, content.SourceOptions{
 			URI:          "acdc://bench/" + relative,
 			FilePath:     path,
 			RelativePath: relative,

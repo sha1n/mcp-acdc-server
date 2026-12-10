@@ -10,7 +10,7 @@ import (
 	"github.com/sha1n/mcp-acdc-server/internal/search"
 )
 
-func TestSearchAPI_ContentHTMLQualifiesFragmentLinksWithSourceDocument(t *testing.T) {
+func TestSearchAPI_ContentHTMLQualifiesFragmentLinksWithDocument(t *testing.T) {
 	backend := &fakeBackend{results: []search.LabelledResult{{
 		ChunkID:    "acdc://docs/guide#setup",
 		SourceURI:  "acdc://docs/guide",

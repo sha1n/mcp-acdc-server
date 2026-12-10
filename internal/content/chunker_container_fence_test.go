@@ -33,7 +33,7 @@ func TestChunkMarkdown_ContainerStartingWithFenceKeepsOpener(t *testing.T) {
 			raw := []byte(tt.raw)
 			parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 			require.NoError(t, err)
-			source, err := BuildSourceDocument(parsed, SourceOptions{URI: "acdc://doc", RelativePath: "doc.md", Raw: raw})
+			source, err := BuildDocument(parsed, SourceOptions{URI: "acdc://doc", RelativePath: "doc.md", Raw: raw})
 			require.NoError(t, err)
 
 			chunks, err := ChunkMarkdown(source, parsed)

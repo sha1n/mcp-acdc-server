@@ -72,7 +72,7 @@ func searchOutputSchema() *jsonschema.Schema {
 var errEmptyQuery = errors.New("query must not be empty")
 
 // RegisterSearchTool registers the search tool with the server
-func RegisterSearchTool(logger *slog.Logger, s *mcp.Server, searchService search.Searcher, revalidator Revalidator, settings config.SearchSettings, metadata domain.ToolMetadata) {
+func RegisterSearchTool(logger *slog.Logger, s *mcp.Server, searchService search.Searcher, revalidator Revalidator, settings config.SearchSettings, metadata domain.ManifestTool) {
 	mcp.AddTool(s,
 		&mcp.Tool{
 			Name:        metadata.Name,
@@ -85,7 +85,7 @@ func RegisterSearchTool(logger *slog.Logger, s *mcp.Server, searchService search
 }
 
 // RegisterReadTool registers the read tool with the server
-func RegisterReadTool(logger *slog.Logger, s *mcp.Server, catalog resources.Catalog, revalidator Revalidator, metadata domain.ToolMetadata) {
+func RegisterReadTool(logger *slog.Logger, s *mcp.Server, catalog resources.Catalog, revalidator Revalidator, metadata domain.ManifestTool) {
 	mcp.AddTool(s,
 		&mcp.Tool{
 			Name:        metadata.Name,

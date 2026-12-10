@@ -115,7 +115,7 @@ func TestMarkdown_SameDocumentFragmentLinkUnchanged(t *testing.T) {
 		href       string
 	}{
 		{name: "whole document keeps in-page link", headingIDs: true, href: "#install-1"},
-		{name: "preview qualifies with source document", headingIDs: false, href: "/ui/doc?uri=acdc%3A%2F%2Fguides%2Fsetup#install-1"},
+		{name: "preview qualifies with document", headingIDs: false, href: "/ui/doc?uri=acdc%3A%2F%2Fguides%2Fsetup#install-1"},
 	}
 
 	for _, tc := range cases {

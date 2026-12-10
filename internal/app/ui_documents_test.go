@@ -13,8 +13,8 @@ import (
 // uiTestRoot is absolute because the cross-ref transformer keys sources by FilePath.
 var uiTestRoot = filepath.Join(string(filepath.Separator), "content")
 
-func uiTestSources() []domain.SourceDocument {
-	return []domain.SourceDocument{
+func uiTestSources() []domain.Document {
+	return []domain.Document{
 		{
 			ID: "acdc://docs/guide", URI: "acdc://docs/guide", Name: "Guide",
 			FilePath:     filepath.Join(uiTestRoot, "docs", "guide.md"),
@@ -170,7 +170,7 @@ func TestCatalogDocuments_SnapshotFollowsCatalogSwap(t *testing.T) {
 	reader := newCatalogDocuments(holder)
 	before := reader.Snapshot()
 
-	replacement, err := resources.NewResourceProvider([]domain.SourceDocument{
+	replacement, err := resources.NewResourceProvider([]domain.Document{
 		{ID: "acdc://docs/guide", URI: "acdc://docs/guide", Name: "Guide v2", RelativePath: "docs/guide.md", Content: "# Guide v2\n"},
 		{ID: "acdc://docs/added", URI: "acdc://docs/added", Name: "Added", RelativePath: "docs/added.md", Content: "# Added\n"},
 	}, nil)

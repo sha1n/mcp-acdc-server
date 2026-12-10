@@ -8,12 +8,12 @@ import (
 )
 
 func TestCrossRefTransformer_BasicRelativeLink(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://other", FilePath: "/content/resources/other.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "See [other doc](other.md) for details."
 	got := transformer(input, current)
 	want := "See [other doc](acdc://other) for details."
@@ -24,12 +24,12 @@ func TestCrossRefTransformer_BasicRelativeLink(t *testing.T) {
 }
 
 func TestCrossRefTransformer_ParentDirectoryLink(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://guides/intro", FilePath: "/content/resources/guides/intro.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/tutorials/setup.md"}
+	current := domain.Document{FilePath: "/content/resources/tutorials/setup.md"}
 	input := "See [intro](../guides/intro.md) first."
 	got := transformer(input, current)
 	want := "See [intro](acdc://guides/intro) first."
@@ -40,12 +40,12 @@ func TestCrossRefTransformer_ParentDirectoryLink(t *testing.T) {
 }
 
 func TestCrossRefTransformer_DotSlashLink(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://sibling", FilePath: "/content/resources/sibling.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "[sibling](./sibling.md)"
 	got := transformer(input, current)
 	want := "[sibling](acdc://sibling)"
@@ -56,12 +56,12 @@ func TestCrossRefTransformer_DotSlashLink(t *testing.T) {
 }
 
 func TestCrossRefTransformer_SubdirectoryLink(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://sub/deep", FilePath: "/content/resources/sub/deep.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "[deep](sub/deep.md)"
 	got := transformer(input, current)
 	want := "[deep](acdc://sub/deep)"
@@ -72,12 +72,12 @@ func TestCrossRefTransformer_SubdirectoryLink(t *testing.T) {
 }
 
 func TestCrossRefTransformer_LinkWithFragment(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://guide", FilePath: "/content/resources/guide.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "See [setup section](guide.md#setup) for details."
 	got := transformer(input, current)
 	want := "See [setup section](acdc://guide#setup) for details."
@@ -88,12 +88,12 @@ func TestCrossRefTransformer_LinkWithFragment(t *testing.T) {
 }
 
 func TestCrossRefTransformer_LinkWithTitle(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://guide", FilePath: "/content/resources/guide.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := `See [guide](guide.md "The Guide") for help.`
 	got := transformer(input, current)
 	want := `See [guide](acdc://guide "The Guide") for help.`
@@ -104,12 +104,12 @@ func TestCrossRefTransformer_LinkWithTitle(t *testing.T) {
 }
 
 func TestCrossRefTransformer_LinkWithFragmentAndTitle(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://guide", FilePath: "/content/resources/guide.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := `[guide](guide.md#intro "The Guide")`
 	got := transformer(input, current)
 	want := `[guide](acdc://guide#intro "The Guide")`
@@ -120,10 +120,10 @@ func TestCrossRefTransformer_LinkWithFragmentAndTitle(t *testing.T) {
 }
 
 func TestCrossRefTransformer_AbsoluteURLUnchanged(t *testing.T) {
-	defs := []domain.SourceDocument{}
+	defs := []domain.Document{}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "Visit [example](https://example.com) for more."
 	got := transformer(input, current)
 
@@ -133,10 +133,10 @@ func TestCrossRefTransformer_AbsoluteURLUnchanged(t *testing.T) {
 }
 
 func TestCrossRefTransformer_HttpURLUnchanged(t *testing.T) {
-	defs := []domain.SourceDocument{}
+	defs := []domain.Document{}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "Visit [example](http://example.com) for more."
 	got := transformer(input, current)
 
@@ -146,10 +146,10 @@ func TestCrossRefTransformer_HttpURLUnchanged(t *testing.T) {
 }
 
 func TestCrossRefTransformer_DefaultSchemeURIUnchanged(t *testing.T) {
-	defs := []domain.SourceDocument{}
+	defs := []domain.Document{}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "See [guide](acdc://guide) for details."
 	got := transformer(input, current)
 
@@ -159,10 +159,10 @@ func TestCrossRefTransformer_DefaultSchemeURIUnchanged(t *testing.T) {
 }
 
 func TestCrossRefTransformer_CustomSchemeURIUnchanged(t *testing.T) {
-	defs := []domain.SourceDocument{}
+	defs := []domain.Document{}
 	transformer := NewCrossRefTransformer(defs, "myco")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "See [guide](myco://guide) for details."
 	got := transformer(input, current)
 
@@ -172,10 +172,10 @@ func TestCrossRefTransformer_CustomSchemeURIUnchanged(t *testing.T) {
 }
 
 func TestCrossRefTransformer_FragmentOnlyUnchanged(t *testing.T) {
-	defs := []domain.SourceDocument{}
+	defs := []domain.Document{}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "See [section](#setup) below."
 	got := transformer(input, current)
 
@@ -185,12 +185,12 @@ func TestCrossRefTransformer_FragmentOnlyUnchanged(t *testing.T) {
 }
 
 func TestCrossRefTransformer_ImageLinkUnchanged(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://image", FilePath: "/content/resources/image.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "![alt text](image.png)"
 	got := transformer(input, current)
 
@@ -200,12 +200,12 @@ func TestCrossRefTransformer_ImageLinkUnchanged(t *testing.T) {
 }
 
 func TestCrossRefTransformer_UnknownFileUnchanged(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://known", FilePath: "/content/resources/known.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "See [unknown](nonexistent.md) file."
 	got := transformer(input, current)
 
@@ -215,10 +215,10 @@ func TestCrossRefTransformer_UnknownFileUnchanged(t *testing.T) {
 }
 
 func TestCrossRefTransformer_MailtoUnchanged(t *testing.T) {
-	defs := []domain.SourceDocument{}
+	defs := []domain.Document{}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "Contact [us](mailto:test@example.com) for help."
 	got := transformer(input, current)
 
@@ -228,13 +228,13 @@ func TestCrossRefTransformer_MailtoUnchanged(t *testing.T) {
 }
 
 func TestCrossRefTransformer_MultipleLinks(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://guide-a", FilePath: "/content/resources/guide-a.md"},
 		{URI: "acdc://guide-b", FilePath: "/content/resources/guide-b.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "Read [A](guide-a.md) and [B](guide-b.md) first."
 	got := transformer(input, current)
 	want := "Read [A](acdc://guide-a) and [B](acdc://guide-b) first."
@@ -245,12 +245,12 @@ func TestCrossRefTransformer_MultipleLinks(t *testing.T) {
 }
 
 func TestCrossRefTransformer_MixedLinks(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://guide", FilePath: "/content/resources/guide.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "See [guide](guide.md), [ext](https://example.com), and [section](#foo)."
 	got := transformer(input, current)
 	want := "See [guide](acdc://guide), [ext](https://example.com), and [section](#foo)."
@@ -261,12 +261,12 @@ func TestCrossRefTransformer_MixedLinks(t *testing.T) {
 }
 
 func TestCrossRefTransformer_NoLinks(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://guide", FilePath: "/content/resources/guide.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "Just plain text with no links."
 	got := transformer(input, current)
 
@@ -276,10 +276,10 @@ func TestCrossRefTransformer_NoLinks(t *testing.T) {
 }
 
 func TestCrossRefTransformer_EmptyContent(t *testing.T) {
-	defs := []domain.SourceDocument{}
+	defs := []domain.Document{}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	got := transformer("", current)
 
 	if got != "" {
@@ -288,12 +288,12 @@ func TestCrossRefTransformer_EmptyContent(t *testing.T) {
 }
 
 func TestCrossRefTransformer_LinkAtStartOfLine(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://guide", FilePath: "/content/resources/guide.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "[guide](guide.md)"
 	got := transformer(input, current)
 	want := "[guide](acdc://guide)"
@@ -304,12 +304,12 @@ func TestCrossRefTransformer_LinkAtStartOfLine(t *testing.T) {
 }
 
 func TestCrossRefTransformer_LinkAtStartOfMultiline(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://guide", FilePath: "/content/resources/guide.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "First line\n[guide](guide.md)\nLast line"
 	got := transformer(input, current)
 	want := "First line\n[guide](acdc://guide)\nLast line"
@@ -320,12 +320,12 @@ func TestCrossRefTransformer_LinkAtStartOfMultiline(t *testing.T) {
 }
 
 func TestCrossRefTransformer_CustomSchemeTransformation(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "myco://docs/intro", FilePath: "/content/resources/docs/intro.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "myco")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "See [intro](docs/intro.md) to start."
 	got := transformer(input, current)
 	want := "See [intro](myco://docs/intro) to start."
@@ -336,12 +336,12 @@ func TestCrossRefTransformer_CustomSchemeTransformation(t *testing.T) {
 }
 
 func TestCrossRefTransformer_EmptyLinkText(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://guide", FilePath: "/content/resources/guide.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "[](guide.md)"
 	got := transformer(input, current)
 	want := "[](acdc://guide)"
@@ -352,10 +352,10 @@ func TestCrossRefTransformer_EmptyLinkText(t *testing.T) {
 }
 
 func TestCrossRefTransformer_FtpSchemeUnchanged(t *testing.T) {
-	defs := []domain.SourceDocument{}
+	defs := []domain.Document{}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "Get [file](ftp://server/file) here."
 	got := transformer(input, current)
 
@@ -367,12 +367,12 @@ func TestCrossRefTransformer_FtpSchemeUnchanged(t *testing.T) {
 func TestCrossRefTransformer_UsesAbsoluteFilePathResolution(t *testing.T) {
 	// Ensure the transformer correctly uses filepath.Clean to resolve paths
 	absPath := filepath.Clean("/content/resources/deep/nested/doc.md")
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://deep/nested/doc", FilePath: absPath},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/other/current.md"}
+	current := domain.Document{FilePath: "/content/resources/other/current.md"}
 	input := "[doc](../deep/nested/doc.md)"
 	got := transformer(input, current)
 	want := "[doc](acdc://deep/nested/doc)"
@@ -385,7 +385,7 @@ func TestCrossRefTransformer_UsesAbsoluteFilePathResolution(t *testing.T) {
 func TestCrossRefTransformer_EmptyDefinitions(t *testing.T) {
 	transformer := NewCrossRefTransformer(nil, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "See [link](other.md) for more."
 	got := transformer(input, current)
 
@@ -396,13 +396,13 @@ func TestCrossRefTransformer_EmptyDefinitions(t *testing.T) {
 }
 
 func TestCrossRefTransformer_ConsecutiveLinksOnSameLine(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://a", FilePath: "/content/resources/a.md"},
 		{URI: "acdc://b", FilePath: "/content/resources/b.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
 
-	current := domain.SourceDocument{FilePath: "/content/resources/current.md"}
+	current := domain.Document{FilePath: "/content/resources/current.md"}
 	input := "[a](a.md)[b](b.md)"
 	got := transformer(input, current)
 	want := "[a](acdc://a)[b](acdc://b)"

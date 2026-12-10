@@ -1,6 +1,6 @@
 package domain
 
-type SourceDocument struct {
+type Document struct {
 	ID            string
 	URI           string
 	Name          string

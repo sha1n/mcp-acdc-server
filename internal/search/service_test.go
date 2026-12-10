@@ -340,7 +340,7 @@ func TestService_CloseCleansUpDiskIndexAndDocCount(t *testing.T) {
 
 	service.Close()
 	require.NoDirExists(t, indexDir)
-	count, err := service.DocCount()
+	count, err := service.ChunkCount()
 	require.NoError(t, err)
 	require.Zero(t, count)
 	service.Close()
@@ -481,11 +481,11 @@ func TestService_IndexRebuildsAndBatchesChunks(t *testing.T) {
 		chunks[i] = domain.Chunk{ID: fmt.Sprintf("chunk-%d", i), SourceID: "source", SourceURI: "acdc://source", ChunkURI: fmt.Sprintf("acdc://source#%d", i), Content: "content"}
 	}
 	indexChunks(t, service, chunks)
-	count, err := service.DocCount()
+	count, err := service.ChunkCount()
 	require.NoError(t, err)
 	require.Equal(t, uint64(len(chunks)), count)
 	indexChunks(t, service, []domain.Chunk{{ID: "replacement", SourceID: "new", SourceURI: "acdc://new", ChunkURI: "acdc://new#replacement", Content: "new"}})
-	count, err = service.DocCount()
+	count, err = service.ChunkCount()
 	require.NoError(t, err)
 	require.Equal(t, uint64(1), count)
 }

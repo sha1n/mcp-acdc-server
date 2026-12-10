@@ -21,11 +21,11 @@ import (
 // about it.
 const refreshInterval = 2 * time.Second
 
-// catalogRefresher implements mcp.Revalidator by re-walking the content root
+// catalogRefresher implements mcp.Revalidator by re-walking the content directory
 // on a debounced schedule and republishing the catalog and search index only
 // when something the walk found actually changed. Its filesystem and indexing
 // collaborators are injected as function fields so tests can drive the
-// debounce and change-detection logic without a real content root.
+// debounce and change-detection logic without a real content directory.
 type catalogRefresher struct {
 	mu sync.Mutex
 
@@ -61,7 +61,7 @@ func (r *catalogRefresher) bindRegistrar(registrar *mcp.ResourceRegistrar) {
 	r.registrar = registrar
 }
 
-// Revalidate re-walks the content root at most once per interval and
+// Revalidate re-walks the content directory at most once per interval and
 // republishes the catalog and search index only when the walk finds a
 // genuine content change. It returns immediately while registrar is nil,
 // which covers only the narrow window during server construction: mcp.
@@ -100,7 +100,7 @@ func (r *catalogRefresher) revalidateNow(ctx context.Context) {
 func (r *catalogRefresher) revalidateLocked(ctx context.Context) {
 	walkDigest, err := r.fingerprint(ctx)
 	if err != nil {
-		r.logger.Warn("Catalog refresh failed to fingerprint content root, retrying next interval", "error", err)
+		r.logger.Warn("Content refresh failed to fingerprint content directory, retrying next interval", "error", err)
 		return
 	}
 	if walkDigest == r.walkDigest {
@@ -115,11 +115,11 @@ func (r *catalogRefresher) revalidateLocked(ctx context.Context) {
 	// walk retries from scratch.
 	discovery, err := r.discover(ctx)
 	if err != nil {
-		r.logger.Warn("Catalog refresh discovery failed, retrying next interval", "error", err)
+		r.logger.Warn("Content refresh discovery failed, retrying next interval", "error", err)
 		return
 	}
 
-	newContentDigest := computeContentDigest(discovery.Sources)
+	newContentDigest := computeContentDigest(discovery.Documents)
 	if newContentDigest == r.contentDigest {
 		// Pure touch: the walk saw different paths, sizes or mtimes, but
 		// every source's content fingerprint is unchanged, so there is
@@ -131,11 +131,11 @@ func (r *catalogRefresher) revalidateLocked(ctx context.Context) {
 
 	provider, err := r.assemble(discovery)
 	if err != nil {
-		r.logger.Warn("Catalog refresh failed to assemble resource provider, retrying next interval", "error", err)
+		r.logger.Warn("Content refresh failed to assemble resource provider, retrying next interval", "error", err)
 		return
 	}
 	if err := r.reindex(ctx, provider); err != nil {
-		r.logger.Warn("Catalog refresh failed to reindex content, retrying next interval", "error", err)
+		r.logger.Warn("Content refresh failed to reindex content, retrying next interval", "error", err)
 		return
 	}
 
@@ -155,14 +155,14 @@ func (r *catalogRefresher) revalidateLocked(ctx context.Context) {
 
 	r.walkDigest = walkDigest
 	r.contentDigest = newContentDigest
-	r.logger.Info("Catalog refresh republished catalog", "sources", len(discovery.Sources))
+	r.logger.Info("Content refresh republished catalog", "sources", len(discovery.Documents))
 }
 
 // computeContentDigest digests the selected source set's content fingerprints
 // in discovery order: a SHA-256 over, per source, its URI, a NUL separator,
 // its Fingerprint, and a newline. Unlike Fingerprint (which detects that the
 // file set may have changed at all), this detects whether it actually did.
-func computeContentDigest(sources []domain.SourceDocument) string {
+func computeContentDigest(sources []domain.Document) string {
 	hasher := sha256.New()
 	for _, source := range sources {
 		// hash.Hash.Write never returns an error (per the io.Writer contract

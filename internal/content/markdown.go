@@ -55,9 +55,9 @@ func ParseMarkdown(raw []byte, mode FrontmatterMode) (*ParsedMarkdown, error) {
 	}, nil
 }
 
-func BuildSourceDocument(parsed *ParsedMarkdown, opts SourceOptions) (domain.SourceDocument, error) {
+func BuildDocument(parsed *ParsedMarkdown, opts SourceOptions) (domain.Document, error) {
 	if parsed == nil {
-		return domain.SourceDocument{}, fmt.Errorf("parsed markdown is required")
+		return domain.Document{}, fmt.Errorf("parsed markdown is required")
 	}
 
 	name := metadataString(parsed.Metadata, "name")
@@ -77,7 +77,7 @@ func BuildSourceDocument(parsed *ParsedMarkdown, opts SourceOptions) (domain.Sou
 	}
 	description = truncateRunes(description, 200)
 
-	return domain.SourceDocument{
+	return domain.Document{
 		ID:            opts.URI,
 		URI:           opts.URI,
 		Name:          name,

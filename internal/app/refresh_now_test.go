@@ -20,11 +20,11 @@ func TestCatalogRefresher_RevalidateNow_WithinInterval_RepublishesChangedContent
 	r.contentDigest = "content-a"
 
 	discovery := resources.DiscoveryResult{
-		Sources: []domain.SourceDocument{
+		Documents: []domain.Document{
 			{URI: "acdc://new", Name: "New", MIMEType: "text/markdown", Content: "new", Fingerprint: "f2"},
 		},
 	}
-	newProvider := mustProvider(t, discovery.Sources)
+	newProvider := mustProvider(t, discovery.Documents)
 	walkDigest := "digest-a"
 	r.fingerprint = func(context.Context) (string, error) { return walkDigest, nil }
 	r.discover = func(context.Context) (resources.DiscoveryResult, error) { return discovery, nil }
@@ -38,7 +38,7 @@ func TestCatalogRefresher_RevalidateNow_WithinInterval_RepublishesChangedContent
 	require.Same(t, newProvider, r.holder.Current())
 	require.ElementsMatch(t, []string{"acdc://new"}, listResourceURIs(t, server))
 	require.Equal(t, "digest-b", r.walkDigest)
-	require.Equal(t, computeContentDigest(discovery.Sources), r.contentDigest)
+	require.Equal(t, computeContentDigest(discovery.Documents), r.contentDigest)
 }
 
 func TestCatalogRefresher_RevalidateNow_LeavesTheRequestDebounceWindowUnchanged(t *testing.T) {

@@ -63,73 +63,73 @@ func (*fakeSearcher) LabelledSearch(string, []string, int) ([]search.LabelledRes
 
 func (*fakeSearcher) Labels(string, int) ([]search.LabelCount, error) { return nil, nil }
 
-func TestIndexResources_Success(t *testing.T) {
+func TestIndexChunks_Success(t *testing.T) {
 	streamer := &fakeChunkStreamer{chunks: []domain.Chunk{{ID: "one"}}}
 	indexer := &fakeSearcher{drain: true}
 
-	err := IndexResources(context.Background(), streamer, indexer)
+	err := IndexChunks(context.Background(), streamer, indexer)
 
 	require.NoError(t, err)
 	require.Equal(t, []domain.Chunk{{ID: "one"}}, indexer.indexed)
 }
 
-func TestIndexResources_ReturnsProducerError(t *testing.T) {
+func TestIndexChunks_ReturnsProducerError(t *testing.T) {
 	streamer := &fakeChunkStreamer{err: errors.New("stream failed")}
 	indexer := &fakeSearcher{drain: true}
 
-	err := IndexResources(context.Background(), streamer, indexer)
+	err := IndexChunks(context.Background(), streamer, indexer)
 
 	require.ErrorContains(t, err, "stream chunks: stream failed")
 }
 
-func TestIndexResources_ReturnsIndexerError(t *testing.T) {
+func TestIndexChunks_ReturnsIndexerError(t *testing.T) {
 	streamer := &fakeChunkStreamer{chunks: []domain.Chunk{{ID: "one"}}}
 	indexer := &fakeSearcher{indexErr: errors.New("index failed")}
 
-	err := IndexResources(context.Background(), streamer, indexer)
+	err := IndexChunks(context.Background(), streamer, indexer)
 
 	require.ErrorContains(t, err, "index chunks: index failed")
 }
 
-func TestIndexResources_PrefersProducerErrorWhenProducerFinishesFirst(t *testing.T) {
+func TestIndexChunks_PrefersProducerErrorWhenProducerFinishesFirst(t *testing.T) {
 	streamer := &fakeChunkStreamer{err: errors.New("stream failed")}
 	indexer := &fakeSearcher{drain: true, indexErr: errors.New("index failed")}
 
-	err := IndexResources(context.Background(), streamer, indexer)
+	err := IndexChunks(context.Background(), streamer, indexer)
 
 	require.ErrorContains(t, err, "stream chunks: stream failed")
 }
 
-func TestIndexResources_PrefersProducerErrorWhenIndexerFinishesFirst(t *testing.T) {
+func TestIndexChunks_PrefersProducerErrorWhenIndexerFinishesFirst(t *testing.T) {
 	streamer := &fakeChunkStreamer{
 		err:                 errors.New("stream failed"),
 		waitForCancellation: true,
 	}
 	indexer := &fakeSearcher{indexErr: errors.New("index failed")}
 
-	err := IndexResources(context.Background(), streamer, indexer)
+	err := IndexChunks(context.Background(), streamer, indexer)
 
 	require.ErrorContains(t, err, "stream chunks: stream failed")
 }
 
-func TestIndexResources_PrefersIndexerErrorOverProducerDeadline(t *testing.T) {
+func TestIndexChunks_PrefersIndexerErrorOverProducerDeadline(t *testing.T) {
 	streamer := &fakeChunkStreamer{
 		err:                 context.DeadlineExceeded,
 		waitForCancellation: true,
 	}
 	indexer := &fakeSearcher{indexErr: errors.New("index failed")}
 
-	err := IndexResources(context.Background(), streamer, indexer)
+	err := IndexChunks(context.Background(), streamer, indexer)
 
 	require.ErrorContains(t, err, "index chunks: index failed")
 }
 
-func TestIndexResources_CancelsProducerWhenIndexerFails(t *testing.T) {
+func TestIndexChunks_CancelsProducerWhenIndexerFails(t *testing.T) {
 	canceled := make(chan struct{}, 1)
 	streamer := &fakeChunkStreamer{waitForCancellation: true, canceled: canceled}
 	indexer := &fakeSearcher{indexErr: errors.New("index failed")}
 
-	err := IndexResources(context.Background(), streamer, indexer)
+	err := IndexChunks(context.Background(), streamer, indexer)
 
 	require.ErrorContains(t, err, "index chunks: index failed")
 	require.Len(t, canceled, 1)

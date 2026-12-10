@@ -11,11 +11,11 @@ import (
 
 func newTestProvider(t *testing.T, prefix string, n int) *ResourceProvider {
 	t.Helper()
-	sources := make([]domain.SourceDocument, 0, n)
+	sources := make([]domain.Document, 0, n)
 	chunks := make([]domain.Chunk, 0, n)
 	for i := 0; i < n; i++ {
 		uri := prefix + string(rune('a'+i))
-		sources = append(sources, domain.SourceDocument{ID: uri, URI: uri, Name: uri, Content: uri + "-content"})
+		sources = append(sources, domain.Document{ID: uri, URI: uri, Name: uri, Content: uri + "-content"})
 		chunkURI := uri + "#chunk"
 		chunks = append(chunks, domain.Chunk{ID: chunkURI, SourceID: uri, SourceURI: uri, ChunkURI: chunkURI, Content: uri + "-chunk"})
 	}

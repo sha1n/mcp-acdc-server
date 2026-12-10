@@ -56,9 +56,9 @@ func TestSessionHandler_LeavesAnEntryWithoutASessionUnattributed(t *testing.T) {
 	logger, out := newSessionLogTestLogger(slog.LevelInfo)
 
 	logger.InfoContext(context.Background(), "Registered tool", "name", "search")
-	logger.Info("Catalog refresh republished catalog")
+	logger.Info("Content refresh republished catalog")
 
-	assert.Equal(t, "level=INFO msg=\"Registered tool\" name=search\nlevel=INFO msg=\"Catalog refresh republished catalog\"\n", out.String())
+	assert.Equal(t, "level=INFO msg=\"Registered tool\" name=search\nlevel=INFO msg=\"Content refresh republished catalog\"\n", out.String())
 }
 
 func TestSessionHandler_KeepsTheSessionTopLevelThroughWithAttrsAndWithGroup(t *testing.T) {

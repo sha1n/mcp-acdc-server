@@ -22,12 +22,12 @@ func TestDiscover_ConfiguredSources(t *testing.T) {
 	writeFile(t, root, "docs/api/auth.md", "# Auth\n\nToken details.\n")
 	writeFile(t, root, "docs/generated/skip.md", "# Skip\n")
 
-	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/**/*.md"},
 		Exclude: []string{"docs/generated/**"},
 	}, "acdc")
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/api/auth", "acdc://docs/guide"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/api/auth", "acdc://docs/guide"}, sourceURIs(result.Documents))
 	require.NotEmpty(t, result.Chunks)
 }
 
@@ -38,13 +38,13 @@ func TestDiscover_ConfiguredValidation(t *testing.T) {
 		wantErr string
 	}{
 		{name: "absolute", include: []string{"/tmp/*.md"}, wantErr: "index pattern must be relative"},
-		{name: "escape", include: []string{"../docs/*.md"}, wantErr: "index pattern escapes content root"},
+		{name: "escape", include: []string{"../docs/*.md"}, wantErr: "index pattern escapes content directory"},
 		{name: "bad pattern", include: []string{"docs/[.md"}, wantErr: "invalid index pattern"},
 		{name: "zero matches", include: []string{"docs/**/*.md"}, wantErr: "configured index matched no files"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(t.TempDir()), &domain.IndexMetadata{Include: tt.include}, "acdc")
+			_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(t.TempDir()), &domain.ManifestIndex{Include: tt.include}, "acdc")
 			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
@@ -53,16 +53,16 @@ func TestDiscover_ConfiguredValidation(t *testing.T) {
 func TestDiscover_ConfiguredRejectsInvalidExcludeAndMissingRoot(t *testing.T) {
 	root := t.TempDir()
 
-	_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/**/*.md"},
 		Exclude: []string{"/private/*.md"},
 	}, "acdc")
 	require.ErrorContains(t, err, "index pattern must be relative")
 
-	_, err = Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(filepath.Join(root, "missing")), &domain.IndexMetadata{
+	_, err = Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(filepath.Join(root, "missing")), &domain.ManifestIndex{
 		Include: []string{"docs/**/*.md"},
 	}, "acdc")
-	require.ErrorContains(t, err, "resolve content root")
+	require.ErrorContains(t, err, "resolve content directory")
 }
 
 func TestDiscover_ConfiguredMatching(t *testing.T) {
@@ -71,19 +71,19 @@ func TestDiscover_ConfiguredMatching(t *testing.T) {
 	writeFile(t, root, "docs/nested/guide.markdown", "# Nested\n")
 	writeFile(t, root, "docs/ignored.md", "# Ignored\n")
 
-	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/**/*.md", "docs/**/*.*"},
 		Exclude: []string{"docs/ignored.md"},
 	}, "acdc")
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/nested/guide", "acdc://docs/top"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/nested/guide", "acdc://docs/top"}, sourceURIs(result.Documents))
 }
 
 func TestDiscover_ConfiguredRejectsSelectedNonMarkdown(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "docs/readme.txt", "not markdown")
 
-	_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{Include: []string{"docs/**"}}, "acdc")
+	_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{Include: []string{"docs/**"}}, "acdc")
 	require.ErrorContains(t, err, "configured index selected non-Markdown file")
 }
 
@@ -91,7 +91,7 @@ func TestDiscover_ConfiguredCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := Discover(ctx, slog.New(slog.DiscardHandler), content.NewContentProvider(t.TempDir()), &domain.IndexMetadata{Include: []string{"**/*.md"}}, "acdc")
+	_, err := Discover(ctx, slog.New(slog.DiscardHandler), content.NewContentProvider(t.TempDir()), &domain.ManifestIndex{Include: []string{"**/*.md"}}, "acdc")
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -106,9 +106,9 @@ func TestDiscover_ConfiguredSkipsSymlinksAndPreservesContainment(t *testing.T) {
 	require.NoError(t, os.Symlink(outside, filepath.Join(root, "docs", "outside.md")))
 	require.NoError(t, os.Symlink(external, filepath.Join(root, "docs", "linked-dir")))
 
-	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{Include: []string{"docs/**/*.md"}}, "acdc")
+	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{Include: []string{"docs/**/*.md"}}, "acdc")
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/inside"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/inside"}, sourceURIs(result.Documents))
 }
 
 func TestDiscover_RelativeContentDirUnderSymlinkedWorkingDirectory(t *testing.T) {
@@ -139,11 +139,11 @@ func TestDiscover_RelativeContentDirUnderSymlinkedWorkingDirectory(t *testing.T)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(tt.contentDir), &domain.IndexMetadata{
+			result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(tt.contentDir), &domain.ManifestIndex{
 				Include: []string{"docs/**/*.md"},
 			}, "acdc")
 			require.NoError(t, err)
-			require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(result.Sources))
+			require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(result.Documents))
 		})
 	}
 }
@@ -158,9 +158,9 @@ func TestDiscover_LegacySkipsInvalidFilesAndBuildsChunks(t *testing.T) {
 
 	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), nil, "acdc")
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://valid"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://valid"}, sourceURIs(result.Documents))
 	require.NotEmpty(t, result.Chunks)
-	require.Equal(t, "# Valid\n\nBody.\n", result.Sources[0].Content)
+	require.Equal(t, "# Valid\n\nBody.\n", result.Documents[0].Content)
 }
 
 func TestDiscover_LegacyMissingDirectoryAndCancellation(t *testing.T) {
@@ -168,7 +168,7 @@ func TestDiscover_LegacyMissingDirectoryAndCancellation(t *testing.T) {
 
 	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), nil, "acdc")
 	require.NoError(t, err)
-	require.Empty(t, result.Sources)
+	require.Empty(t, result.Documents)
 
 	resourcesDir := content.NewContentProvider(root).ResourcesDir
 	require.NoError(t, os.MkdirAll(resourcesDir, 0o755))
@@ -186,7 +186,7 @@ func TestDiscover_LegacyIgnoresLenientOption(t *testing.T) {
 
 	strict, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), nil, "acdc")
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://valid"}, sourceURIs(strict.Sources))
+	require.Equal(t, []string{"acdc://valid"}, sourceURIs(strict.Documents))
 
 	lenient, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), nil, "acdc", WithLenientIndex())
 	require.NoError(t, err)
@@ -210,11 +210,11 @@ func TestDiscover_FailsForUnresolvableLegacyRoot(t *testing.T) {
 func TestDiscover_LenientZeroMatchesReturnsEmptyResult(t *testing.T) {
 	root := t.TempDir()
 
-	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/**/*.md"},
 	}, "acdc", WithLenientIndex())
 	require.NoError(t, err)
-	require.Empty(t, result.Sources)
+	require.Empty(t, result.Documents)
 	require.Empty(t, result.Chunks)
 }
 
@@ -223,11 +223,11 @@ func TestDiscover_LenientSkipsUnparsableFilesButIndexesSiblings(t *testing.T) {
 	writeFile(t, root, "docs/good.md", "# Good\n\nBody.\n")
 	writeFile(t, root, "docs/bad.md", "---\nname: [\n---\n# Bad\n")
 
-	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/*.md"},
 	}, "acdc", WithLenientIndex())
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Documents))
 }
 
 // TestDiscover_LenientSkipsUnaddressableURIButIndexesSiblings covers the
@@ -241,11 +241,11 @@ func TestDiscover_LenientSkipsUnaddressableURIButIndexesSiblings(t *testing.T) {
 	_, statErr := os.Stat(badPath)
 	require.NoError(t, statErr, "fixture file with a control character in its name must exist")
 
-	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/*.md"},
 	}, "acdc", WithLenientIndex())
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Documents))
 }
 
 // TestDiscover_LegacySkipsUnaddressableURI pins legacy discovery's existing,
@@ -261,16 +261,16 @@ func TestDiscover_LegacySkipsUnaddressableURI(t *testing.T) {
 
 	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), nil, "acdc")
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://valid"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://valid"}, sourceURIs(result.Documents))
 }
 
 func TestDiscover_LenientStillRejectsRootEscapingPatterns(t *testing.T) {
 	root := t.TempDir()
 
-	_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"../docs/*.md"},
 	}, "acdc", WithLenientIndex())
-	require.ErrorContains(t, err, "index pattern escapes content root")
+	require.ErrorContains(t, err, "index pattern escapes content directory")
 }
 
 func TestDiscover_PrunesGitDirectoryUnderBothPolicies(t *testing.T) {
@@ -279,11 +279,11 @@ func TestDiscover_PrunesGitDirectoryUnderBothPolicies(t *testing.T) {
 	writeFile(t, root, "docs/guide.md", "# Guide\n")
 
 	for _, opts := range [][]DiscoverOption{nil, {WithLenientIndex()}} {
-		result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+		result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 			Include: []string{"**/*.md"},
 		}, "acdc", opts...)
 		require.NoError(t, err)
-		require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(result.Sources))
+		require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(result.Documents))
 	}
 }
 
@@ -292,17 +292,17 @@ func TestDiscover_PrunesBuildArtifactDirectoriesOnlyWhenLenient(t *testing.T) {
 	writeFile(t, root, "node_modules/x.md", "# Vendored\n")
 	writeFile(t, root, "docs/guide.md", "# Guide\n")
 
-	strict, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	strict, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"**/*.md"},
 	}, "acdc")
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/guide", "acdc://node_modules/x"}, sourceURIs(strict.Sources))
+	require.Equal(t, []string{"acdc://docs/guide", "acdc://node_modules/x"}, sourceURIs(strict.Documents))
 
-	lenient, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	lenient, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"**/*.md"},
 	}, "acdc", WithLenientIndex())
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(lenient.Sources))
+	require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(lenient.Documents))
 }
 
 func TestDiscover_PrunesNestedBuildArtifactDirectoriesOnlyWhenLenient(t *testing.T) {
@@ -310,17 +310,17 @@ func TestDiscover_PrunesNestedBuildArtifactDirectoriesOnlyWhenLenient(t *testing
 	writeFile(t, root, "docs/build/generated.md", "# Generated\n")
 	writeFile(t, root, "docs/guide.md", "# Guide\n")
 
-	strict, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	strict, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"**/*.md"},
 	}, "acdc")
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/build/generated", "acdc://docs/guide"}, sourceURIs(strict.Sources))
+	require.Equal(t, []string{"acdc://docs/build/generated", "acdc://docs/guide"}, sourceURIs(strict.Documents))
 
-	lenient, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	lenient, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"**/*.md"},
 	}, "acdc", WithLenientIndex())
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(lenient.Sources))
+	require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(lenient.Documents))
 }
 
 func TestDiscover_DoesNotPruneContentRootItself(t *testing.T) {
@@ -329,11 +329,11 @@ func TestDiscover_DoesNotPruneContentRootItself(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(buildRoot, "docs"), 0o755))
 	writeFile(t, buildRoot, "docs/guide.md", "# Guide\n")
 
-	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(buildRoot), &domain.IndexMetadata{
+	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(buildRoot), &domain.ManifestIndex{
 		Include: []string{"docs/**/*.md"},
 	}, "acdc", WithLenientIndex())
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(result.Documents))
 }
 
 func TestDiscover_DescendsOnlyDirectoriesIncludePatternsCanReach(t *testing.T) {
@@ -383,12 +383,12 @@ func TestDiscover_DescendsOnlyDirectoriesIncludePatternsCanReach(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var descended []string
-			result, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+			result, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 				Include: tt.include,
 			}, "acdc", recordingDiscoveryOps(&descended))
 			require.NoError(t, err)
 			require.Equal(t, tt.wantDescended, descended)
-			require.Equal(t, tt.wantSources, sourceURIs(result.Sources))
+			require.Equal(t, tt.wantSources, sourceURIs(result.Documents))
 		})
 	}
 }
@@ -399,12 +399,12 @@ func TestDiscover_DescendsTheAncestorsOfANestedPatternBase(t *testing.T) {
 	writeFile(t, root, "a/c/other.md", "# Other\n")
 
 	var descended []string
-	result, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	result, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"a/b/*.md"},
 	}, "acdc", recordingDiscoveryOps(&descended))
 	require.NoError(t, err)
 	require.Equal(t, []string{".", "a", "a/b"}, descended)
-	require.Equal(t, []string{"acdc://a/b/guide"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://a/b/guide"}, sourceURIs(result.Documents))
 }
 
 func TestDiscover_PrunesArtifactDirectoriesInsidePatternAdmittedSubtrees(t *testing.T) {
@@ -413,12 +413,12 @@ func TestDiscover_PrunesArtifactDirectoriesInsidePatternAdmittedSubtrees(t *test
 	writeFile(t, root, "docs/build/generated.md", "# Generated\n")
 
 	var descended []string
-	result, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	result, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/**/*.md"},
 	}, "acdc", recordingDiscoveryOps(&descended), WithLenientIndex())
 	require.NoError(t, err)
 	require.Equal(t, []string{".", "docs"}, descended)
-	require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(result.Documents))
 }
 
 // Bounding traversal must never change what is selected.
@@ -499,18 +499,18 @@ func TestDiscover_BoundedTraversalPreservesSelection(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+			result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 				Include: tt.include,
 				Exclude: tt.exclude,
 			}, "acdc", tt.opts...)
 			require.NoError(t, err)
-			require.Equal(t, tt.want, sourceURIs(result.Sources))
+			require.Equal(t, tt.want, sourceURIs(result.Documents))
 		})
 	}
 }
 
 // recordingDiscoveryOps walks the real filesystem while recording the directories
-// the walk actually descended into, as slash paths relative to the content root.
+// the walk actually descended into, as slash paths relative to the content directory.
 func recordingDiscoveryOps(descended *[]string) discoveryOps {
 	ops := defaultDiscoveryOps()
 	ops.walkDir = func(root string, walk fs.WalkDirFunc) error {
@@ -537,7 +537,7 @@ func symlinkFreeTempDir(t *testing.T) string {
 	return resolved
 }
 
-// Index patterns resolve against the content root, never against the directory
+// Index patterns resolve against the content directory, never against the directory
 // holding the config file. The two coincided while the manifest sat at the root;
 // re-anchoring to the config file's directory would silently break every
 // docs/**/*.md selection in the wild.
@@ -548,13 +548,13 @@ func TestDiscover_PatternsAnchorToContentRootNotConfigDir(t *testing.T) {
 	writeFile(t, root, ".acdc/config.yaml", "server:\n  name: test\n  version: \"1.0\"\n  instructions: test\n")
 
 	cp := content.NewContentProvider(root)
-	index := &domain.IndexMetadata{Include: []string{"docs/**/*.md"}}
+	index := &domain.ManifestIndex{Include: []string{"docs/**/*.md"}}
 
 	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), cp, index, "acdc")
 	require.NoError(t, err)
 
 	var paths []string
-	for _, s := range result.Sources {
+	for _, s := range result.Documents {
 		paths = append(paths, s.RelativePath)
 	}
 
@@ -570,7 +570,7 @@ func writeFile(t *testing.T, root, name, body string) string {
 	return path
 }
 
-func sourceURIs(sources []domain.SourceDocument) []string {
+func sourceURIs(sources []domain.Document) []string {
 	uris := make([]string, len(sources))
 	for i, source := range sources {
 		uris[i] = source.URI
@@ -625,16 +625,16 @@ func TestDiscover_SkipsUnparsableFileUnderDeclaredIndex(t *testing.T) {
 	writeFile(t, root, "docs/good.md", "# Good\n\nBody.\n")
 	writeFile(t, root, "docs/nested/bad.md", "---\ndescription: A series: what shipped\n---\n# Bad\n")
 
-	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/**/*.md"},
 	}, "acdc")
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Documents))
 }
 
 // TestDiscover_SkipLogIdentifiesFileByRelativePath pins the diagnostic that
 // makes the skip actionable: the log names the file by its path relative to
-// the content root, not by its base name, so it is locatable in a corpus where
+// the content directory, not by its base name, so it is locatable in a corpus where
 // many directories hold a file of the same name.
 func TestDiscover_SkipLogIdentifiesFileByRelativePath(t *testing.T) {
 	root := t.TempDir()
@@ -642,7 +642,7 @@ func TestDiscover_SkipLogIdentifiesFileByRelativePath(t *testing.T) {
 	writeFile(t, root, "docs/good.md", "# Good\n\nBody.\n")
 
 	logger, logs := captureDiscoveryLogs()
-	_, err := Discover(context.Background(), logger, content.NewContentProvider(root), &domain.IndexMetadata{
+	_, err := Discover(context.Background(), logger, content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/**/*.md"},
 	}, "acdc")
 	require.NoError(t, err)
@@ -671,11 +671,11 @@ func TestDiscover_SkipsUnreadableFileUnderDeclaredIndex(t *testing.T) {
 		return os.ReadFile(path)
 	}
 
-	result, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	result, err := discoverWithOps(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/*.md"},
 	}, "acdc", ops)
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Documents))
 }
 
 // TestDiscover_SkipsUnaddressableFileUnderDeclaredIndex covers the third
@@ -688,11 +688,11 @@ func TestDiscover_SkipsUnaddressableFileUnderDeclaredIndex(t *testing.T) {
 	_, statErr := os.Stat(badPath)
 	require.NoError(t, statErr, "fixture file with a control character in its name must exist")
 
-	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/*.md"},
 	}, "acdc")
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/good"}, sourceURIs(result.Documents))
 }
 
 // TestDiscover_ConfiguredStillFailsOnConfigurationErrors pins the other side
@@ -703,7 +703,7 @@ func TestDiscover_ConfiguredStillFailsOnConfigurationErrors(t *testing.T) {
 		root := t.TempDir()
 		writeFile(t, root, "docs/readme.txt", "not markdown")
 
-		_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+		_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 			Include: []string{"docs/**"},
 		}, "acdc")
 		require.ErrorContains(t, err, "configured index selected non-Markdown file")
@@ -713,7 +713,7 @@ func TestDiscover_ConfiguredStillFailsOnConfigurationErrors(t *testing.T) {
 		root := t.TempDir()
 		writeFile(t, root, "docs/guide.md", "# Guide\n")
 
-		_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+		_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 			Include: []string{"handbook/**/*.md"},
 		}, "acdc")
 		require.ErrorContains(t, err, "configured index matched no files")
@@ -729,11 +729,11 @@ func TestDiscover_AllSelectedFilesUnparsableYieldsEmptyCatalog(t *testing.T) {
 	writeFile(t, root, "docs/one.md", "---\ndescription: A series: what shipped\n---\n# One\n")
 	writeFile(t, root, "docs/two.md", "---\nname: [\n---\n# Two\n")
 
-	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.IndexMetadata{
+	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/*.md"},
 	}, "acdc")
 	require.NoError(t, err)
-	require.Empty(t, result.Sources)
+	require.Empty(t, result.Documents)
 	require.Empty(t, result.Chunks)
 }
 
@@ -748,11 +748,11 @@ func TestDiscover_ConfiguredSkipsDocumentWhoseURIIsAlreadyClaimed(t *testing.T) 
 	writeFile(t, root, "docs/guide.markdown", "# Guide\n\n## Setup\n\nMarkdown extension, longer form.\n")
 
 	logger, logs := captureDiscoveryLogs()
-	result, err := Discover(context.Background(), logger, content.NewContentProvider(root), &domain.IndexMetadata{
+	result, err := Discover(context.Background(), logger, content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"docs/*"},
 	}, "acdc")
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://docs/guide"}, sourceURIs(result.Documents))
 
 	// The surviving document must own every chunk: an orphaned chunk from the
 	// dropped document would collide in the provider and defeat the skip.
@@ -777,5 +777,5 @@ func TestDiscover_LegacySkipsDocumentWhoseURIIsAlreadyClaimed(t *testing.T) {
 
 	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), nil, "acdc")
 	require.NoError(t, err)
-	require.Equal(t, []string{"acdc://guide"}, sourceURIs(result.Sources))
+	require.Equal(t, []string{"acdc://guide"}, sourceURIs(result.Documents))
 }

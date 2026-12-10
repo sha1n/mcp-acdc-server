@@ -39,7 +39,7 @@ func NewStdioTestClient(t testing.TB, contentOpts *ContentDirOptions) *TestClien
 // already-prepared content directory, via stdio transport. Unlike NewStdioTestClient,
 // it does not call CreateTestContentDir, so the caller controls the directory's base
 // name and whether .acdc/config.yaml is present. Used by zero-config tests, where the
-// content root's base name drives the derived server name and no manifest must exist.
+// content directory's base name drives the derived server name and no manifest must exist.
 func NewStdioTestClientForDir(t testing.TB, contentDir string) *TestClient {
 	t.Helper()
 

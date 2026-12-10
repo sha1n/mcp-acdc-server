@@ -27,7 +27,7 @@ const (
 // the catalog (e.g. tests) can omit it.
 func CreateServer(
 	logger *slog.Logger,
-	metadata domain.McpMetadata,
+	metadata domain.Manifest,
 	catalog resources.Catalog,
 	promptProvider *prompts.PromptProvider,
 	searchService search.Searcher,

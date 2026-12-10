@@ -172,7 +172,7 @@ func TestHeadingAnchor_AgreesWithHeadingIDsForEveryChunk(t *testing.T) {
 			raw := []byte(markdown)
 			parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 			require.NoError(t, err)
-			source, err := BuildSourceDocument(parsed, SourceOptions{URI: "acdc://docs/x", RelativePath: "docs/x.md", Raw: raw})
+			source, err := BuildDocument(parsed, SourceOptions{URI: "acdc://docs/x", RelativePath: "docs/x.md", Raw: raw})
 			require.NoError(t, err)
 			chunks, err := ChunkMarkdown(source, parsed)
 			require.NoError(t, err)

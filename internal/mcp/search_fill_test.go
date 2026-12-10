@@ -115,7 +115,7 @@ func searchPageURIs(t *testing.T, service search.Searcher, mode config.SearchRes
 	return uris
 }
 
-// chunksPerSource counts the rendered chunks each source document contributed.
+// chunksPerSource counts the rendered chunks each document contributed.
 func chunksPerSource(uris []string) map[string]int {
 	counts := make(map[string]int, len(uris))
 	for _, uri := range uris {

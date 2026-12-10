@@ -18,10 +18,10 @@ type SearchBackend interface {
 	Labels(ctx context.Context, prefix string, limit int) ([]search.LabelCount, error)
 }
 
-// ErrDocumentNotFound reports an unknown or non-source document URI.
+// ErrDocumentNotFound reports an unknown URI or one that is not a document URI.
 var ErrDocumentNotFound = errors.New("document not found")
 
-// Document is a source document as served to MCP clients.
+// Document is a document as served to MCP clients.
 type Document struct {
 	URI     string
 	Title   string

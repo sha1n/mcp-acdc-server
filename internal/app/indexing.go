@@ -14,8 +14,8 @@ type ChunkStreamer interface {
 	StreamChunks(ctx context.Context, ch chan<- domain.Chunk) error
 }
 
-// IndexResources coordinates the streaming and indexing of resources.
-func IndexResources(ctx context.Context, streamer ChunkStreamer, indexer search.Searcher) error {
+// IndexChunks coordinates the streaming and indexing of chunks.
+func IndexChunks(ctx context.Context, streamer ChunkStreamer, indexer search.Searcher) error {
 	indexCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 

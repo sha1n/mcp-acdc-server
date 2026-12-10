@@ -12,7 +12,7 @@ func TestChunkMarkdown_HeadingHierarchyAndStableFragments(t *testing.T) {
 	raw := []byte("Intro.\n\n# Configuration\nParent text.\n\n## Authentication\nAPI keys.\n\n## Authentication\nTokens.\n")
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 	require.NoError(t, err)
-	source, err := BuildSourceDocument(parsed, SourceOptions{URI: "acdc://docs/config", RelativePath: "docs/config.md", Raw: raw})
+	source, err := BuildDocument(parsed, SourceOptions{URI: "acdc://docs/config", RelativePath: "docs/config.md", Raw: raw})
 	require.NoError(t, err)
 
 	chunks, err := ChunkMarkdown(source, parsed)
@@ -29,7 +29,7 @@ func TestChunkMarkdown_SplitsOversizedSectionsAtBlockBoundaries(t *testing.T) {
 	raw := []byte("# Large\n\n" + firstParagraph + "\n\n" + secondParagraph + "\n")
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 	require.NoError(t, err)
-	source, err := BuildSourceDocument(parsed, SourceOptions{URI: "acdc://large", RelativePath: "docs/large.md", Raw: raw})
+	source, err := BuildDocument(parsed, SourceOptions{URI: "acdc://large", RelativePath: "docs/large.md", Raw: raw})
 	require.NoError(t, err)
 
 	chunks, err := ChunkMarkdown(source, parsed)
@@ -45,7 +45,7 @@ func TestChunkMarkdown_KeepsIndivisibleBlocks(t *testing.T) {
 	raw := []byte("# Example\n\n" + code)
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 	require.NoError(t, err)
-	source, err := BuildSourceDocument(parsed, SourceOptions{URI: "acdc://example", RelativePath: "docs/example.md", Raw: raw})
+	source, err := BuildDocument(parsed, SourceOptions{URI: "acdc://example", RelativePath: "docs/example.md", Raw: raw})
 	require.NoError(t, err)
 	chunks, err := ChunkMarkdown(source, parsed)
 	require.NoError(t, err)
@@ -167,7 +167,7 @@ func TestChunkMarkdown_StructuralEdgeCases(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			parsed, err := ParseMarkdown(tt.raw, FrontmatterOptional)
 			require.NoError(t, err)
-			source, err := BuildSourceDocument(parsed, SourceOptions{URI: "acdc://test", RelativePath: "docs/test.md", Raw: tt.raw})
+			source, err := BuildDocument(parsed, SourceOptions{URI: "acdc://test", RelativePath: "docs/test.md", Raw: tt.raw})
 			require.NoError(t, err)
 
 			chunks, err := ChunkMarkdown(source, parsed)
@@ -194,7 +194,7 @@ func TestChunkMarkdown_PopulatesCompleteChunkContract(t *testing.T) {
 	raw := []byte("# Guide\n\nBody.\n")
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 	require.NoError(t, err)
-	source := domain.SourceDocument{
+	source := domain.Document{
 		ID:           "source-1",
 		URI:          "acdc://guide",
 		Name:         "Guide title",
@@ -266,7 +266,7 @@ func TestChunkMarkdown_DocumentChunksUseSourceTitleOutsideHeadingPath(t *testing
 	raw := []byte("Body.\n")
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 	require.NoError(t, err)
-	source := domain.SourceDocument{ID: "source", URI: "acdc://guide", Name: "Guide"}
+	source := domain.Document{ID: "source", URI: "acdc://guide", Name: "Guide"}
 
 	chunks, err := ChunkMarkdown(source, parsed)
 	require.NoError(t, err)
@@ -370,7 +370,7 @@ func TestChunkMarkdown_InvalidParsedInputReturnsError(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			chunks, err := ChunkMarkdown(domain.SourceDocument{}, tt.parsed)
+			chunks, err := ChunkMarkdown(domain.Document{}, tt.parsed)
 
 			require.Nil(t, chunks)
 			require.Error(t, err)
@@ -382,7 +382,7 @@ func chunkMarkdownForTest(t *testing.T, raw []byte) []domain.Chunk {
 	t.Helper()
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 	require.NoError(t, err)
-	source, err := BuildSourceDocument(parsed, SourceOptions{URI: "acdc://stable", RelativePath: "docs/stable.md", Raw: raw})
+	source, err := BuildDocument(parsed, SourceOptions{URI: "acdc://stable", RelativePath: "docs/stable.md", Raw: raw})
 	require.NoError(t, err)
 	chunks, err := ChunkMarkdown(source, parsed)
 	require.NoError(t, err)

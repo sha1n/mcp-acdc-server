@@ -75,9 +75,9 @@ func TestChunk_Labels(t *testing.T) {
 	require.Equal(t, []string{}, Chunk{}.Labels())
 }
 
-func TestSourceDocument_Labels(t *testing.T) {
-	source := SourceDocument{PathLabels: []string{"Guides", "ops"}, Keywords: []string{"OPS", " Docker "}}
+func TestDocument_Labels(t *testing.T) {
+	source := Document{PathLabels: []string{"Guides", "ops"}, Keywords: []string{"OPS", " Docker "}}
 
 	require.Equal(t, []string{"guides", "ops", "docker"}, source.Labels())
-	require.Equal(t, []string{}, SourceDocument{}.Labels())
+	require.Equal(t, []string{}, Document{}.Labels())
 }

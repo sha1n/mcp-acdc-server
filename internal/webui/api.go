@@ -225,15 +225,15 @@ func toSearchResults(results []search.LabelledResult, snapshot DocumentSnapshot)
 }
 
 // sourceReferences memoises collected reference definitions for one request,
-// since many results commonly share a source document and collecting them
+// since many results commonly share a document and collecting them
 // parses the whole document.
 type sourceReferences struct {
 	snapshot DocumentSnapshot
 	byURI    map[string]render.References
 }
 
-// A missing source document is tolerated because search results and the
-// snapshot are separate reads of the catalog; the excerpt then renders with its
+// A missing document is tolerated because search results and the
+// snapshot are separate reads of the catalog; the preview then renders with its
 // own definitions only.
 func (s sourceReferences) collect(uri string) (render.References, error) {
 	if references, ok := s.byURI[uri]; ok {
@@ -241,7 +241,7 @@ func (s sourceReferences) collect(uri string) (render.References, error) {
 	}
 	doc, err := s.snapshot.Document(uri)
 	if err != nil && !errors.Is(err, ErrDocumentNotFound) {
-		return render.References{}, fmt.Errorf("read source document %q: %w", uri, err)
+		return render.References{}, fmt.Errorf("read document %q: %w", uri, err)
 	}
 	references := render.CollectReferences(doc.Content)
 	s.byURI[uri] = references

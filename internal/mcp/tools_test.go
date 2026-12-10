@@ -51,7 +51,7 @@ func TestToolRegistration(t *testing.T) {
 		t.Error("Search handler should not be nil")
 	}
 
-	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{}, nil)
+	resourceProvider, err := resources.NewResourceProvider([]domain.Document{}, nil)
 	require.NoError(t, err)
 	readHandler := NewReadToolHandler(slog.New(slog.DiscardHandler), resourceProvider, noopRevalidator{})
 	if readHandler == nil {
@@ -179,7 +179,7 @@ func TestReadToolHandler_Success(t *testing.T) {
 	err := os.WriteFile(filePath, []byte(resourceContent), 0644)
 	require.NoError(t, err)
 
-	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{
+	resourceProvider, err := resources.NewResourceProvider([]domain.Document{
 		{
 			Name:        "Test Resource",
 			URI:         "acdc://test-resource",
@@ -211,7 +211,7 @@ func TestReadToolHandler_Success(t *testing.T) {
 }
 
 func TestReadToolHandler_Error_ResourceNotFound(t *testing.T) {
-	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{}, nil)
+	resourceProvider, err := resources.NewResourceProvider([]domain.Document{}, nil)
 	require.NoError(t, err)
 
 	handler := NewReadToolHandler(slog.New(slog.DiscardHandler), resourceProvider, noopRevalidator{})

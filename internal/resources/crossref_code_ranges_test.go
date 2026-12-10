@@ -8,11 +8,11 @@ import (
 )
 
 func TestCrossRefTransformer_OtherCodeFormsAreVerbatim(t *testing.T) {
-	defs := []domain.SourceDocument{
+	defs := []domain.Document{
 		{URI: "acdc://reference/configuration", FilePath: "/content/resources/reference/configuration.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
-	current := domain.SourceDocument{FilePath: "/content/resources/guides/authoring.md"}
+	current := domain.Document{FilePath: "/content/resources/guides/authoring.md"}
 
 	const link = "[Configuration Reference](../reference/configuration.md)"
 	const rewritten = "[Configuration Reference](acdc://reference/configuration)"

@@ -25,7 +25,7 @@ func TestMakeResourceHandler_Success(t *testing.T) {
 	err := os.WriteFile(filePath, []byte(resourceContent), 0644)
 	require.NoError(t, err)
 
-	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{
+	resourceProvider, err := resources.NewResourceProvider([]domain.Document{
 		{
 			Name:        "Test Resource",
 			URI:         "acdc://test-resource",
@@ -63,7 +63,7 @@ func TestMakeResourceHandler_Success(t *testing.T) {
 // at construction time instead of the holder would keep serving stale
 // content here.
 func TestMakeResourceHandler_ServesSwappedCatalogContent(t *testing.T) {
-	initial, err := resources.NewResourceProvider([]domain.SourceDocument{
+	initial, err := resources.NewResourceProvider([]domain.Document{
 		{URI: "acdc://doc", Name: "Doc", Description: "d", MIMEType: "text/markdown", Content: "old content"},
 	}, nil)
 	require.NoError(t, err)
@@ -79,7 +79,7 @@ func TestMakeResourceHandler_ServesSwappedCatalogContent(t *testing.T) {
 	require.Len(t, result.Contents, 1)
 	assert.Equal(t, "old content", result.Contents[0].Text)
 
-	updated, err := resources.NewResourceProvider([]domain.SourceDocument{
+	updated, err := resources.NewResourceProvider([]domain.Document{
 		{URI: "acdc://doc", Name: "Doc", Description: "d", MIMEType: "text/markdown", Content: "new content"},
 	}, nil)
 	require.NoError(t, err)
@@ -92,7 +92,7 @@ func TestMakeResourceHandler_ServesSwappedCatalogContent(t *testing.T) {
 }
 
 func TestMakeResourceHandler_Error_NotFound(t *testing.T) {
-	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{}, nil)
+	resourceProvider, err := resources.NewResourceProvider([]domain.Document{}, nil)
 	require.NoError(t, err)
 
 	handler := makeResourceHandler(slog.New(slog.DiscardHandler), resourceProvider, noopRevalidator{}, "acdc://nonexistent")

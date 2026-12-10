@@ -24,7 +24,7 @@ type uiSearcher interface {
 }
 
 type factoryDeps struct {
-	discover  func(context.Context, *slog.Logger, *content.ContentProvider, *domain.IndexMetadata, string, ...resources.DiscoverOption) (resources.DiscoveryResult, error)
+	discover  func(context.Context, *slog.Logger, *content.ContentProvider, *domain.ManifestIndex, string, ...resources.DiscoverOption) (resources.DiscoveryResult, error)
 	newSearch func(config.SearchSettings) uiSearcher
 }
 
@@ -76,10 +76,10 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 	// silently folded into the seed digest. A fingerprint failure here is not
 	// fatal: a server that indexes fine must not refuse to start because a
 	// refresh gate could not be primed, so an empty digest is seeded instead
-	// and the first Revalidate call treats the content root as changed.
+	// and the first Revalidate call treats the content directory as changed.
 	seedWalkDigest, err := resources.Fingerprint(ctx, cp, metadata.Index, discoverOpts...)
 	if err != nil {
-		logger.Warn("failed to fingerprint content root at startup; catalog refresh will re-discover on first check",
+		logger.Warn("failed to fingerprint content directory at startup; content refresh will re-discover on first check",
 			"error", err)
 		seedWalkDigest = ""
 	}
@@ -109,7 +109,7 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 	searchService := deps.newSearch(settings.Search)
 
 	// Index resources
-	if err := IndexResources(ctx, resourceProvider, searchService); err != nil {
+	if err := IndexChunks(ctx, resourceProvider, searchService); err != nil {
 		searchService.Close()
 		return Components{}, err
 	}
@@ -135,10 +135,10 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 		now:           time.Now,
 		interval:      refreshInterval,
 		walkDigest:    seedWalkDigest,
-		contentDigest: computeContentDigest(discovery.Sources),
+		contentDigest: computeContentDigest(discovery.Documents),
 	}
 	refresher.reindex = func(ctx context.Context, provider *resources.ResourceProvider) error {
-		return IndexResources(ctx, provider, refresher.searcher)
+		return IndexChunks(ctx, provider, refresher.searcher)
 	}
 
 	// Create MCP server. mcp.CreateServer needs the refresher to build the
@@ -167,14 +167,14 @@ func assembleResourceProvider(discovery resources.DiscoveryResult, crossRef bool
 	var opts []resources.Option
 	if crossRef {
 		opts = append(opts, resources.WithTransformer(
-			resources.NewCrossRefTransformer(discovery.Sources, scheme),
+			resources.NewCrossRefTransformer(discovery.Documents, scheme),
 		))
 	}
-	return resources.NewResourceProvider(discovery.Sources, discovery.Chunks, opts...)
+	return resources.NewResourceProvider(discovery.Documents, discovery.Chunks, opts...)
 }
 
 // warnIfLegacyLayoutIgnored flags the likely cause of a silently empty
-// zero-config server: a manifest-less content root laid out for legacy
+// zero-config server: a manifest-less content directory laid out for legacy
 // .acdc/resources discovery. Zero-config defaults always set a non-nil Index,
 // which routes discovery to the configured-index path (README.md and
 // docs/**) rather than the legacy .acdc/resources scan, so a .acdc/resources/
@@ -193,9 +193,9 @@ func warnIfLegacyLayoutIgnored(logger *slog.Logger, cp *content.ContentProvider,
 
 // shouldWarnLegacyLayoutIgnored reports whether defaulted metadata produced
 // zero discovered sources while a .acdc/resources/ directory sits unindexed
-// at the content root.
+// at the content directory.
 func shouldWarnLegacyLayoutIgnored(cp *content.ContentProvider, defaulted bool, discovery resources.DiscoveryResult) bool {
-	if !defaulted || len(discovery.Sources) > 0 {
+	if !defaulted || len(discovery.Documents) > 0 {
 		return false
 	}
 	info, err := os.Stat(cp.ResourcesDir)

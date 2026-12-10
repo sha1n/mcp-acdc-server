@@ -54,7 +54,7 @@ func TestZeroConfig_RepoWithDocs(t *testing.T) {
 
 	repoBaseName := filepath.Base(contentDir)
 
-	// The server starts and derives its identity from the content root's base name,
+	// The server starts and derives its identity from the content directory's base name,
 	// per the built-in zero-config defaults.
 	initResult := client.InitializeResult()
 	require.NotNil(t, initResult)

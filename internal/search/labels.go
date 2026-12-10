@@ -17,7 +17,7 @@ import (
 // terms, so a label filter is an exact match and never a token match.
 const labelsField = "labels"
 
-var browseSortOrder = []string{domain.FieldSourceURI, domain.FieldStartLine, domain.FieldChunkID}
+var documentOrder = []string{domain.FieldSourceURI, domain.FieldStartLine, domain.FieldChunkID}
 
 // markdownField stores each chunk's raw markdown body for display. It is not
 // indexed: the content field indexes the body's plain-text projection instead,
@@ -40,7 +40,7 @@ func newIndexedChunk(chunk domain.Chunk) indexedChunk {
 	return indexedChunk{Chunk: chunk, Labels: chunk.Labels(), Markdown: markdown}
 }
 
-// LabelledResult is a search hit enriched for the web UI.
+// LabelledResult is a search result enriched for the web UI.
 type LabelledResult struct {
 	ChunkID     string
 	SourceURI   string
@@ -63,7 +63,8 @@ type LabelCount struct {
 }
 
 // LabelledSearch runs a text query narrowed to chunks carrying every label.
-// Without a query it browses the labelled chunks in document order, unscored.
+// With label filters and no query it returns the matching chunks in document
+// order, unranked.
 func (s *Service) LabelledSearch(queryStr string, labels []string, limit int) ([]LabelledResult, error) {
 	queryStr = strings.TrimSpace(queryStr)
 	labels = domain.Labels(labels, nil)
@@ -107,7 +108,7 @@ func (s *Service) labelledSearchRequest(queryStr string, labels []string) *bleve
 	if queryStr == "" {
 		request := bleve.NewSearchRequest(bleve.NewConjunctionQuery(filters...))
 		request.Fields = []string{"*"}
-		request.SortBy(browseSortOrder)
+		request.SortBy(documentOrder)
 		return request
 	}
 

@@ -32,7 +32,7 @@ func TestParseMarkdown_OptionalFrontmatterAndDerivedMetadata(t *testing.T) {
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 	require.NoError(t, err)
 
-	doc, err := BuildSourceDocument(parsed, SourceOptions{
+	doc, err := BuildDocument(parsed, SourceOptions{
 		URI:          "acdc://docs/platform/oauth",
 		FilePath:     "/repo/docs/platform/oauth.md",
 		RelativePath: "docs/platform/oauth.md",
@@ -50,7 +50,7 @@ func TestParseMarkdown_AuthoredMetadataPrecedence(t *testing.T) {
 	raw := []byte("---\nname: Auth Guide\ntitle: Ignored\ndescription: Auth details\nkeywords: [oauth, tokens]\n---\n# Other Heading\nBody\n")
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 	require.NoError(t, err)
-	doc, err := BuildSourceDocument(parsed, SourceOptions{URI: "acdc://auth", RelativePath: "docs/auth.md", Raw: raw})
+	doc, err := BuildDocument(parsed, SourceOptions{URI: "acdc://auth", RelativePath: "docs/auth.md", Raw: raw})
 	require.NoError(t, err)
 	require.Equal(t, "Auth Guide", doc.Name)
 	require.Equal(t, "Auth details", doc.Description)
@@ -89,17 +89,17 @@ func TestParseMarkdown_FrontmatterBoundaries(t *testing.T) {
 	}
 }
 
-func TestBuildSourceDocument_NilParsedMarkdown(t *testing.T) {
-	_, err := BuildSourceDocument(nil, SourceOptions{})
+func TestBuildDocument_NilParsedMarkdown(t *testing.T) {
+	_, err := BuildDocument(nil, SourceOptions{})
 	require.EqualError(t, err, "parsed markdown is required")
 }
 
-func TestBuildSourceDocument_NonStringMetadataFallsBack(t *testing.T) {
+func TestBuildDocument_NonStringMetadataFallsBack(t *testing.T) {
 	raw := []byte("---\nname: 42\ndescription: [invalid]\n---\n# Derived Name\n\nDerived description.\n")
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 	require.NoError(t, err)
 
-	doc, err := BuildSourceDocument(parsed, SourceOptions{
+	doc, err := BuildDocument(parsed, SourceOptions{
 		URI:          "acdc://docs/client-credentials",
 		RelativePath: "Docs/clientCredentials/oauth_oauth.md",
 		Raw:          raw,
@@ -110,18 +110,18 @@ func TestBuildSourceDocument_NonStringMetadataFallsBack(t *testing.T) {
 	require.Equal(t, []string{"docs", "client", "credentials", "oauth"}, doc.PathLabels)
 }
 
-func TestBuildSourceDocument_DescriptionRuneLimit(t *testing.T) {
+func TestBuildDocument_DescriptionRuneLimit(t *testing.T) {
 	parsed := &ParsedMarkdown{Metadata: map[string]any{}}
 	longDescription := strings.Repeat("é", 201)
 	parsed.Metadata["description"] = longDescription
-	doc, err := BuildSourceDocument(parsed, SourceOptions{})
+	doc, err := BuildDocument(parsed, SourceOptions{})
 	require.NoError(t, err)
 	require.Equal(t, strings.Repeat("é", 200), doc.Description)
 	require.Len(t, []rune(doc.Description), 200)
 }
 
-func TestBuildSourceDocument_MissingASTMetadataIsEmpty(t *testing.T) {
-	doc, err := BuildSourceDocument(&ParsedMarkdown{Metadata: map[string]any{}}, SourceOptions{})
+func TestBuildDocument_MissingASTMetadataIsEmpty(t *testing.T) {
+	doc, err := BuildDocument(&ParsedMarkdown{Metadata: map[string]any{}}, SourceOptions{})
 	require.NoError(t, err)
 	require.Empty(t, doc.Name)
 	require.Empty(t, doc.Description)
@@ -248,7 +248,7 @@ func TestNewContentProvider_ComposesLayoutPaths(t *testing.T) {
 }
 
 // The content directories must follow the config directory rather than the
-// content root, so relocating the base cannot leave them behind at the old root.
+// content directory, so relocating the base cannot leave them behind at the old root.
 func TestNewContentProvider_DerivesContentDirsFromConfigDir(t *testing.T) {
 	cp := NewContentProvider("/repo")
 

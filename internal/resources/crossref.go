@@ -19,7 +19,7 @@ var markdownLinkRe = regexp.MustCompile(`!?\[([^\]]*)\]\(([^)\s]+)(\s+"[^"]*")?\
 // NewCrossRefTransformer creates a ContentTransformer that rewrites relative
 // markdown links to MCP resource URIs. The scheme parameter is used to
 // recognize and skip links that already use the configured URI scheme.
-func NewCrossRefTransformer(sources []domain.SourceDocument, scheme string) ContentTransformer {
+func NewCrossRefTransformer(sources []domain.Document, scheme string) ContentTransformer {
 	filePathToURI := make(map[string]string, len(sources))
 	for _, source := range sources {
 		filePathToURI[source.FilePath] = source.URI
@@ -27,7 +27,7 @@ func NewCrossRefTransformer(sources []domain.SourceDocument, scheme string) Cont
 
 	schemePrefix := scheme + "://"
 
-	return func(content string, currentDef domain.SourceDocument) string {
+	return func(content string, currentDef domain.Document) string {
 		currentDir := filepath.Dir(currentDef.FilePath)
 
 		return rewriteLinkTargets(content, func(target string) (string, bool) {

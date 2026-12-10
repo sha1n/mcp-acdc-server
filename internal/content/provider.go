@@ -15,7 +15,7 @@ type MarkdownWithFrontmatter struct {
 }
 
 // Layout names for the ACDC content convention. Every path ACDC resolves inside
-// a content root composes from these, so relocating the layout is a change to
+// a content directory composes from these, so relocating the layout is a change to
 // this block alone.
 const (
 	ConfigDirName    = ".acdc"
