@@ -30,30 +30,20 @@ func NewCrossRefTransformer(sources []domain.SourceDocument, scheme string) Cont
 	return func(content string, currentDef ResourceDefinition) string {
 		currentDir := filepath.Dir(currentDef.FilePath)
 
-		return markdownLinkRe.ReplaceAllStringFunc(content, func(match string) string {
-			// Skip image links (starting with '!')
-			if strings.HasPrefix(match, "!") {
-				return match
-			}
-
-			groups := markdownLinkRe.FindStringSubmatch(match)
-			linkText := groups[1]
-			target := groups[2]
-			title := groups[3] // includes leading space, e.g. ` "Title"`
-
+		return rewriteLinkTargets(content, func(target string) (string, bool) {
 			// Skip fragment-only links
 			if strings.HasPrefix(target, "#") {
-				return match
+				return "", false
 			}
 
 			// Skip links that already use the configured scheme or any other scheme
 			if strings.HasPrefix(target, schemePrefix) || strings.Contains(target, "://") {
-				return match
+				return "", false
 			}
 
 			// Skip mailto: and other colon-prefixed schemes
 			if strings.Contains(target, ":") {
-				return match
+				return "", false
 			}
 
 			// Separate path from fragment
@@ -69,20 +59,9 @@ func NewCrossRefTransformer(sources []domain.SourceDocument, scheme string) Cont
 			// Look up in the file path to URI map
 			uri, ok := filePathToURI[resolved]
 			if !ok {
-				return match
+				return "", false
 			}
-
-			// Reconstruct: [text](uri#fragment "title")
-			var b strings.Builder
-			b.WriteString("[")
-			b.WriteString(linkText)
-			b.WriteString("](")
-			b.WriteString(uri)
-			b.WriteString(fragment)
-			b.WriteString(title)
-			b.WriteString(")")
-
-			return b.String()
+			return uri + fragment, true
 		})
 	}
 }
