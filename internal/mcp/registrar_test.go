@@ -34,11 +34,6 @@ func (c listCatalog) StreamChunks(_ context.Context, ch chan<- domain.Chunk) err
 	return nil
 }
 
-func (c listCatalog) StreamResources(_ context.Context, ch chan<- domain.Document) error {
-	close(ch)
-	return nil
-}
-
 func newTestServer() *mcp.Server {
 	return mcp.NewServer(&mcp.Implementation{Name: "test-server", Version: "1.0.0"}, nil)
 }

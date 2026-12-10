@@ -166,9 +166,9 @@ func TestDiscover_LegacySkipsInvalidFilesAndBuildsChunks(t *testing.T) {
 func TestDiscover_LegacyMissingDirectoryAndCancellation(t *testing.T) {
 	root := t.TempDir()
 
-	definitions, err := DiscoverResources(slog.New(slog.DiscardHandler), content.NewContentProvider(root), "acdc")
+	result, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), nil, "acdc")
 	require.NoError(t, err)
-	require.Empty(t, definitions)
+	require.Empty(t, result.Sources)
 
 	resourcesDir := content.NewContentProvider(root).ResourcesDir
 	require.NoError(t, os.MkdirAll(resourcesDir, 0o755))
@@ -194,7 +194,7 @@ func TestDiscover_LegacyIgnoresLenientOption(t *testing.T) {
 	require.Equal(t, strict, lenient)
 }
 
-func TestDiscoverResources_FailsForUnresolvableLegacyRoot(t *testing.T) {
+func TestDiscover_FailsForUnresolvableLegacyRoot(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("creating symlinks requires additional permissions on Windows")
 	}
@@ -203,7 +203,7 @@ func TestDiscoverResources_FailsForUnresolvableLegacyRoot(t *testing.T) {
 	require.NoError(t, os.MkdirAll(cp.ConfigDir, 0o755))
 	require.NoError(t, os.Symlink(cp.ResourcesDir, cp.ResourcesDir))
 
-	_, err := DiscoverResources(slog.New(slog.DiscardHandler), content.NewContentProvider(root), "acdc")
+	_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), nil, "acdc")
 	require.ErrorContains(t, err, "resolve resources root")
 }
 

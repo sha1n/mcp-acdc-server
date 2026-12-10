@@ -27,24 +27,6 @@ func TestContentProvider_LoadText(t *testing.T) {
 	}
 }
 
-func TestContentProvider_LoadYAML(t *testing.T) {
-	tempDir := t.TempDir()
-	filePath := filepath.Join(tempDir, "test.yaml")
-	err := os.WriteFile(filePath, []byte("key: value"), 0644)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	p := NewContentProvider(tempDir)
-	data, err := p.LoadYAML(filePath)
-	if err != nil {
-		t.Fatalf("LoadYAML failed: %v", err)
-	}
-	if data["key"] != "value" {
-		t.Errorf("Expected value 'value', got '%v'", data["key"])
-	}
-}
-
 func TestParseMarkdown_OptionalFrontmatterAndDerivedMetadata(t *testing.T) {
 	raw := []byte("# OAuth Setup\n\nUse client credentials securely.\n")
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
@@ -222,25 +204,6 @@ func TestContentProvider_LoadText_Error(t *testing.T) {
 	}
 }
 
-func TestContentProvider_LoadYAML_Error(t *testing.T) {
-	tempDir := t.TempDir()
-	p := NewContentProvider(tempDir)
-
-	// Case 1: File not found
-	_, err := p.LoadYAML("non-existent.yaml")
-	if err == nil {
-		t.Error("Expected error for non-existent file")
-	}
-
-	// Case 2: Invalid YAML
-	filePath := filepath.Join(tempDir, "invalid.yaml")
-	_ = os.WriteFile(filePath, []byte("invalid: : yaml"), 0644)
-	_, err = p.LoadYAML(filePath)
-	if err == nil {
-		t.Error("Expected error for invalid yaml")
-	}
-}
-
 func TestContentProvider_LoadMarkdownWithFrontmatter_Errors(t *testing.T) {
 	tempDir := t.TempDir()
 	p := NewContentProvider(tempDir)
@@ -272,15 +235,6 @@ func TestContentProvider_LoadMarkdownWithFrontmatter_ReadError(t *testing.T) {
 	p := NewContentProvider(t.TempDir())
 	_, err := p.LoadMarkdownWithFrontmatter("missing.md")
 	require.Error(t, err)
-}
-
-func TestContentProvider_GetPath(t *testing.T) {
-	p := NewContentProvider("/root")
-	path := p.GetPath("subdir", "file.txt")
-	expected := "/root/subdir/file.txt"
-	if path != expected {
-		t.Errorf("Expected '%s', got '%s'", expected, path)
-	}
 }
 
 func TestNewContentProvider_ComposesLayoutPaths(t *testing.T) {

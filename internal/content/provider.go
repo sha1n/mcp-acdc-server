@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 // MarkdownWithFrontmatter parsed markdown file with YAML frontmatter
@@ -47,12 +45,6 @@ func NewContentProvider(contentDir string) *ContentProvider {
 	}
 }
 
-// GetPath returns a path within the content directory
-func (p *ContentProvider) GetPath(parts ...string) string {
-	allParts := append([]string{p.ContentDir}, parts...)
-	return filepath.Join(allParts...)
-}
-
 // LoadText loads a text file
 func (p *ContentProvider) LoadText(filePath string) (string, error) {
 	content, err := os.ReadFile(filePath)
@@ -60,21 +52,6 @@ func (p *ContentProvider) LoadText(filePath string) (string, error) {
 		return "", err
 	}
 	return string(content), nil
-}
-
-// LoadYAML loads and parses a YAML file
-func (p *ContentProvider) LoadYAML(filePath string) (map[string]interface{}, error) {
-	content, err := p.LoadText(filePath)
-	if err != nil {
-		return nil, err
-	}
-
-	var data map[string]interface{}
-	if err := yaml.Unmarshal([]byte(content), &data); err != nil {
-		return nil, fmt.Errorf("invalid YAML in %s: %w", filePath, err)
-	}
-
-	return data, nil
 }
 
 // LoadMarkdownWithFrontmatter loads a markdown file with YAML frontmatter

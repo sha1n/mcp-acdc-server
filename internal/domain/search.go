@@ -15,11 +15,3 @@ const (
 	FieldStartLine   = "start_line"
 	FieldEndLine     = "end_line"
 )
-
-// Document is retained for the legacy resource stream. New search indexing uses Chunk.
-type Document struct {
-	URI      string   `json:"uri"`
-	Name     string   `json:"name"`
-	Content  string   `json:"content"`
-	Keywords []string `json:"keywords,omitempty"`
-}

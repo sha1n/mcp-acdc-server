@@ -169,28 +169,6 @@ func (p *ResourceProvider) StreamChunks(ctx context.Context, ch chan<- domain.Ch
 	return nil
 }
 
-// StreamResources preserves the legacy source-document stream until indexing
-// migrates to StreamChunks. New callers should use StreamChunks.
-func (p *ResourceProvider) StreamResources(ctx context.Context, ch chan<- domain.Document) error {
-	for _, source := range p.sources {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		document := domain.Document{
-			URI:      source.URI,
-			Name:     source.Name,
-			Content:  p.transform(source.Content, source),
-			Keywords: append([]string(nil), source.Keywords...),
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case ch <- document:
-		}
-	}
-	return nil
-}
-
 func (p *ResourceProvider) transform(body string, source domain.SourceDocument) string {
 	for _, transformer := range p.transformers {
 		body = transformer(body, source)

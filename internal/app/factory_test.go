@@ -728,10 +728,11 @@ func TestCreateServer_CrossRefTransformation_ContentVerification(t *testing.T) {
 
 	// Replicate the factory wiring to verify content transformation
 	cp := content.NewContentProvider(contentDir)
-	defs, err := resources.DiscoverResources(slog.New(slog.DiscardHandler), cp, "acdc")
+	discovered, err := resources.Discover(context.Background(), slog.New(slog.DiscardHandler), cp, nil, "acdc")
 	if err != nil {
-		t.Fatalf("DiscoverResources error: %v", err)
+		t.Fatalf("Discover error: %v", err)
 	}
+	defs := discovered.Sources
 
 	transformer := resources.NewCrossRefTransformer(defs, "acdc")
 	provider, err := resources.NewResourceProvider(defs, nil, resources.WithTransformer(transformer))
@@ -780,10 +781,11 @@ func TestCreateServer_CrossRefDisabledByDefault(t *testing.T) {
 
 	// CrossRef not set (defaults to false)
 	cp := content.NewContentProvider(contentDir)
-	defs, err := resources.DiscoverResources(slog.New(slog.DiscardHandler), cp, "acdc")
+	discovered, err := resources.Discover(context.Background(), slog.New(slog.DiscardHandler), cp, nil, "acdc")
 	if err != nil {
-		t.Fatalf("DiscoverResources error: %v", err)
+		t.Fatalf("Discover error: %v", err)
 	}
+	defs := discovered.Sources
 
 	provider, err := resources.NewResourceProvider(defs, nil)
 	if err != nil {
@@ -820,10 +822,11 @@ func TestCreateServer_CrossRefTransformation_CustomScheme(t *testing.T) {
 	_ = os.WriteFile(resB, []byte("---\nname: B\ndescription: B\n---\nContent B."), 0644)
 
 	cp := content.NewContentProvider(contentDir)
-	defs, err := resources.DiscoverResources(slog.New(slog.DiscardHandler), cp, "myco")
+	discovered, err := resources.Discover(context.Background(), slog.New(slog.DiscardHandler), cp, nil, "myco")
 	if err != nil {
-		t.Fatalf("DiscoverResources error: %v", err)
+		t.Fatalf("Discover error: %v", err)
 	}
+	defs := discovered.Sources
 
 	transformer := resources.NewCrossRefTransformer(defs, "myco")
 	provider, err := resources.NewResourceProvider(defs, nil, resources.WithTransformer(transformer))
