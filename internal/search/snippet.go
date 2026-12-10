@@ -33,10 +33,10 @@ type textRange struct {
 }
 
 // snippetSpans cuts the plain-text projection of a chunk's markdown around
-// its densest run of content-field hits. Hits come from the content field's
-// term locations, so they follow its analyzer (stemming, fuzziness) exactly,
-// and only those inside text the projection keeps are marked. Without hits it
-// shows the start of the projection, or the title when the projection is blank.
+// its densest run of content-field hits. The content field indexes that same
+// projection, so its term locations are offsets into the projection's text and
+// follow its analyzer (stemming, fuzziness) exactly. Without hits it shows the
+// start of the projection, or the title when the projection is blank.
 func snippetSpans(locations search.FieldTermLocationMap, markdown, title string) []SnippetSpan {
 	plain := content.ProjectPlainText(markdown)
 	if strings.TrimSpace(plain.Text) == "" {
@@ -46,12 +46,18 @@ func snippetSpans(locations search.FieldTermLocationMap, markdown, title string)
 }
 
 // projectedHits returns the located hits as ordered, non-overlapping ranges
-// of the projection. Several query terms may match the same token.
+// of the projection. Several query terms may match the same token. A location
+// outside the projection's text is dropped rather than trusted, and so is a
+// hit inside a prose URL, which the snippet shows unmarked.
 func projectedHits(plain content.PlainText, terms search.TermLocationMap) []textRange {
 	var hits []textRange
 	for _, locations := range terms {
 		for _, location := range locations {
-			if start, end, ok := plain.Locate(int(location.Start), int(location.End)); ok {
+			if location.Start >= location.End || location.End > uint64(len(plain.Text)) {
+				continue
+			}
+			start, end := int(location.Start), int(location.End)
+			if !plain.OverlapsURL(start, end) {
 				hits = append(hits, textRange{start: start, end: end})
 			}
 		}

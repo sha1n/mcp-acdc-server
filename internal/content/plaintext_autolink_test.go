@@ -1,13 +1,12 @@
 package content
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-func TestPlainText_LocateMapsAutoLinkLabels(t *testing.T) {
+func TestProjectPlainText_KeepsAutoLinkLabelsAsURLs(t *testing.T) {
 	tests := []struct {
 		name       string
 		markdown   string
@@ -39,26 +38,8 @@ func TestPlainText_LocateMapsAutoLinkLabels(t *testing.T) {
 			projection := ProjectPlainText(tt.markdown)
 			require.Equal(t, tt.wantText, projection.Text)
 
-			occurrence := max(tt.occurrence, 1)
-			start := nthIndex(t, tt.markdown, tt.source, occurrence)
-			from, to, ok := projection.Locate(start, start+len(tt.source))
-
-			require.True(t, ok, "locating %q in projection %q", tt.source, projection.Text)
-			require.Equal(t, tt.source, projection.Text[from:to])
-			require.Equal(t, nthIndex(t, projection.Text, tt.source, occurrence), from, "mapped onto the wrong occurrence")
-		})
-	}
-}
-
-func TestPlainText_LocateRejectsAutoLinkDelimiters(t *testing.T) {
-	markdown := "Visit <https://x.io/a> today."
-	projection := ProjectPlainText(markdown)
-
-	for _, source := range []string{"<", ">", "<https", "x.io/a>"} {
-		t.Run(source, func(t *testing.T) {
-			start := strings.Index(markdown, source)
-			_, _, ok := projection.Locate(start, start+len(source))
-			require.False(t, ok)
+			start := nthIndex(t, projection.Text, tt.source, max(tt.occurrence, 1))
+			require.True(t, projection.OverlapsURL(start, start+len(tt.source)), "%q is a prose URL in %q", tt.source, projection.Text)
 		})
 	}
 }
@@ -79,11 +60,6 @@ func TestProjectPlainText_DoesNotLinkifyEscapedOrLinkTextURLs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			projection := ProjectPlainText(tt.markdown)
 			require.Equal(t, tt.want, projection.Text)
-
-			start := strings.Index(tt.markdown, tt.source)
-			from, to, ok := projection.Locate(start, start+len(tt.source))
-			require.True(t, ok)
-			require.Equal(t, tt.source, projection.Text[from:to])
 		})
 	}
 }

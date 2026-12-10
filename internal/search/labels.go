@@ -9,6 +9,7 @@ import (
 	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/search"
 	"github.com/blevesearch/bleve/v2/search/query"
+	"github.com/sha1n/mcp-acdc-server/internal/content"
 	"github.com/sha1n/mcp-acdc-server/internal/domain"
 )
 
@@ -18,15 +19,25 @@ const labelsField = "labels"
 
 var browseSortOrder = []string{domain.FieldSourceURI, domain.FieldStartLine, domain.FieldChunkID}
 
+// markdownField stores each chunk's raw markdown body for display. It is not
+// indexed: the content field indexes the body's plain-text projection instead,
+// so that markdown syntax such as link destinations is not searchable.
+const markdownField = "content_markdown"
+
 // indexedChunk is the document bleve indexes for a chunk: the chunk's own
-// fields plus its labels, which domain.Chunk derives rather than stores.
+// fields, with its content replaced by the content's plain-text projection,
+// plus its labels, which domain.Chunk derives rather than stores, and its raw
+// markdown content.
 type indexedChunk struct {
 	domain.Chunk
-	Labels []string `json:"labels"`
+	Labels   []string `json:"labels"`
+	Markdown string   `json:"content_markdown"`
 }
 
 func newIndexedChunk(chunk domain.Chunk) indexedChunk {
-	return indexedChunk{Chunk: chunk, Labels: chunk.Labels()}
+	markdown := chunk.Content
+	chunk.Content = content.ProjectPlainText(markdown).Text
+	return indexedChunk{Chunk: chunk, Labels: chunk.Labels(), Markdown: markdown}
 }
 
 // LabelledResult is a search hit enriched for the web UI.
@@ -112,7 +123,7 @@ func (s *Service) labelledSearchRequest(queryStr string, labels []string) *bleve
 }
 
 func labelledResult(hit *search.DocumentMatch, scored bool) LabelledResult {
-	content := fieldString(hit.Fields, domain.FieldContent)
+	markdown := fieldString(hit.Fields, markdownField)
 	title := fieldString(hit.Fields, domain.FieldSourceTitle)
 	result := LabelledResult{
 		ChunkID:     fieldStringOr(hit.Fields, domain.FieldChunkID, hit.ID),
@@ -124,8 +135,8 @@ func labelledResult(hit *search.DocumentMatch, scored bool) LabelledResult {
 		Labels:      nonNilStrings(fieldStrings(hit.Fields, labelsField)),
 		StartLine:   fieldInt(hit.Fields, domain.FieldStartLine),
 		EndLine:     fieldInt(hit.Fields, domain.FieldEndLine),
-		Snippet:     snippetSpans(hit.Locations, content, title),
-		Content:     content,
+		Snippet:     snippetSpans(hit.Locations, markdown, title),
+		Content:     markdown,
 	}
 	if scored {
 		result.Score = hit.Score

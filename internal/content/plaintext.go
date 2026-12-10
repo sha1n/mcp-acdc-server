@@ -12,80 +12,47 @@ import (
 )
 
 // PlainText is the readable text of a markdown document with its syntax
-// removed, keeping enough of the source layout to locate source ranges in it.
+// removed.
 type PlainText struct {
 	Text       string
-	runs       []plainTextRun
 	separators []span
-}
-
-// plainTextRun maps markdown source bytes to the text they become. A verbatim
-// run is copied byte for byte; a decoded run (a backslash escape or an entity
-// or character reference) becomes other characters and can only be located
-// whole.
-type plainTextRun struct {
-	source, sourceLen int
-	target, targetLen int
-	decoded           bool
-}
-
-// locate maps a source offset that opens or closes a located range.
-func (r plainTextRun) locate(offset int, closing bool) (int, bool) {
-	switch {
-	case closing && offset == r.source+r.sourceLen:
-		return r.target + r.targetLen, true
-	case !closing && offset == r.source:
-		return r.target, true
-	case !r.decoded && offset > r.source && offset < r.source+r.sourceLen:
-		return r.target + offset - r.source, true
-	}
-	return 0, false
+	urls       []span
 }
 
 // ProjectPlainText removes markdown syntax: heading markers, emphasis,
 // backticks, link destinations, code fences and table pipes. Backslash
 // escapes and entity and character references outside code are decoded, as a
 // reader sees them. Lines within a block are joined by a space, blocks by
-// " — ", table cells by " · " and table rows by " / "; separators have no
-// source range, so Locate never maps into them. Raw inline HTML is kept
+// " — ", table cells by " · " and table rows by " / ". Raw inline HTML is kept
 // verbatim as text.
 func ProjectPlainText(markdown string) PlainText {
 	source := []byte(markdown)
 	projector := &plainTextProjector{source: source}
 	root := markdownParser.Parser().Parse(text.NewReader(source))
 	_ = ast.Walk(root, projector.visit)
-	return PlainText{Text: projector.text.String(), runs: projector.runs, separators: projector.separators}
+	projected := projector.text.String()
+	urls := mergeSpans(append(projector.urls, schemeURIs(projected, projector.urls, projector.code)...))
+	return PlainText{Text: projected, separators: projector.separators, urls: urls}
 }
 
-// Locate maps the markdown source byte range [start, end) onto Text. It fails
-// when either end falls in syntax the projection removed or inside a decoded
-// escape or reference.
-func (p PlainText) Locate(start, end int) (int, int, bool) {
-	from, startFound := p.target(start, false)
-	to, endFound := p.target(end, true)
-	return from, to, startFound && endFound && from < to
-}
-
-// target relies on runs being disjoint and in source order, so the only run
-// that can locate an offset is the first one ending at or after it; an
-// opening offset skips a run that ends exactly there, since it belongs to the
-// run that starts there.
-func (p PlainText) target(offset int, closing bool) (int, bool) {
-	i := sort.Search(len(p.runs), func(i int) bool {
-		end := p.runs[i].source + p.runs[i].sourceLen
-		return end > offset || closing && end == offset
-	})
-	if i == len(p.runs) {
-		return 0, false
+// OverlapsURL reports whether the non-empty Text byte range [start, end)
+// overlaps a URI or email address written in prose: an autolink, a bare URL
+// GFM links, or any other scheme URI such as acdc://guide. URIs in code are
+// code text, not prose URIs.
+func (p PlainText) OverlapsURL(start, end int) bool {
+	if start >= end {
+		return false
 	}
-	return p.runs[i].locate(offset, closing)
+	i := sort.Search(len(p.urls), func(i int) bool { return p.urls[i].end > start })
+	return i < len(p.urls) && p.urls[i].start < end
 }
 
 type plainTextProjector struct {
 	source     []byte
 	text       strings.Builder
-	runs       []plainTextRun
 	separators []span
+	urls       []span
+	code       []span
 	pending    separator
 }
 
@@ -135,7 +102,7 @@ func (p *plainTextProjector) visit(node ast.Node, entering bool) (ast.WalkStatus
 			p.writeSource(n.Segments.At(i))
 		}
 	case *ast.FencedCodeBlock, *ast.CodeBlock:
-		p.writeLines(n.Lines())
+		p.writeCode(n.Lines())
 	case *ast.HTMLBlock:
 		p.writeLines(n.Lines())
 		if n.HasClosure() {
@@ -149,7 +116,7 @@ func (p *plainTextProjector) visit(node ast.Node, entering bool) (ast.WalkStatus
 // except inside code spans, where markdown treats them literally.
 func (p *plainTextProjector) writeText(n *ast.Text) {
 	if _, code := n.Parent().(*ast.CodeSpan); code {
-		p.writeSource(n.Segment)
+		p.writeCodeSource(n.Segment)
 	} else {
 		p.writeDecodedText(n.Segment)
 	}
@@ -167,7 +134,7 @@ func (p *plainTextProjector) writeDecodedText(segment text.Segment) {
 			continue
 		}
 		p.writeSource(text.NewSegment(verbatimStart, i))
-		p.writeDecoded(i, width, decoded)
+		p.write(decoded)
 		i += width
 		verbatimStart = i
 	}
@@ -221,6 +188,27 @@ func (p *plainTextProjector) writeAutoLink(n *ast.AutoLink) {
 		start++
 	}
 	p.writeSource(text.NewSegment(start, start+len(label)))
+	if len(label) > 0 {
+		end := p.text.Len()
+		p.urls = append(p.urls, span{end - len(label), end})
+	}
+}
+
+func (p *plainTextProjector) writeCode(lines *text.Segments) {
+	for i := 0; i < lines.Len(); i++ {
+		line := lines.At(i)
+		p.writeCodeSource(line.TrimRightSpace(p.source))
+		p.separate(spaceSeparator)
+	}
+}
+
+// writeCodeSource writes code text and records its range, so that URIs in
+// code are not taken for prose URIs.
+func (p *plainTextProjector) writeCodeSource(segment text.Segment) {
+	p.writeSource(segment)
+	if end := p.text.Len(); segment.Stop > segment.Start {
+		p.code = append(p.code, span{end - (segment.Stop - segment.Start), end})
+	}
 }
 
 func (p *plainTextProjector) writeLines(lines *text.Segments) {
@@ -235,23 +223,15 @@ func (p *plainTextProjector) writeLine(line text.Segment) {
 }
 
 // writeSource ignores the segment's padding: those are spaces goldmark
-// synthesises from tab expansion, so they have no source offset.
+// synthesises from tab expansion and not part of the source text.
 func (p *plainTextProjector) writeSource(segment text.Segment) {
-	if segment.Stop <= segment.Start {
-		return
+	if segment.Stop > segment.Start {
+		p.write(p.source[segment.Start:segment.Stop])
 	}
-	value := p.source[segment.Start:segment.Stop]
-	p.addRun(plainTextRun{source: segment.Start, sourceLen: len(value), targetLen: len(value)}, value)
 }
 
-func (p *plainTextProjector) writeDecoded(start, width int, decoded []byte) {
-	p.addRun(plainTextRun{source: start, sourceLen: width, targetLen: len(decoded), decoded: true}, decoded)
-}
-
-func (p *plainTextProjector) addRun(run plainTextRun, value []byte) {
+func (p *plainTextProjector) write(value []byte) {
 	p.startWrite()
-	run.target = p.text.Len()
-	p.runs = append(p.runs, run)
 	p.text.Write(value)
 }
 
