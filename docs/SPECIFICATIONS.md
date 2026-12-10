@@ -36,7 +36,7 @@ The server is configured via environment variables, command-line flags, or a `.e
 | `ACDC_MCP_URI_SCHEME` | `--uri-scheme`, `-s` | URI scheme for document URIs (RFC 3986 compliant). | `acdc` |
 | `ACDC_MCP_AUTH_API_KEYS` | `--auth-api-keys`, `-k` | Comma-separated list of valid API keys for `apikey` auth. | - |
 | `ACDC_MCP_UI_ENABLED` | `--ui-enabled` | Serve the read-only Web UI (`/ui/`) and its JSON API (`/api/v1/`) on the SSE server. Ignored with a warning under `stdio`. | `false` |
-| `ACDC_MCP_UI_MAX_RESULTS` | `--ui-max-results` | Default number of Web UI search results; must be `1`–`100`, validated only when the UI is enabled. | `20` |
+| `ACDC_MCP_UI_MAX_RESULTS` | `--ui-max-results` | Default number of Web UI search results; must be `1`–`100`, validated only when the UI is enabled and on every `acdc-mcp browse`. | `20` |
 
 ---
 

@@ -4,7 +4,7 @@ This guide covers building, testing, and contributing to `mcp-acdc-server`.
 
 ## Prerequisites
 
-- [Go](https://go.dev/doc/install) 1.24+
+- [Go](https://go.dev/doc/install) 1.27+
 - [Make](https://www.gnu.org/software/make/)
 - [golangci-lint](https://golangci-lint.run/welcome/install/) (for linting)
 - [Docker](https://docs.docker.com/get-docker/) (optional, for container builds)
@@ -20,7 +20,7 @@ cd mcp-acdc-server
 make install
 
 # Build for your current platform
-make build-current
+make go-build-current
 
 # Build for all platforms (Linux, macOS, Windows)
 make build
@@ -40,16 +40,18 @@ make build-docker
 |---------|-------------|
 | `make install` | Tidy Go modules |
 | `make build` | Build binaries for all platforms |
-| `make build-current` | Build for current OS/Arch only |
+| `make go-build-current` | Build for current OS/Arch only |
 | `make build-docker` | Build Docker image |
 | `make test` | Run all tests |
 | `make test-sharedserver` | Run the shared server integration tests only |
 | `make test-race-sharedserver` | Run the shared server integration tests and production packages under the race detector |
 | `make coverage` | Run all tests and report coverage of production packages (`tests/` is not measured) |
+| `make coverage-html` | Run `make coverage` and open the report in a browser |
 | `make bench` | Run the search measurement benchmarks |
 | `make lint` | Run linters (go vet, golangci-lint, format check) |
 | `make complexity` | Run function-level complexity analysis only |
 | `make format` | Format source files |
+| `make run-ui` | Build the current binary and serve the Web UI over the sample content on `http://localhost:8080/ui/` |
 | `make clean` | Remove build artifacts |
 
 ## Running Tests

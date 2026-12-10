@@ -11,7 +11,7 @@ On the SSE server the Web UI is **disabled by default**. A deployment that does 
 | `--ui-enabled` | `ACDC_MCP_UI_ENABLED` | `ui.enabled` | Serve the Web UI and its JSON API on the SSE server | `false` |
 | `--ui-max-results` | `ACDC_MCP_UI_MAX_RESULTS` | `ui.max_results` | Number of search results the page requests when no limit is chosen. Must be between `1` and `100` | `20` |
 
-`--ui-max-results` is validated only when the UI is enabled: an out-of-range value fails startup with `ui.max_results must be between 1 and 100`, but the same value is ignored while the UI is off. It is independent of `--search-max-results`, which limits the MCP `search` tool only.
+`--ui-max-results` is validated only when the UI is enabled: an out-of-range value fails startup with `ui.max_results must be between 1 and 100`, but the same value is ignored while the UI is off. [`acdc-mcp browse`](#acdc-mcp-browse) validates it on every call, whether or not the UI is enabled. It is independent of `--search-max-results`, which limits the MCP `search` tool only.
 
 ```bash
 acdc-mcp --transport sse --ui-enabled --content-dir ./content
@@ -70,7 +70,7 @@ A requested UI is a required UI. `browse` prints `Error: ...` and exits `1`, and
 - `--transport sse` is set.
 
 > [!CAUTION]
-> The UI started by `browse` has no authentication. Loopback is its only protection, so other users on the same machine can read the content through it while it runs.
+> The UI started by `browse` binds loopback and rejects non-loopback `Host` authorities ([Host check](#host-check)). It is not authenticated; other users on the same machine can read the content through it while it runs.
 
 ## Authentication
 
@@ -141,7 +141,15 @@ Content is rendered on the server with GitHub-flavored Markdown (tables, task li
 - The UI is read-only. Nothing in it can change content, the index, or configuration.
 
 > [!CAUTION]
-> With `--auth-type none`, the Web UI and its JSON API are readable by anyone who can reach the listener; the default `--host 0.0.0.0` binds every interface. Binding to `127.0.0.1` is not enough on its own: the server does not validate the `Host` header, so a malicious web page open in a local browser can read the content through DNS rebinding. Use `basic` or `apikey` authentication whenever the UI is enabled anywhere other than a trusted, single-user machine.
+> With `--auth-type none`, the Web UI and its JSON API are readable by anyone who can reach the listener; the default `--host 0.0.0.0` binds every interface. Binding a loopback address such as `127.0.0.1` enables the [Host check](#host-check), which blocks DNS rebinding from a web page open in a local browser, but not other local users. Use `basic` or `apikey` authentication whenever the UI is enabled anywhere other than a trusted, single-user machine, and always when the listener binds a non-loopback address.
+
+### Host check
+
+A listener bound to a loopback address rejects every request whose `Host` header names neither `localhost` nor a loopback IP address, with or without a port, except `/health` on the SSE listener. This covers the SSE listener when `--host` is a loopback address and every UI that `browse` starts. A listener bound to any other address, including the default `0.0.0.0`, does not check `Host`.
+
+- Every other route on the SSE listener, including `/sse`, is checked. The UI that `browse` starts has no exemption.
+- The check runs before authentication and before any route handler.
+- A rejected request gets a plain-text `403 Forbidden` response, not the JSON [error shape](#http-api) of the HTTP API.
 
 ## Routes
 
@@ -182,6 +190,8 @@ Every response, success or error, has `Content-Type: application/json; charset=u
 | `413` | `request body too large` | Heartbeat body over 1 KiB |
 | `415` | `content type must be application/json` | Heartbeat without `Content-Type: application/json` |
 | `500` | `internal server error` | Any other failure. The cause is logged on the server and never returned. |
+
+A `403` from the [Host check](#host-check) is plain text and does not use this shape.
 
 ### `GET /api/v1/config`
 

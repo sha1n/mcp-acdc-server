@@ -66,7 +66,7 @@ Built-in environment defaults: `ACDC_MCP_CONTENT_DIR=/app/content`, `ACDC_MCP_HO
 | Tag | Meaning |
 |---|---|
 | `latest` | Latest build of the default branch |
-| `0.7.0`, `0.7` | Semver release tags — pin these for reproducible deployments |
+| `0.10.0`, `0.10` | Semver release tags. `0.10` follows patch releases; use the full version tag for a specific release, or an image digest for a reproducible deployment |
 | `master` | Default-branch builds |
 | `sha-<short>` | Immutable per-commit builds |
 

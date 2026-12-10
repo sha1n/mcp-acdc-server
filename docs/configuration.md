@@ -174,7 +174,7 @@ change briefly holds two complete indexes at once.
 
 The `.env` keys are `ui.enabled` and `ui.max_results`. The UI shares the SSE server's host, port, and authentication. Under `--transport stdio`, `--ui-enabled` is ignored and the server logs a warning instead of failing. See [Web UI](web-ui.md) for routes, the API, and authentication behaviour.
 
-`acdc-mcp browse` takes the same settings as an MCP launch and prints the URL of a Web UI served by the [shared server](#server-mode) for their [server identity](#server-identity), starting the shared server and its UI on demand, and opens the browser on that URL; `--no-open` only prints it. A browser that cannot be opened is a warning on stderr, not a failure. An open page is a viewer that keeps the shared server alive: with no session attached and no page open, the shared server exits once its [linger](#detached-shared-server-process) runs out. That UI listens on `127.0.0.1` on an ephemeral port with no authentication; `--ui-enabled`, `--host`, `--port` and `auth.*` are ignored, and the `ui.max_results` of the `browse` that started the UI applies for the life of its shared server. Under the `session` server mode, and on Windows, `browse` instead builds the index itself, serves the UI on `127.0.0.1` on an ephemeral port, prints the URL, opens the browser unless `--no-open` is set (on Windows it only prints the URL and logs a warning that the browser was not opened), and runs until `SIGINT` or `SIGTERM`, then exits `0` (a later signal during that exit ends it at once, see [Lifecycle](#lifecycle)); it starts no shared server and writes no endpoint files, and exits `1` when the UI cannot bind or the index build fails. `browse` exits `1` under `--transport sse`. See [`acdc-mcp browse`](web-ui.md#acdc-mcp-browse).
+`acdc-mcp browse` takes the same settings as an MCP launch and prints the URL of a Web UI served by the [shared server](#server-mode) for their [server identity](#server-identity), starting the shared server and its UI on demand, and opens the browser on that URL; `--no-open` only prints it. A browser that cannot be opened is a warning on stderr, not a failure. An open page is a viewer that keeps the shared server alive: with no session attached, no page open and no `browse` pending, the shared server exits once its [linger](#detached-shared-server-process) runs out. That UI listens on `127.0.0.1` on an ephemeral port with no authentication; `--ui-enabled`, `--host`, `--port` and `auth.*` are ignored, and the `ui.max_results` of the `browse` that started the UI applies for the life of its shared server. Under the `session` server mode, and on Windows, `browse` instead builds the index itself, serves the UI on `127.0.0.1` on an ephemeral port, prints the URL, opens the browser unless `--no-open` is set (on Windows it only prints the URL and logs a warning that the browser was not opened), and runs until `SIGINT` or `SIGTERM`, then exits `0` (a later signal during that exit ends it at once, see [Lifecycle](#lifecycle)); it starts no shared server and writes no endpoint files, and exits `1` when the UI cannot bind or the index build fails. `browse` exits `1` under `--transport sse`. See [`acdc-mcp browse`](web-ui.md#acdc-mcp-browse).
 
 ## Server Mode
 
@@ -192,7 +192,7 @@ To return to one self-contained process per launch, see [Opting out](#opting-out
 
 - **Server mode**: `shared` makes a stdio launch a session proxy; `session` makes it a per-session server.
 - **Connect wait**: how long a session proxy keeps trying to reach a shared server, by connecting to its socket or starting one, before it gives up. It bounds only that phase. Once the socket accepts, the wait for the shared server's ready line (which a shared server still building its index sends late) and, during a [recovery](#recovery), the wait for the responses to the replayed requests have no timer: they end only when the session ends or the connection fails. The connect wait is always the launching session's own value.
-- **Linger**: when a shared server with no attached session and no live viewer exits is described in [Detached shared server process](#detached-shared-server-process), and which session's value applies in [The linger depends on launch order](#the-linger-depends-on-launch-order). There is no value that disables the linger or makes it unlimited.
+- **Linger**: when a shared server with no attached session, no live viewer and no pending `browse` exits is described in [Detached shared server process](#detached-shared-server-process), and which session's value applies in [The linger depends on launch order](#the-linger-depends-on-launch-order). There is no value that disables the linger or makes it unlimited.
 - Durations are Go duration strings such as `500ms`, `5s` or `1m`. A bare number such as `30` fails with an error naming the expected format.
 - None of the three has a short flag.
 - All three are validated on every launch, including `--transport sse`, `--server-mode session` and Windows, where they have no effect. `--server-mode shared` with `--transport sse` is accepted and ignored.
@@ -349,7 +349,7 @@ Every limitation below comes from sharing or proxying and is avoided by [opting 
 
 #### Web UI from `browse`
 
-- The UI that [`acdc-mcp browse`](web-ui.md#acdc-mcp-browse) starts has no authentication. Loopback is its only protection, so other local users can read the content through it while its shared server, or a foreground `browse`, runs.
+- The UI that [`acdc-mcp browse`](web-ui.md#acdc-mcp-browse) starts binds loopback and rejects non-loopback `Host` authorities. It is not authenticated; other local users can read the content through it while its shared server, or a foreground `browse`, runs.
 
 #### Also on a per-session server
 
@@ -428,7 +428,7 @@ The server validates configuration at startup and will fail with a clear error i
 - `--auth-type=apikey` is set without API keys
 - `--auth-type=none` is set with auth credentials (conflicting intent)
 - `--auth-type=basic` is combined with `--auth-api-keys` (mutually exclusive)
-- `--ui-enabled` is set and `--ui-max-results` is outside `1`–`100`. While the UI is disabled, `--ui-max-results` is not validated
+- `--ui-enabled` is set and `--ui-max-results` is outside `1`–`100`. While the UI is disabled, `--ui-max-results` is not validated, except by `acdc-mcp browse`, which validates it on every call
 - `--server-mode`, `--shared-server-connect-wait` or `--shared-server-linger` is outside the values in [Server Mode Settings](#server-mode-settings); these are checked on every launch
 
 API keys must be provided via the `X-API-Key` header in HTTP requests.
