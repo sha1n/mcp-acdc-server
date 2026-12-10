@@ -59,7 +59,7 @@ const defaultInstructionsFormat = `Documentation for the %s repository: guides, 
 
 Search here before answering questions about this repository's conventions, architecture, decisions, or planned work. Prefer these documents over assumptions drawn from source code alone.`
 
-// DefaultMetadata builds the metadata used when the content root has no .acdc/config.yaml.
+// DefaultMetadata builds the metadata used when the content directory has no .acdc/config.yaml.
 // repoName identifies the indexed repository in the server's display name and instructions.
 func DefaultMetadata(repoName, version string) Manifest {
 	return Manifest{

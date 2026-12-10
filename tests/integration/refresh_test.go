@@ -74,7 +74,7 @@ func TestRefresh_NewDocumentBecomesSearchableMidSession(t *testing.T) {
 }
 
 // TestRefresh_DeletedDocumentDisappears proves a document removed from the
-// content root mid-session stops being searchable, stops being readable and
+// content directory mid-session stops being searchable, stops being readable and
 // drops out of resources/list — the half of reconciliation that exercises
 // ResourceRegistrar.Sync's RemoveResources path rather than AddResource.
 func TestRefresh_DeletedDocumentDisappears(t *testing.T) {

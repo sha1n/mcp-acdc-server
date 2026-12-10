@@ -199,7 +199,7 @@ func TestCreateServer_MissingManifestNoDefaultDocsSucceedsLeniently(t *testing.T
 }
 
 // TestCreateServer_MissingManifestWithDefaultDocsSucceeds covers the
-// zero-config path where the content root has README.md and docs/**/*.md,
+// zero-config path where the content directory has README.md and docs/**/*.md,
 // matching the built-in default include patterns.
 func TestCreateServer_MissingManifestWithDefaultDocsSucceeds(t *testing.T) {
 	contentDir := t.TempDir()
@@ -216,7 +216,7 @@ func TestCreateServer_MissingManifestWithDefaultDocsSucceeds(t *testing.T) {
 }
 
 // TestCreateServer_MissingManifestOverLegacyLayoutSucceeds covers a
-// content root laid out for legacy discovery (.acdc/resources/**.md) but
+// content directory laid out for legacy discovery (.acdc/resources/**.md) but
 // missing .acdc/config.yaml. Zero-config defaults always set a non-nil Index,
 // so discovery never reaches the legacy .acdc/resources scan; startup must
 // still succeed, and the diagnostic warning this path is expected to emit

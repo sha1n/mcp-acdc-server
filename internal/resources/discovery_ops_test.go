@@ -19,7 +19,7 @@ func TestDiscoverWithOps_ConfiguredFilesystemFailures(t *testing.T) {
 	file := root + "/docs/guide.md"
 	infoErr := errors.New("entry metadata unavailable")
 	canonicalErr := errors.New("file disappeared")
-	containmentErr := "selected file escapes content root"
+	containmentErr := "selected file escapes content directory"
 	relativeErr := errors.New("cannot make relative path")
 	walkErr := errors.New("directory traversal failed")
 

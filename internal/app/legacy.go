@@ -8,7 +8,7 @@ import (
 	"github.com/sha1n/mcp-acdc-server/internal/content"
 )
 
-// rejectLegacyContentLayout refuses to serve a content root still laid out for
+// rejectLegacyContentLayout refuses to serve a content directory still laid out for
 // the superseded mcp-* convention (mcp-metadata.yaml, mcp-prompts/,
 // mcp-resources/), as opposed to warnIfLegacyLayoutIgnored's unrelated "legacy"
 // sense — the still-supported .acdc/resources/ frontmatter discovery mode.
@@ -21,7 +21,7 @@ import (
 // into a visible one, and the name is too plausible in an unrelated
 // repository to hard-fail on by itself.
 //
-// A content root that does not exist yields no markers, so resolveMetadata
+// A content directory that does not exist yields no markers, so resolveMetadata
 // still reports the directory problem for a mistyped --content-dir.
 func rejectLegacyContentLayout(cp *content.ContentProvider) error {
 	found := content.DetectLegacyLayout(cp.ContentDir)

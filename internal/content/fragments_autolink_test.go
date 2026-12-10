@@ -77,7 +77,7 @@ func TestChunkMarkdown_AutoLinkOnlyHeadingsDoNotChangeChunks(t *testing.T) {
 	raw := []byte(autoLinkHeadingDoc)
 	parsed, err := ParseMarkdown(raw, FrontmatterOptional)
 	require.NoError(t, err)
-	source, err := BuildSourceDocument(parsed, SourceOptions{URI: "acdc://docs/autolink", RelativePath: "docs/autolink.md", Raw: raw})
+	source, err := BuildDocument(parsed, SourceOptions{URI: "acdc://docs/autolink", RelativePath: "docs/autolink.md", Raw: raw})
 	require.NoError(t, err)
 
 	chunks, err := ChunkMarkdown(source, parsed)

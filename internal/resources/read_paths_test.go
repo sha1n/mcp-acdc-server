@@ -86,7 +86,7 @@ func chunkedSource(t *testing.T, uri, filePath, doc string) (domain.Document, []
 	raw := []byte(doc)
 	parsed, err := content.ParseMarkdown(raw, content.FrontmatterOptional)
 	require.NoError(t, err)
-	source, err := content.BuildSourceDocument(parsed, content.SourceOptions{URI: uri, FilePath: filePath, RelativePath: "guide.md", Raw: raw})
+	source, err := content.BuildDocument(parsed, content.SourceOptions{URI: uri, FilePath: filePath, RelativePath: "guide.md", Raw: raw})
 	require.NoError(t, err)
 	chunks, err := content.ChunkMarkdown(source, parsed)
 	require.NoError(t, err)

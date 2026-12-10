@@ -62,7 +62,7 @@ func TestSearchAPI_ContentHTMLResolvesReferenceDefinitionFromSourceDocument(t *t
 	require.Len(t, html, 1)
 	require.Contains(t, html[0], `href="/ui/doc?uri=acdc%3A%2F%2Fdocs%2Fguide#details"`)
 	require.NotContains(t, html[0], "[Details][d]")
-	require.NotContains(t, html[0], "Body.", "the source document contributes definitions only")
+	require.NotContains(t, html[0], "Body.", "the document contributes definitions only")
 }
 
 func TestSearchAPI_ContentHTMLRendersChunkAloneWhenSourceDocumentMissing(t *testing.T) {

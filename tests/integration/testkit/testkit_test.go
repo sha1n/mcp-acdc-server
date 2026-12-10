@@ -576,7 +576,7 @@ func TestCreateTestContentDir_WithFiles(t *testing.T) {
 		}
 	}
 
-	// Files must be written beneath the content root, not under .acdc/resources.
+	// Files must be written beneath the content directory, not under .acdc/resources.
 	resourcesDir := content.NewContentProvider(contentDir).ResourcesDir
 	if _, err := os.Stat(filepath.Join(resourcesDir, "docs")); !os.IsNotExist(err) {
 		t.Error("Files should not be written under .acdc/resources")

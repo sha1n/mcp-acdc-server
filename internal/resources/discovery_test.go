@@ -38,7 +38,7 @@ func TestDiscover_ConfiguredValidation(t *testing.T) {
 		wantErr string
 	}{
 		{name: "absolute", include: []string{"/tmp/*.md"}, wantErr: "index pattern must be relative"},
-		{name: "escape", include: []string{"../docs/*.md"}, wantErr: "index pattern escapes content root"},
+		{name: "escape", include: []string{"../docs/*.md"}, wantErr: "index pattern escapes content directory"},
 		{name: "bad pattern", include: []string{"docs/[.md"}, wantErr: "invalid index pattern"},
 		{name: "zero matches", include: []string{"docs/**/*.md"}, wantErr: "configured index matched no files"},
 	}
@@ -62,7 +62,7 @@ func TestDiscover_ConfiguredRejectsInvalidExcludeAndMissingRoot(t *testing.T) {
 	_, err = Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(filepath.Join(root, "missing")), &domain.ManifestIndex{
 		Include: []string{"docs/**/*.md"},
 	}, "acdc")
-	require.ErrorContains(t, err, "resolve content root")
+	require.ErrorContains(t, err, "resolve content directory")
 }
 
 func TestDiscover_ConfiguredMatching(t *testing.T) {
@@ -270,7 +270,7 @@ func TestDiscover_LenientStillRejectsRootEscapingPatterns(t *testing.T) {
 	_, err := Discover(context.Background(), slog.New(slog.DiscardHandler), content.NewContentProvider(root), &domain.ManifestIndex{
 		Include: []string{"../docs/*.md"},
 	}, "acdc", WithLenientIndex())
-	require.ErrorContains(t, err, "index pattern escapes content root")
+	require.ErrorContains(t, err, "index pattern escapes content directory")
 }
 
 func TestDiscover_PrunesGitDirectoryUnderBothPolicies(t *testing.T) {
@@ -510,7 +510,7 @@ func TestDiscover_BoundedTraversalPreservesSelection(t *testing.T) {
 }
 
 // recordingDiscoveryOps walks the real filesystem while recording the directories
-// the walk actually descended into, as slash paths relative to the content root.
+// the walk actually descended into, as slash paths relative to the content directory.
 func recordingDiscoveryOps(descended *[]string) discoveryOps {
 	ops := defaultDiscoveryOps()
 	ops.walkDir = func(root string, walk fs.WalkDirFunc) error {
@@ -537,7 +537,7 @@ func symlinkFreeTempDir(t *testing.T) string {
 	return resolved
 }
 
-// Index patterns resolve against the content root, never against the directory
+// Index patterns resolve against the content directory, never against the directory
 // holding the config file. The two coincided while the manifest sat at the root;
 // re-anchoring to the config file's directory would silently break every
 // docs/**/*.md selection in the wild.
@@ -634,7 +634,7 @@ func TestDiscover_SkipsUnparsableFileUnderDeclaredIndex(t *testing.T) {
 
 // TestDiscover_SkipLogIdentifiesFileByRelativePath pins the diagnostic that
 // makes the skip actionable: the log names the file by its path relative to
-// the content root, not by its base name, so it is locatable in a corpus where
+// the content directory, not by its base name, so it is locatable in a corpus where
 // many directories hold a file of the same name.
 func TestDiscover_SkipLogIdentifiesFileByRelativePath(t *testing.T) {
 	root := t.TempDir()

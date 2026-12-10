@@ -22,7 +22,7 @@ import (
 type Options struct {
 	// FromPath is the catalog-relative slash path of the rendered document.
 	FromPath string
-	// HeadingIDs is true only for whole documents; search excerpts carry no ids.
+	// HeadingIDs is true only for whole documents; search previews carry no ids.
 	HeadingIDs bool
 	// HeadingSource, when set with HeadingIDs, is the authored markdown the
 	// rendered source was derived from with exactly the same line structure.
@@ -33,11 +33,11 @@ type Options struct {
 	// the rendered source alone.
 	HeadingSource string
 	// SourceURI qualifies fragment-only links when HeadingIDs is false, because
-	// the target heading is not on the page that shows the excerpt.
+	// the target heading is not on the page that shows the preview.
 	SourceURI string
-	// References are the link reference definitions of the document an excerpt
-	// was cut from, so a reference in the excerpt resolves as it would in the
-	// whole document. The zero value means the excerpt's own definitions alone.
+	// References are the link reference definitions of the document a preview
+	// was cut from, so a reference in the preview resolves as it would in the
+	// whole document. The zero value means the preview's own definitions alone.
 	References References
 	// Links is required.
 	Links LinkResolver
@@ -191,8 +191,8 @@ func CollectReferences(markdownSource string) References {
 }
 
 // newContext seeds a fresh context per render so definitions local to one
-// excerpt never leak into another. Collected definitions go in first because
-// goldmark keeps the first definition of a label, and an excerpt's own
+// preview never leak into another. Collected definitions go in first because
+// goldmark keeps the first definition of a label, and a preview's own
 // definitions also appear, at the same or a later position, in its source.
 func (r References) newContext() parser.Context {
 	ctx := parser.NewContext()

@@ -76,10 +76,10 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 	// silently folded into the seed digest. A fingerprint failure here is not
 	// fatal: a server that indexes fine must not refuse to start because a
 	// refresh gate could not be primed, so an empty digest is seeded instead
-	// and the first Revalidate call treats the content root as changed.
+	// and the first Revalidate call treats the content directory as changed.
 	seedWalkDigest, err := resources.Fingerprint(ctx, cp, metadata.Index, discoverOpts...)
 	if err != nil {
-		logger.Warn("failed to fingerprint content root at startup; catalog refresh will re-discover on first check",
+		logger.Warn("failed to fingerprint content directory at startup; content refresh will re-discover on first check",
 			"error", err)
 		seedWalkDigest = ""
 	}
@@ -174,7 +174,7 @@ func assembleResourceProvider(discovery resources.DiscoveryResult, crossRef bool
 }
 
 // warnIfLegacyLayoutIgnored flags the likely cause of a silently empty
-// zero-config server: a manifest-less content root laid out for legacy
+// zero-config server: a manifest-less content directory laid out for legacy
 // .acdc/resources discovery. Zero-config defaults always set a non-nil Index,
 // which routes discovery to the configured-index path (README.md and
 // docs/**) rather than the legacy .acdc/resources scan, so a .acdc/resources/
@@ -193,7 +193,7 @@ func warnIfLegacyLayoutIgnored(logger *slog.Logger, cp *content.ContentProvider,
 
 // shouldWarnLegacyLayoutIgnored reports whether defaulted metadata produced
 // zero discovered sources while a .acdc/resources/ directory sits unindexed
-// at the content root.
+// at the content directory.
 func shouldWarnLegacyLayoutIgnored(cp *content.ContentProvider, defaulted bool, discovery resources.DiscoveryResult) bool {
 	if !defaulted || len(discovery.Documents) > 0 {
 		return false

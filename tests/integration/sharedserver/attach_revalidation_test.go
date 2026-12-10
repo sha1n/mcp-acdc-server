@@ -143,7 +143,7 @@ func TestSharedServerAttach_FailedRevalidationIsLoggedKeepsTheCatalogAndSendsThe
 
 	logged, err := os.ReadFile(filepath.Join(logDir, server.identity+".log"))
 	require.NoError(t, err)
-	assert.Contains(t, string(logged), "Catalog refresh failed")
+	assert.Contains(t, string(logged), "Content refresh failed")
 	assert.Equal(t, []string{attachRevalidationSeedURI}, attachRevalidationResourceURIs(t, second, 2))
 }
 

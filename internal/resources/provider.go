@@ -101,12 +101,12 @@ func (p *ResourceProvider) ListResources() []mcp.Resource {
 	return resources
 }
 
-// Source returns a copy of the source document registered under uri.
+// Source returns a copy of the document registered under uri.
 func (p *ResourceProvider) Source(uri string) (domain.Document, bool) {
 	return lookupSource(p.sourceByURI, uri)
 }
 
-// SourceWithContent returns a copy of the source document registered under uri
+// SourceWithContent returns a copy of the document registered under uri
 // together with its content as ReadResource serves it.
 func (p *ResourceProvider) SourceWithContent(uri string) (domain.Document, string, bool) {
 	source, ok := p.sourceByURI[uri]
@@ -116,7 +116,7 @@ func (p *ResourceProvider) SourceWithContent(uri string) (domain.Document, strin
 	return cloneSource(source), p.transform(source.Content, source), true
 }
 
-// SourceByPath returns a copy of the source document at the catalog-relative slash path.
+// SourceByPath returns a copy of the document at the catalog-relative slash path.
 func (p *ResourceProvider) SourceByPath(relativePath string) (domain.Document, bool) {
 	return lookupSource(p.sourceByPath, relativePath)
 }

@@ -40,7 +40,7 @@ func newIndexedChunk(chunk domain.Chunk) indexedChunk {
 	return indexedChunk{Chunk: chunk, Labels: chunk.Labels(), Markdown: markdown}
 }
 
-// LabelledResult is a search hit enriched for the web UI.
+// LabelledResult is a search result enriched for the web UI.
 type LabelledResult struct {
 	ChunkID     string
 	SourceURI   string
@@ -63,7 +63,8 @@ type LabelCount struct {
 }
 
 // LabelledSearch runs a text query narrowed to chunks carrying every label.
-// Without a query it browses the labelled chunks in document order, unscored.
+// With label filters and no query it returns the matching chunks in document
+// order, unranked.
 func (s *Service) LabelledSearch(queryStr string, labels []string, limit int) ([]LabelledResult, error) {
 	queryStr = strings.TrimSpace(queryStr)
 	labels = domain.Labels(labels, nil)

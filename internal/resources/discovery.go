@@ -44,7 +44,7 @@ func defaultDiscoveryOps() discoveryOps {
 
 // discoverPolicy controls how the configured-index path treats a repository
 // whose shape the operator did not declare. It never affects validation of the
-// invocation itself (patterns, content root, selected file containment or
+// invocation itself (patterns, content directory, selected file containment or
 // type), nor the handling of individual unreadable, unparsable or
 // unaddressable documents, which buildCatalog skips under every policy.
 type discoverPolicy struct {
@@ -159,7 +159,7 @@ func selectConfiguredFiles(ctx context.Context, cp *content.ContentProvider, ind
 
 	root, err := ops.canonicalPath(cp.ContentDir)
 	if err != nil {
-		return "", nil, fmt.Errorf("resolve content root: %w", err)
+		return "", nil, fmt.Errorf("resolve content directory: %w", err)
 	}
 
 	selector := &configuredSelector{
@@ -180,7 +180,7 @@ func selectConfiguredFiles(ctx context.Context, cp *content.ContentProvider, ind
 }
 
 // configuredSelector accumulates the files an index configuration selects over a
-// single walk of the content root. It is single-use and not safe for concurrent
+// single walk of the content directory. It is single-use and not safe for concurrent
 // use: filepath.WalkDir invokes the callback sequentially.
 type configuredSelector struct {
 	root     string
@@ -227,7 +227,7 @@ func (s *configuredSelector) visitDir(filePath string, entry fs.DirEntry) error 
 }
 
 // visitFile appends entry to the selection when it is a regular file inside the
-// content root that the include patterns match and the exclude patterns do not.
+// content directory that the include patterns match and the exclude patterns do not.
 func (s *configuredSelector) visitFile(filePath string, entry fs.DirEntry) error {
 	if entry.Type()&fs.ModeSymlink != 0 {
 		return nil
@@ -246,7 +246,7 @@ func (s *configuredSelector) visitFile(filePath string, entry fs.DirEntry) error
 		return err
 	}
 	if !withinRoot(s.root, canonicalFile) {
-		return fmt.Errorf("selected file escapes content root: %s", filePath)
+		return fmt.Errorf("selected file escapes content directory: %s", filePath)
 	}
 
 	relativePath, err := s.ops.relativePath(s.root, canonicalFile)
@@ -292,7 +292,7 @@ func discoverLegacy(ctx context.Context, logger *slog.Logger, cp *content.Conten
 		name, _ := parsed.Metadata["name"].(string)
 		description, _ := parsed.Metadata["description"].(string)
 		if name == "" || description == "" {
-			logger.Warn("Skipping resource with missing metadata", "file", file.relativePath)
+			logger.Warn("Skipping document with missing metadata", "file", file.relativePath)
 			continue
 		}
 		uri := sourceURI(scheme, file.relativePath)
@@ -309,7 +309,7 @@ func discoverLegacy(ctx context.Context, logger *slog.Logger, cp *content.Conten
 		chunks := chunkParsedSource(source, parsed)
 		result.Documents = append(result.Documents, source)
 		result.Chunks = append(result.Chunks, chunks...)
-		logger.Info("Loaded resource", "uri", uri, "name", source.Name)
+		logger.Info("Loaded document", "uri", uri, "name", source.Name)
 	}
 	return result, nil
 }
@@ -465,7 +465,7 @@ func claimSourceURI(logger *slog.Logger, claimed map[string]string, uri, relativ
 // The two construction helpers reject only that invalid input state, so their
 // errors are unreachable after a successful parse.
 func buildParsedSource(parsed *content.ParsedMarkdown, opts content.SourceOptions) domain.Document {
-	source, _ := content.BuildSourceDocument(parsed, opts)
+	source, _ := content.BuildDocument(parsed, opts)
 	return source
 }
 
@@ -483,7 +483,7 @@ func validatePatterns(patterns []string) ([]string, error) {
 		}
 		cleaned := path.Clean(normalized)
 		if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
-			return nil, fmt.Errorf("index pattern escapes content root: %s", pattern)
+			return nil, fmt.Errorf("index pattern escapes content directory: %s", pattern)
 		}
 		if !doublestar.ValidatePattern(normalized) {
 			return nil, fmt.Errorf("invalid index pattern: %s", pattern)
@@ -499,7 +499,7 @@ func hasVolumePrefix(pattern string) bool {
 
 // canonicalPath absolutizes before resolving symlinks, so that a relative input
 // resolves the working-directory prefix too. The reverse order leaves a relative
-// content root unresolved while every walked file below it -- reached as an
+// content directory unresolved while every walked file below it -- reached as an
 // absolute path -- resolves, and containment then rejects the whole selection.
 func canonicalPath(filePath string) (string, error) {
 	absolute, err := filepath.Abs(filePath)

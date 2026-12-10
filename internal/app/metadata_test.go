@@ -111,7 +111,7 @@ func TestResolveMetadata_ManifestIsDirectoryReturnsError(t *testing.T) {
 // for a typo'd --content-dir: os.ReadFile("<typo>/.acdc/config.yaml") also
 // satisfies fs.ErrNotExist, so without an explicit content-dir check the
 // server would log a misleading "using built-in defaults" for a directory
-// that was never resolved, then fail one step later on content root
+// that was never resolved, then fail one step later on content directory
 // resolution.
 func TestResolveMetadata_NonexistentContentDirReturnsError(t *testing.T) {
 	contentDir := filepath.Join(t.TempDir(), "does-not-exist")

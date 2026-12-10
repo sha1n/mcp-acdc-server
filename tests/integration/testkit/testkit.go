@@ -117,7 +117,7 @@ type ContentDirOptions struct {
 	Metadata   string            // Custom metadata YAML (uses default if empty)
 	Resources  map[string]string // filename -> content (no resources if nil)
 	Prompts    map[string]string // filename -> content (no prompts if nil)
-	Files      map[string]string // path (relative to content root) -> content (no extra files if nil)
+	Files      map[string]string // path (relative to content directory) -> content (no extra files if nil)
 	ResultMode string            // Search result mode to request via NewStdioTestClient (process default if empty)
 	CrossRef   bool              // Cross-reference link rewriting to request via NewStdioTestClient (process default if false)
 }
@@ -172,13 +172,13 @@ func CreateTestContentDir(t testing.TB, opts *ContentDirOptions) string {
 }
 
 // writeExtraContentFiles writes ContentDirOptions.Files, which are addressed
-// relative to the content root and must stay confined to it.
+// relative to the content directory and must stay confined to it.
 func writeExtraContentFiles(t testing.TB, contentDir string, files map[string]string) {
 	t.Helper()
 
 	for name, body := range files {
 		if !filepath.IsLocal(name) {
-			t.Fatalf("Invalid Files path %q: must be relative and confined to the content root", name)
+			t.Fatalf("Invalid Files path %q: must be relative and confined to the content directory", name)
 			continue
 		}
 		writeTestFile(t, filepath.Join(contentDir, filepath.Clean(name)), name, body, "file")

@@ -55,7 +55,7 @@ func ParseMarkdown(raw []byte, mode FrontmatterMode) (*ParsedMarkdown, error) {
 	}, nil
 }
 
-func BuildSourceDocument(parsed *ParsedMarkdown, opts SourceOptions) (domain.Document, error) {
+func BuildDocument(parsed *ParsedMarkdown, opts SourceOptions) (domain.Document, error) {
 	if parsed == nil {
 		return domain.Document{}, fmt.Errorf("parsed markdown is required")
 	}

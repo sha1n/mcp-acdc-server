@@ -189,7 +189,7 @@ func TestFingerprint_EmptySelectionIsNotTheEmptyString(t *testing.T) {
 // An invalid include pattern is a configuration error, not an empty
 // selection: Fingerprint must propagate it rather than digesting whatever
 // happened to already match. Pattern validation runs before any filesystem
-// access, so no content root is needed to observe it.
+// access, so no content directory is needed to observe it.
 func TestFingerprint_ConfiguredInvalidPatternReturnsError(t *testing.T) {
 	cp := content.NewContentProvider("")
 	index := &domain.ManifestIndex{Include: []string{"/abs/pattern/**"}}

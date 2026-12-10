@@ -10,7 +10,7 @@ import (
 )
 
 // TestInvalidFrontmatter_ServerStartsAndIndexesSiblings drives a real server
-// over stdio against a manifest-configured content root holding one document
+// over stdio against a manifest-configured content directory holding one document
 // whose frontmatter is invalid YAML -- an unquoted colon inside an unquoted
 // value, the way a description written in prose breaks. The server must
 // complete the MCP handshake and serve every other document. Before this

@@ -39,7 +39,7 @@ func TestMarkdown_CollectedReferenceResolvesChunkReference(t *testing.T) {
 		headingIDs bool
 		href       string
 	}{
-		{name: "preview qualifies fragment with source document", headingIDs: false, href: referenceDocHref},
+		{name: "preview qualifies fragment with document", headingIDs: false, href: referenceDocHref},
 		{name: "whole document keeps same-page fragment", headingIDs: true, href: "#details"},
 	}
 

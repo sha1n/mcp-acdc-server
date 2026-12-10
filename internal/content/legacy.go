@@ -7,7 +7,7 @@ import (
 )
 
 // LegacyPath pairs a superseded layout name with its replacement. Both are
-// slash-separated and relative to the content root.
+// slash-separated and relative to the content directory.
 type LegacyPath struct {
 	Old string
 	New string

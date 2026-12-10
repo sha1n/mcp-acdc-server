@@ -25,7 +25,7 @@ type resolvedMetadata struct {
 	defaulted bool
 }
 
-// resolveMetadata loads .acdc/config.yaml from the content root, falling back to
+// resolveMetadata loads .acdc/config.yaml from the content directory, falling back to
 // built-in defaults when the manifest is absent. A manifest that exists but cannot
 // be read (permissions, is-a-directory, etc.) is treated as misconfiguration and
 // returned as an error rather than silently defaulted.
@@ -33,7 +33,7 @@ type resolvedMetadata struct {
 // The content directory itself is validated first: a missing .acdc/config.yaml
 // under a nonexistent or non-directory --content-dir also satisfies
 // fs.ErrNotExist, which would otherwise be misread as "no manifest" and
-// silently defaulted, only to fail one step later during content root
+// silently defaulted, only to fail one step later during content directory
 // resolution with no mention of the actual misconfiguration.
 func resolveMetadata(logger *slog.Logger, cp *content.ContentProvider, version string) (resolvedMetadata, error) {
 	if info, statErr := os.Stat(cp.ContentDir); statErr != nil || !info.IsDir() {
