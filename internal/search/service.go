@@ -235,6 +235,20 @@ func buildMapping() mapping.IndexMapping {
 	searchableText.IncludeInAll = false
 	searchableText.Analyzer = "en"
 
+	// The content field indexes a chunk's plain-text projection, which is
+	// re-derived from the stored markdown for display, so storing it too
+	// would only duplicate every body in the index.
+	searchableBody := bleve.NewTextFieldMapping()
+	searchableBody.Store = false
+	searchableBody.IncludeInAll = false
+	searchableBody.Analyzer = "en"
+
+	storedMarkdown := bleve.NewTextFieldMapping()
+	storedMarkdown.Index = false
+	storedMarkdown.Store = true
+	storedMarkdown.IncludeInAll = false
+	storedMarkdown.IncludeTermVectors = false
+
 	lineNumber := bleve.NewNumericFieldMapping()
 	lineNumber.Store = true
 	lineNumber.IncludeInAll = false
@@ -259,11 +273,12 @@ func buildMapping() mapping.IndexMapping {
 		domain.FieldSourceTitle,
 		domain.FieldPathLabels,
 		domain.FieldHeadingPath,
-		domain.FieldContent,
 		domain.FieldKeywords,
 	} {
 		chunkMapping.AddFieldMappingsAt(field, searchableText)
 	}
+	chunkMapping.AddFieldMappingsAt(domain.FieldContent, searchableBody)
+	chunkMapping.AddFieldMappingsAt(markdownField, storedMarkdown)
 	chunkMapping.AddFieldMappingsAt(domain.FieldStartLine, lineNumber)
 	chunkMapping.AddFieldMappingsAt(domain.FieldEndLine, lineNumber)
 
@@ -294,7 +309,7 @@ func (s *Service) Search(queryStr string, candidateLimit int) ([]SearchResult, e
 
 	results := make([]SearchResult, 0, len(searchResult.Hits))
 	for _, hit := range searchResult.Hits {
-		content := fieldString(hit.Fields, domain.FieldContent)
+		markdown := fieldString(hit.Fields, markdownField)
 		title := fieldString(hit.Fields, domain.FieldSourceTitle)
 		results = append(results, SearchResult{
 			ChunkID:     fieldStringOr(hit.Fields, domain.FieldChunkID, hit.ID),
@@ -307,8 +322,8 @@ func (s *Service) Search(queryStr string, candidateLimit int) ([]SearchResult, e
 			StartLine:   fieldInt(hit.Fields, domain.FieldStartLine),
 			EndLine:     fieldInt(hit.Fields, domain.FieldEndLine),
 			Score:       hit.Score,
-			Snippet:     snippetSpans(hit.Locations, content, title),
-			Content:     content,
+			Snippet:     snippetSpans(hit.Locations, markdown, title),
+			Content:     markdown,
 		})
 	}
 

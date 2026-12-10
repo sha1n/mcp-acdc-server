@@ -288,14 +288,14 @@ A chunk's labels are its path labels plus frontmatter `keywords`, lower-cased an
 *   **Features**:
     *   **Fuzzy Search**: Matches terms with an edit distance of 1 on four of the five indexed fields; `path_labels` is matched exactly.
     *   **Stemming**: Uses the standard English analyzer for language-aware matching.
-    *   **Highlighting**: Generates dynamic snippets with search term context.
+    *   **Highlighting**: Generates dynamic snippets with search term context, marking matches in the indexed plain text of the chunk body. A match inside a URI written in prose — an autolink, a bare URL, or any other `scheme://` URI such as `http://localhost:8080/…` or `acdc://…` — is shown but not marked; a URI in code is code text and is marked as written.
     *   **Result Diversity**: Caps results per source document (1 in `references` mode, 2 in `content` mode) so results aren't dominated by a single document, over-fetching candidates — and widening that window when the cap discards them — so the cap does not shorten the page instead.
 *   **Indexed Fields (Default Boosts)**:
     *   `chunk_id`, `source_id`, `source_uri`, `chunk_uri`, `source_path` (Stored, Identifier)
     *   `source_title` (Stored, Indexed, Boost x2.0)
     *   `path_labels` (Stored, Indexed, Boost x1.25)
     *   `heading_path` (Stored, Indexed, Boost x2.5)
-    *   `content` (Stored, Indexed, Boost x1.0)
+    *   `content` (Indexed, Boost x1.0): the chunk body's plain text — the same Markdown-free projection snippets are cut from. Link and image text is indexed; link and image destinations (URLs and paths) are not, so a word that appears only in a destination does not match. Code spans and code blocks are indexed verbatim.
+    *   `content_markdown` (Stored, not indexed): the chunk body's raw Markdown, returned as-is by `content` result mode and the web UI.
     *   `keywords` (Stored, Indexed, Boost x3.0, Optional)
     *   `start_line`, `end_line` (Stored, Numeric)
-    *   `section_fragment`, `fragment`, `part`, `part_count` (Stored, indexed via Bleve's dynamic default mapping; not explicitly boosted or queried)
