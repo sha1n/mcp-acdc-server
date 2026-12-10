@@ -57,7 +57,7 @@ func TestResourceProvider_DuplicateIdentities(t *testing.T) {
 func TestResourceProvider_StreamChunks_TransformsAndCancels(t *testing.T) {
 	source := domain.SourceDocument{ID: "acdc://guide", URI: "acdc://guide", Name: "Guide"}
 	chunk := domain.Chunk{ID: "acdc://guide#document", SourceID: source.ID, SourceURI: source.URI, ChunkURI: "acdc://guide#document", Content: "body"}
-	provider, err := NewResourceProvider([]domain.SourceDocument{source}, []domain.Chunk{chunk}, WithTransformer(func(body string, _ ResourceDefinition) string {
+	provider, err := NewResourceProvider([]domain.SourceDocument{source}, []domain.Chunk{chunk}, WithTransformer(func(body string, _ domain.SourceDocument) string {
 		return strings.ToUpper(body)
 	}))
 	require.NoError(t, err)
@@ -77,7 +77,7 @@ func TestResourceProvider_TransformerAppliesToEveryReadForm(t *testing.T) {
 		{ID: "acdc://guide#part~1", SourceURI: source.URI, ChunkURI: "acdc://guide#part~1", SectionFragment: "part", Content: "first"},
 		{ID: "acdc://guide#part~2", SourceURI: source.URI, ChunkURI: "acdc://guide#part~2", SectionFragment: "part", Content: "second"},
 	}
-	provider, err := NewResourceProvider([]domain.SourceDocument{source}, chunks, WithTransformer(func(body string, definition ResourceDefinition) string {
+	provider, err := NewResourceProvider([]domain.SourceDocument{source}, chunks, WithTransformer(func(body string, definition domain.SourceDocument) string {
 		return definition.Name + ":" + strings.ToUpper(body)
 	}))
 	require.NoError(t, err)
@@ -113,7 +113,7 @@ func TestResourceProvider_ListsAndServesImmutableSources(t *testing.T) {
 		ID: "acdc://guide", URI: "acdc://guide", Name: "Guide", Description: "Read this", MIMEType: "text/markdown",
 		Content: "body", Keywords: []string{"guide"},
 	}
-	provider, err := NewResourceProvider([]domain.SourceDocument{source}, nil, WithTransformer(func(body string, _ ResourceDefinition) string {
+	provider, err := NewResourceProvider([]domain.SourceDocument{source}, nil, WithTransformer(func(body string, _ domain.SourceDocument) string {
 		return strings.ToUpper(body)
 	}))
 	require.NoError(t, err)
@@ -137,7 +137,7 @@ func TestResourceProvider_ListsAndServesImmutableSources(t *testing.T) {
 
 func TestResourceProvider_StreamsOrphanChunkWithSourceIdentity(t *testing.T) {
 	chunk := domain.Chunk{ID: "acdc://orphan#document", SourceID: "acdc://orphan", SourceURI: "acdc://orphan", ChunkURI: "acdc://orphan#document", Content: "body"}
-	provider, err := NewResourceProvider(nil, []domain.Chunk{chunk}, WithTransformer(func(body string, source ResourceDefinition) string {
+	provider, err := NewResourceProvider(nil, []domain.Chunk{chunk}, WithTransformer(func(body string, source domain.SourceDocument) string {
 		return source.ID + ":" + body
 	}))
 	require.NoError(t, err)

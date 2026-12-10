@@ -30,7 +30,7 @@ func TestCreateServer(t *testing.T) {
 		},
 	}
 
-	resourceProvider, err := resources.NewResourceProvider([]resources.ResourceDefinition{}, nil)
+	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestCreateServer_InstructionsReachClient(t *testing.T) {
 		},
 	}
 
-	resourceProvider, err := resources.NewResourceProvider([]resources.ResourceDefinition{}, nil)
+	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{}, nil)
 	require.NoError(t, err)
 	promptProvider := prompts.NewPromptProvider([]prompts.PromptDefinition{}, nil)
 
@@ -102,7 +102,7 @@ func TestCreateServer_EmptyInstructionsDoesNotBreakCreation(t *testing.T) {
 		},
 	}
 
-	resourceProvider, err := resources.NewResourceProvider([]resources.ResourceDefinition{}, nil)
+	resourceProvider, err := resources.NewResourceProvider([]domain.SourceDocument{}, nil)
 	require.NoError(t, err)
 	promptProvider := prompts.NewPromptProvider([]prompts.PromptDefinition{}, nil)
 

@@ -3,15 +3,16 @@ package resources
 import (
 	"testing"
 
+	"github.com/sha1n/mcp-acdc-server/internal/domain"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestCrossRefTransformer_OtherCodeFormsAreVerbatim(t *testing.T) {
-	defs := []ResourceDefinition{
+	defs := []domain.SourceDocument{
 		{URI: "acdc://reference/configuration", FilePath: "/content/resources/reference/configuration.md"},
 	}
 	transformer := NewCrossRefTransformer(defs, "acdc")
-	current := ResourceDefinition{FilePath: "/content/resources/guides/authoring.md"}
+	current := domain.SourceDocument{FilePath: "/content/resources/guides/authoring.md"}
 
 	const link = "[Configuration Reference](../reference/configuration.md)"
 	const rewritten = "[Configuration Reference](acdc://reference/configuration)"

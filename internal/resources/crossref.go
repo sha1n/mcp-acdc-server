@@ -27,7 +27,7 @@ func NewCrossRefTransformer(sources []domain.SourceDocument, scheme string) Cont
 
 	schemePrefix := scheme + "://"
 
-	return func(content string, currentDef ResourceDefinition) string {
+	return func(content string, currentDef domain.SourceDocument) string {
 		currentDir := filepath.Dir(currentDef.FilePath)
 
 		return rewriteLinkTargets(content, func(target string) (string, bool) {

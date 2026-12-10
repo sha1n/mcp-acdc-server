@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/sha1n/mcp-acdc-server/internal/domain"
 	"github.com/sha1n/mcp-acdc-server/internal/resources"
 	"github.com/stretchr/testify/require"
 )
@@ -19,7 +20,7 @@ func TestCatalogRefresher_RevalidateNow_WithinInterval_RepublishesChangedContent
 	r.contentDigest = "content-a"
 
 	discovery := resources.DiscoveryResult{
-		Sources: []resources.ResourceDefinition{
+		Sources: []domain.SourceDocument{
 			{URI: "acdc://new", Name: "New", MIMEType: "text/markdown", Content: "new", Fingerprint: "f2"},
 		},
 	}

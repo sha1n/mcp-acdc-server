@@ -168,7 +168,7 @@ func TestResourceRegistrar_HandlersReadThroughConstructorHolder(t *testing.T) {
 
 	s := newTestServer()
 
-	initialProvider, err := resources.NewResourceProvider([]resources.ResourceDefinition{
+	initialProvider, err := resources.NewResourceProvider([]domain.SourceDocument{
 		{URI: "acdc://doc", Name: "Doc", Description: "d", MIMEType: "text/markdown", Content: "old content"},
 	}, nil)
 	require.NoError(t, err)
@@ -179,7 +179,7 @@ func TestResourceRegistrar_HandlersReadThroughConstructorHolder(t *testing.T) {
 	// proves reads resolve through the holder and not this value.
 	registrar.Sync(listCatalog{resourcesList: holder.ListResources()})
 
-	updatedProvider, err := resources.NewResourceProvider([]resources.ResourceDefinition{
+	updatedProvider, err := resources.NewResourceProvider([]domain.SourceDocument{
 		{URI: "acdc://doc", Name: "Doc", Description: "d", MIMEType: "text/markdown", Content: "new content"},
 	}, nil)
 	require.NoError(t, err)

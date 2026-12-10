@@ -18,7 +18,7 @@ var (
 
 // ContentTransformer transforms resource content before it is returned.
 // It receives the raw content and the source containing the resource.
-type ContentTransformer func(content string, def ResourceDefinition) string
+type ContentTransformer func(content string, def domain.SourceDocument) string
 
 // Option configures a ResourceProvider.
 type Option func(*ResourceProvider)
