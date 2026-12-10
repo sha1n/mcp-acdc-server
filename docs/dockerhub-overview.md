@@ -88,7 +88,7 @@ Every setting is available as a CLI flag or an `ACDC_MCP_*` environment variable
 | `ACDC_MCP_CROSS_REF` | Rewrite relative Markdown links into document URIs | `false` |
 | `ACDC_MCP_SERVER_MODE` | `shared` or `session` (stdio only) | `shared` |
 | `ACDC_MCP_SHARED_SERVER_CONNECT_WAIT` | How long a session tries to reach or start a shared server | `5s` |
-| `ACDC_MCP_SHARED_SERVER_LINGER` | How long a shared server keeps running with no attached session | `30s` |
+| `ACDC_MCP_SHARED_SERVER_LINGER` | How long a shared server keeps running with no attached session, no live viewer and no pending `browse` | `30s` |
 
 ### Search
 

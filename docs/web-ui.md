@@ -86,9 +86,9 @@ There is no login page and no session; the UI relies entirely on what the browse
 
 ## Using the page
 
-**Search page — `/ui/`.** Type a query to search: results update once typing pauses for a quarter of a second, and `Enter` searches immediately. As you type, labels that start with the current word are suggested alongside. Suggestions are optional and never hold back the text search; pick one with the arrow keys and `Enter`, or with `Tab`, to add it as a filter chip, and press `Backspace` in an empty box to remove the last one. Before anything is typed, the page shows the label list. Each result is one chunk — a section of a document — with its title, path, heading path, labels, and a snippet. Expanding a result previews the chunk's rendered Markdown and links to the full document at that section. A result-count selector offers 5, 10, 20, 50, and 100, plus the configured default if it is not one of those.
+**Search page — `/ui/`.** Type a query to search: results update once typing pauses for a quarter of a second, and `Enter` searches immediately. As you type, labels that start with the current word are suggested alongside. Suggestions are optional and never hold back the text search; pick one with the arrow keys and `Enter`, or with `Tab`, to add it as a filter chip, and press `Backspace` in an empty box to remove the last one. Before anything is typed, the page shows the label list. Each result is one chunk — a preamble, a section, or one part of a long one — with its title, path, heading path, labels, and a snippet. Expanding a result previews the chunk's rendered Markdown and links to the full document at that section. A result-count selector offers 5, 10, 20, 50, and 100, plus the configured default if it is not one of those.
 
-Unlike the MCP `search` tool, the Web UI does not cap results per document: several sections of the same document can appear in one result list.
+Unlike the MCP `search` tool, the Web UI does not cap results per document: several chunks of the same document can appear in one result list.
 
 The search state lives in the URL, so a search can be bookmarked or shared:
 
@@ -102,7 +102,7 @@ The search state lives in the URL, so a search can be bookmarked or shared:
 
 ## Labels
 
-A chunk's labels are the union of its document's [path labels](authoring-resources.md#path-labels) and its frontmatter `keywords`, lower-cased and de-duplicated. A document at `guides/docker-setup.md` with `keywords: [Containers]` carries `guides`, `docker`, `setup`, and `containers`.
+A chunk's labels are the union of its document's [path labels](authoring-resources.md#path-labels) and its frontmatter `keywords`: each whole value is trimmed and lower-cased, empty values are dropped, and duplicates are removed. A document at `guides/docker-setup.md` with `keywords: [Containers]` carries `guides`, `docker`, `setup`, and `containers`. Each keyword is one label, taken whole: `keywords: ["on call"]` gives the single label `on call`, not `on` and `call`.
 
 - Label filters are exact, case-insensitive matches. They are not stemmed and not fuzzy.
 - Several label filters are combined with **AND**: a result must carry every selected label.
@@ -116,7 +116,7 @@ Content is rendered on the server with GitHub-flavored Markdown (tables, task li
 
 **Raw HTML is never rendered.** HTML blocks and inline HTML in Markdown are dropped from the output. A `<script>` or `<img onerror=…>` in a document produces nothing.
 
-**Snippets are escaped plain text.** A snippet is cut from the chunk's text with Markdown syntax removed (heading markers, emphasis, backticks, link destinations, code fences, table pipes). Separators keep the structure readable: ` — ` between blocks (a heading and the paragraph after it, consecutive paragraphs, list items), ` · ` between table cells, and ` / ` between table rows; lines within a block are joined by single spaces. The only markup it contains is `<mark>` around matched terms. Raw HTML in the source stays visible as escaped text: a document that literally contains `<mark>x</mark>` shows those characters, and they are not highlighted.
+**Snippets are escaped plain text.** A snippet is cut from the chunk's text with Markdown syntax removed from prose (heading markers, emphasis, link destinations, table pipes). Code spans and code blocks lose only their backtick and fence delimiters; the code text keeps its syntax as written. Separators keep the structure readable: ` — ` between blocks (a heading and the paragraph after it, consecutive paragraphs, list items), ` · ` between table cells, and ` / ` between table rows; lines within a block are joined by single spaces. The only markup it contains is `<mark>` around matched terms. Raw HTML in the source stays visible as escaped text: a document that literally contains `<mark>x</mark>` shows those characters, and they are not highlighted.
 
 **Links** are rewritten by target:
 

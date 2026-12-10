@@ -20,7 +20,7 @@ Add a manifest when you want a custom server name/instructions, or `index.includ
 
 ### What this example demonstrates
 
-- metadata index.include selects Markdown relative to --content-dir
+- `index.include` in the manifest selects Markdown relative to --content-dir
 - index.exclude wins over include
 - frontmatter is optional for documents chosen by a selection
 - references is the default result mode
@@ -44,5 +44,5 @@ The first command returns search results (title, chunk URI, heading path, and a 
 
 ## Notes (Both Variants)
 
-- No frontmatter is required in the indexed Markdown; `name`/`description` fall back to the first H1 (`#`) heading and first paragraph when frontmatter is absent. A document whose first heading is `##` or deeper gets an empty name.
+- No frontmatter is required in the indexed Markdown; `name`/`description` fall back to the first H1 (`#`) heading anywhere in the document and the first paragraph when frontmatter is absent. A document with no H1 gets an empty name.
 - The server rebuilds its catalog and search index fully at startup; there is no persistence across restarts. You don't need to restart it to pick up documentation changes, though: a `search` call, a `read` call, or a resource read re-checks the content directory (debounced to at most once every 2 seconds) and rebuilds the catalog and index in place when something changed. See [Content Refresh](../../docs/SPECIFICATIONS.md#content-refresh) for the details, including the brief pause a rebuild puts on concurrent searches.

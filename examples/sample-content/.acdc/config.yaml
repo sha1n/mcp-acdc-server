@@ -18,11 +18,11 @@ server:
 tools:
   - name: search
     description: |
-      Search across all development documents using full-text search. This tool searches document names, descriptions, and content to help you find relevant standards, guidelines, and documentation.
+      Search across all development documents using full-text search. This tool searches document titles, keywords, path labels, heading paths and content to help you find relevant standards, guidelines, and documentation.
 
       WHEN TO USE: Use this as your first step before generating code or reviewing implementations. Search for relevant topics to discover which documents apply to your task.
 
-      HOW IT WORKS: Searches are performed across document names, descriptions, and full markdown content. Results include the document name, URI, and a relevant text snippet showing where your query was found.
+      HOW IT WORKS: Searches are performed across document titles, keywords, path labels, heading paths and content. Each result is one chunk of a document, with its chunk URI, document title, heading path, line range and a text snippet that shows where your query matched the chunk's text, or the start of that text when nothing in it matched (the document title when the chunk has no text).
 
   - name: read
     description: |

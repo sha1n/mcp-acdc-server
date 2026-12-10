@@ -4,7 +4,7 @@ This guide explains how to create and structure Markdown documents for the ACDC 
 
 ## Zero-Config Defaults (No Manifest)
 
-`.acdc/config.yaml` is optional. Point `--content-dir` at any repository that has no manifest and the server starts anyway, indexing `README.md` and `docs/**/*.md` with a built-in server name, version, and instructions naming the repository. Because the manifest is missing (not merely lacking an `index` block), this reuses the same discovery mechanism as a [selection](#selection-index) — frontmatter is optional — but tolerates conditions that would otherwise fail startup: an empty selection or a file that cannot be read or parsed is logged as a warning and skipped rather than failing the server. See [Content Directory Structure](SPECIFICATIONS.md#content-directory-structure) in the specification for the exact activation rule, default patterns, and derived server info.
+`.acdc/config.yaml` is optional. Point `--content-dir` at any repository that has no manifest and the server starts anyway, indexing `README.md` and `docs/**/*.md` with a built-in server name, version, and instructions naming the repository. Because the manifest is missing (not merely lacking an `index` block), this reuses the same discovery mechanism as a [selection](#selection-index) — frontmatter is optional — but tolerates an empty selection, which would otherwise fail startup: it is logged as a warning and the server starts with an empty catalog. A file that cannot be read or parsed is skipped with a warning, as under any selection. See [Content Directory Structure](SPECIFICATIONS.md#content-directory-structure) in the specification for the exact activation rule, default patterns, and derived server info.
 
 Add a `.acdc/config.yaml` file to override any of this: give the server a custom name, version, and instructions, restrict or expand which files are indexed, or opt into the resources directory described below. The rest of this guide assumes a manifest is present.
 
@@ -104,7 +104,7 @@ Every discovered document — whether found in the resources directory or by a s
 
 ### How Documents Are Split
 
-A new chunk starts at *every* Markdown heading, regardless of level — a chunk's content never includes its subsections' content. For example:
+A new section starts at every Markdown heading at the document's outer block level, regardless of level — a section's content never includes its subsections' content. Headings nested in lists or block quotes are not section boundaries: they stay part of the enclosing section's content. A heading with no visible text starts no section either; the content under it stays in the section before it. For example:
 
 ```markdown
 # Configuration
@@ -116,15 +116,15 @@ API keys.
 
 produces **two** chunks: one for `# Configuration` containing only "Parent text.", and a separate one for `## Authentication` containing "API keys." The `## Authentication` chunk's heading path is still `["Configuration", "Authentication"]`, so it reflects the nesting even though its content does not include the parent section's body.
 
-Content before the first heading (if any) forms its own chunk, addressed with the reserved fragment `document`. A heading whose text has no letters or digits (e.g. `# !!!`) falls back to the fragment `section`.
+The preamble, the content before the first section (if any), is addressed with the reserved fragment `document`. A section claims its fragment even when it yields no chunk because it has no content before the next section. A heading whose text has no letters or digits (e.g. `# !!!`) falls back to the slug `section`, de-duplicated like any other slug (`section-1`, ...).
 
-A section that exceeds a soft limit of **4,000 Unicode code points** is further split along block boundaries into multiple parts, each still tagged with the section's full heading path.
+A nonempty preamble or section yields one or more chunks. A new part starts at a block boundary when adding the next block would take the current part past a soft limit of **4,000 Unicode code points**; every part is still tagged with the section's full heading path. A single block longer than the limit is not split, and when it is the first block under a heading it stays in the same part as the heading.
 
 ### Chunk and Section URIs
 
-- An unsplit section is addressable as `<document-uri>#<heading-slug>` (e.g. `acdc://docs/guide#rotating-keys`, or `acdc://docs/guide#document` for the pre-heading preamble).
-- A section split into multiple parts addresses each part as `<document-uri>#<heading-slug>~1`, `#<heading-slug>~2`, and so on — the suffix applies to every part, including the first.
-- Reading the bare `<document-uri>#<heading-slug>` of a *split* section returns the full section, reconstructed by joining all of its parts.
+- An unsplit section is addressable as `<document-uri>#<heading-slug>` (e.g. `acdc://docs/guide#rotating-keys`, or `acdc://docs/guide#document` for the preamble).
+- A section split into multiple parts addresses each part as `<document-uri>#<heading-slug>~1`, `#<heading-slug>~2`, and so on — the suffix applies to every part, including the first. A split preamble's parts are `#document~1`, `#document~2`, and so on.
+- Reading the bare section URI `<document-uri>#<heading-slug>` (or `#document`) of a *split* section or preamble returns all of it, joining its parts.
 - Duplicate heading text within the same document produces de-duplicated fragments (e.g. a second "Overview" heading becomes `#overview-1`).
 
 ### Per-Document Cap
@@ -133,13 +133,13 @@ To keep results varied across documents, the `search` tool over-fetches candidat
 
 The cap discards candidates, so the over-fetch adapts rather than being fixed. The candidate window starts at 5x the result limit and widens 4x for up to two further retrievals (20x, then 80x) while the result list is still short and candidates remain. A document with many matching sections therefore costs the result list nothing: its extra chunks are replaced by other documents rather than leaving gaps. A result list can still come back short — when the catalog genuinely holds fewer matching documents than the limit, or when one document's matching sections outnumber the widest candidate window.
 
-### Fragment Reads
+### Reading by URI
 
 The `read` tool resolves any URI returned by `search` or `resources/list`:
 
 - A document URI (e.g. `acdc://docs/guide`) returns the full document (frontmatter stripped).
 - A chunk URI (e.g. `acdc://docs/guide#rotating-keys~2`) returns only that chunk's content.
-- A section URI for a split section (e.g. `acdc://docs/guide#rotating-keys`) returns all of that section's parts joined together.
+- A section URI for a split section or preamble (e.g. `acdc://docs/guide#rotating-keys`) returns all of its parts joined together.
 
 Only documents (not individual chunks) appear in `resources/list`; chunk and section URIs are reachable once you have one, typically from a `search` result.
 
@@ -149,7 +149,7 @@ Each chunk's search ranking also considers **path labels**, derived from the doc
 
 ### Duplicate Document URIs
 
-Regardless of discovery mode, server startup fails if two discovered documents or chunks resolve to the same URI or ID — for example, `guide.md` and `guide.markdown` sitting side by side and both being selected produces the identical document URI `acdc://guide` for both.
+Regardless of discovery mode, when two discovered documents resolve to the same document URI — for example, `guide.md` and `guide.markdown` sitting side by side and both being selected produce `acdc://guide` — the first one the walk reaches is indexed and the later one is skipped with a warning naming both paths; startup does not fail. Files are walked in sorted path order, so the same document wins on every run.
 
 ## Selection (`index`)
 
@@ -184,22 +184,21 @@ Frontmatter is **optional** for documents chosen by a selection. When present, i
 
 | Field         | Source                                                                 |
 | ------------- | ----------------------------------------------------------------------- |
-| `name`        | Frontmatter `name`, or the document's first `#` (H1) heading if absent. A document whose first heading is `##` or deeper has no fallback and gets an empty name. |
+| `name`        | Frontmatter `name`, trimmed, if it is nonempty; otherwise the document's first `#` (H1) heading anywhere in the document, even when deeper headings precede it; otherwise empty. |
 | `description` | Frontmatter `description`, or the document's first paragraph if absent. Always truncated to 200 Unicode characters, whether it came from frontmatter or the fallback. |
 | `keywords`    | Frontmatter `keywords` list. Empty if absent — no fallback derivation.  |
 
 ### Selection Errors
 
-Unlike resources-directory discovery, a selection fails the server at startup — rather than skipping the offending file — if any of the following occur:
+A selection fails the server at startup if any of the following occur:
 
 - `index.include` is missing or empty.
 - Any `include`/`exclude` pattern is absolute, escapes the content directory, or is not a valid glob.
-- No files match the selection.
+- No files match a selection declared in the manifest. The built-in selection used under zero-config logs a warning instead and starts with an empty catalog.
 - A matched file is not `.md`/`.markdown`.
-- A matched file cannot be read or fails to parse (including invalid frontmatter YAML, when frontmatter is present).
 - The content directory itself cannot be resolved (e.g. a broken symlink at `--content-dir`).
 
-See also [Duplicate Document URIs](#duplicate-document-uris) above, which fails startup in both discovery modes.
+A matched file that cannot be read, fails to parse (including invalid frontmatter YAML, when frontmatter is present), or has a document path that cannot form a valid document URI is skipped with a warning, as in resources-directory discovery; its siblings are still indexed. A document whose URI is already claimed is skipped too — see [Duplicate Document URIs](#duplicate-document-uris) above.
 
 ### Resources Directory Discovery
 
@@ -254,8 +253,8 @@ The search service uses a disjunction query across five fields:
 | Field         | Boost | Description                                              |
 | ------------- | ----- | --------------------------------------------------------- |
 | `source_title`| 2.0x  | Title (configurable)                                      |
-| `heading_path`| 2.5x  | The chunk's Markdown heading path                          |
-| `path_labels` | 1.25x | Labels derived from the document path — see [Path Labels](#path-labels) |
+| `heading_path`| 2.5x  | The chunk's Markdown heading path (configurable)           |
+| `path_labels` | 1.25x | Labels derived from the document path (configurable) — see [Path Labels](#path-labels) |
 | `content`     | 1.0x  | Markdown chunk content (configurable)                      |
 | `keywords`    | 3.0x  | Frontmatter keywords (configurable)                        |
 
@@ -264,7 +263,7 @@ The search service uses a disjunction query across five fields:
 ACDC implements several features to improve search accuracy for both humans and AI agents:
 
 - **Stemming**: Powered by the English analyzer, it matches different word forms (e.g., "searching" matches "search").
-- **Fuzzy Matching**: Tolerates minor typos (e.g., "resouce" matches "resource").
+- **Fuzzy Matching**: Tolerates minor typos (e.g., "resouce" matches "resource") in every field except path labels. Query terms are matched against path labels after the same English analysis, but without typo tolerance. A label filter, by contrast, matches whole normalized label values.
 - **Snippets**: For agents, we provide contextual snippets around the match to help them reason about relevance without reading the whole document.
 
 ### Example
@@ -332,7 +331,7 @@ The URI scheme can be customized via the `--uri-scheme` flag or `ACDC_MCP_URI_SC
 
 See [Configuration Reference](configuration.md) for details.
 
-The same scheme applies to a [selection](#selection-index), except the document path is relative to `--content-dir` instead of `.acdc/resources/` (e.g. `docs/setup/intro.md` → `acdc://docs/setup/intro`). Chunks within a document are addressed with a `#fragment` suffix on the document URI — see [Fragment Reads](#fragment-reads).
+The same scheme applies to a [selection](#selection-index), except the document path is relative to `--content-dir` instead of `.acdc/resources/` (e.g. `docs/setup/intro.md` → `acdc://docs/setup/intro`). Chunks within a document are addressed with a `#fragment` suffix on the document URI — see [Reading by URI](#reading-by-uri).
 
 ## Complete Example
 
@@ -381,7 +380,7 @@ Prompts provide a way to define reusable templates that AI agents can use to per
 
 ### File Location
 
-Place all prompt markdown files inside the `.acdc/prompts/` subdirectory of your content directory:
+Place prompt files inside the `.acdc/prompts/` subdirectory of your content directory. Discovery is recursive, so prompts can be grouped in subdirectories, and it loads only files with the `.md` extension (not `.markdown`):
 
 ```
 content/
@@ -424,7 +423,7 @@ arguments:
 | Field         | Type    | Required | Description                                      |
 | ------------- | ------- | -------- | ------------------------------------------------ |
 | `name`        | string  | Yes      | Argument name used in the template (e.g., `{{.arg1}}`) |
-| `description` | string  | Yes      | Description of the argument                      |
+| `description` | string  | No       | Description of the argument                      |
 | `required`    | boolean | No       | Whether the argument is required (default: `true`) |
 
 ### Template Content
@@ -493,7 +492,7 @@ Please provide feedback on architecture, bugs, and security.
 
 1. **Clear Descriptions**: Write descriptions that explain *what* the prompt expects and *why* it's useful. This helps agents decide when to use it.
 2. **Explicit Arguments**: Use specific names for arguments (e.g., `commit_hash` instead of `val`).
-3. **Template Safety**: Remember that `mcp-acdc-server` uses the `missingkey=error` option. Ensure all keys used in the template are either defined in `arguments` or handled with conditional logic.
+3. **Template Safety**: `mcp-acdc-server` renders templates with the `missingkey=zero` option, so a key with no value — a missing optional argument or a key not defined in `arguments` — renders as empty text rather than failing. Guard optional arguments with conditional logic so their surrounding text is omitted too.
 4. **Markdown Formatting**: Since the output of a prompt is often markdown, use proper formatting in the template to help the agent structure its follow-up response.
 5. **Atomic Prompts**: Break complex tasks into smaller, focused prompts (e.g., instead of one "Refactor" prompt, have "Refactor for Performance" and "Refactor for Readability").
 

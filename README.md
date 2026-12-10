@@ -26,7 +26,7 @@ The server reads Markdown from a content directory, splits each document into he
 
 **Resources.** Documents (not chunks) are listed through the MCP `resources/list` capability, with a `<scheme>://` URI, a name, a description, and the `text/markdown` MIME type.
 
-**Prompts.** Markdown files under `.acdc/prompts/` are exposed as MCP prompts with typed arguments. See [Authoring Prompts](docs/authoring-resources.md#authoring-prompts).
+**Prompts.** Markdown files under `.acdc/prompts/` are exposed as MCP prompts with named arguments. See [Authoring Prompts](docs/authoring-resources.md#authoring-prompts).
 
 **Web UI (optional).** With `--ui-enabled`, the SSE server also serves a read-only browser interface at `/ui/` for searching the same index, filtering by label, and reading rendered documents. It is off by default. For stdio launches, `acdc-mcp browse` prints the URL of a UI served by their shared server, or by `browse` itself in the foreground under the `session` server mode, and opens the browser on it. See [Web UI](docs/web-ui.md).
 
@@ -34,8 +34,8 @@ The server reads Markdown from a content directory, splits each document into he
 
 The design targets four costs that an agent pays when it reads documentation:
 
-- **Retrieval instead of file walking.** An agent that has no index either reads whole files or greps for a literal string. `search` matches stemmed terms with an edit distance of 1 across five fields — source title, path labels, heading path, content, and keywords — so a query does not have to repeat the document's wording.
-- **Chunk-level results instead of whole documents.** Search returns the section that matched, not the file that contains it. A section is bounded at every heading and soft-split at 4,000 code points, so a hit costs a section rather than a document. `read` can still fetch the full document when the agent decides it needs it.
+- **Retrieval instead of file walking.** An agent that has no index either reads whole files or greps for a literal string. `search` matches stemmed terms across five fields — title, path labels, heading path, content, and keywords — with an edit distance of 1 in every field except path labels, where the analyzed query terms must match without typo tolerance, so a query does not have to repeat the document's wording.
+- **Chunk-level results instead of whole documents.** A search result is one chunk, not the file that contains it: a preamble, a section, or one part of a long one. A section ends at the next heading outside lists and quotes and is soft-split into parts at 4,000 code points, so a result costs a chunk rather than a document. `read` on a section URI returns the whole section, and on the document URI the full document, when the agent decides it needs more.
 - **Citable URIs.** Every result carries a stable `<scheme>://path#fragment` URI and a line range. The agent can quote a source and fetch exactly the same text again later.
 - **No restart after an edit.** The server re-checks the content directory on `search`, `read`, and resource reads, debounced to once every 2 seconds, and rebuild when the content actually changed. A document edited mid-session becomes visible to a call made once that interval has elapsed (see [Content Refresh](docs/SPECIFICATIONS.md#content-refresh)).
 
@@ -168,7 +168,7 @@ The credential flags (`--auth-basic-username`, `--auth-basic-password`, `--auth-
 
 ## Server mode
 
-On macOS and Linux, stdio launches that share a server identity (same settings, binary version and startup content) share one catalog and search index. Each launch is a session proxy that relays its session to a detached shared server, started on demand by the first launch and stopped after the linger (default `30s`) once no session is attached and no live viewer remains. After a shared server crash the session proxy attempts recovery without ending the session, and if no shared server can be used the launch continues as a per-session server. Windows launches and `--transport sse` are unchanged.
+On macOS and Linux, stdio launches that share a server identity (same settings, binary version and startup content) share one catalog and search index. Each launch is a session proxy that relays its session to a detached shared server, started on demand by the first launch and stopped after the linger (default `30s`) once no session is attached, no live viewer remains and no `browse` is pending. After a shared server crash the session proxy attempts recovery without ending the session, and if no shared server can be used the launch continues as a per-session server. Windows launches and `--transport sse` are unchanged.
 
 | Flag | Environment Variable | Default |
 |------|---------------------|---------|
