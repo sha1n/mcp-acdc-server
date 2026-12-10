@@ -462,7 +462,7 @@ func (s *Service) Close() {
 	}
 }
 
-// ChunkCount returns number of docs in index
+// ChunkCount returns number of chunks in index
 func (s *Service) ChunkCount() (uint64, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

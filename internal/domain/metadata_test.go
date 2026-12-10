@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMcpMetadata_Validate(t *testing.T) {
+func TestManifest_Validate(t *testing.T) {
 	tests := []struct {
 		name    string
 		meta    Manifest
@@ -84,7 +84,7 @@ func TestMcpMetadata_Validate(t *testing.T) {
 	}
 }
 
-func TestMcpMetadata_ValidateIndex(t *testing.T) {
+func TestManifest_ValidateIndex(t *testing.T) {
 	tests := []struct {
 		name    string
 		index   *ManifestIndex

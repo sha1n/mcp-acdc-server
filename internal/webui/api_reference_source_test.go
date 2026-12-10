@@ -52,7 +52,7 @@ func documentReadCounts(snapshot *fakeSnapshot) map[string]int {
 	return counts
 }
 
-func TestSearchAPI_ContentHTMLResolvesReferenceDefinitionFromSourceDocument(t *testing.T) {
+func TestSearchAPI_ContentHTMLResolvesReferenceDefinitionFromDocument(t *testing.T) {
 	backend := &fakeBackend{results: []search.LabelledResult{guideChunk("setup", "## Setup\n\nSee [Details][d].\n")}}
 	reader := newFakeReader()
 	reader.snapshot.docs[guideURI] = webui.Document{URI: guideURI, Path: guidePath, Content: guideContent}
@@ -65,7 +65,7 @@ func TestSearchAPI_ContentHTMLResolvesReferenceDefinitionFromSourceDocument(t *t
 	require.NotContains(t, html[0], "Body.", "the document contributes definitions only")
 }
 
-func TestSearchAPI_ContentHTMLRendersChunkAloneWhenSourceDocumentMissing(t *testing.T) {
+func TestSearchAPI_ContentHTMLRendersChunkAloneWhenDocumentMissing(t *testing.T) {
 	backend := &fakeBackend{results: []search.LabelledResult{guideChunk("setup", "## Setup\n\nSee [Details][d] and [Install][i].\n\n[i]: #install\n")}}
 	reader := newFakeReader()
 
@@ -77,7 +77,7 @@ func TestSearchAPI_ContentHTMLRendersChunkAloneWhenSourceDocumentMissing(t *test
 	require.Equal(t, map[string]int{guideURI: 1}, documentReadCounts(reader.snapshot))
 }
 
-func TestSearchAPI_ContentHTMLReadsEachSourceDocumentOncePerRequest(t *testing.T) {
+func TestSearchAPI_ContentHTMLReadsEachDocumentOncePerRequest(t *testing.T) {
 	backend := &fakeBackend{results: []search.LabelledResult{
 		guideChunk("setup", "## Setup\n\nSee [Details][d].\n"),
 		{
