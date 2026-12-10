@@ -27,7 +27,7 @@ curl http://localhost:8080/health
 ```
 
 ### 3. Connect Your Agent
-Configure your MCP client:
+Configure your MCP host:
 - **URL**: `http://localhost:8080/sse`
 - **Transport**: SSE (Server-Sent Events)
 

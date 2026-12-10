@@ -2,32 +2,32 @@ server:
   name: ACDC Sample Content
   version: 1.0.0
   instructions: |
-    You have access to a curated set of development resources and prompts served by the ACDC MCP server.
+    You have access to a curated set of development documents and prompts served by the ACDC MCP server.
 
     Content is organized into two areas:
     - **guides/** — Onboarding and authoring walkthroughs.
     - **reference/** — Configuration options and search-engine details.
 
     Workflow:
-    1. Use the `search` tool first to find resources relevant to the user's question.
-    2. Use the `read` tool to retrieve the full content of a specific resource by its URI (e.g., `<scheme>://guides/getting-started`).
+    1. Use the `search` tool first to find documents relevant to the user's question.
+    2. Use the `read` tool to retrieve the full content of a specific document by its URI (e.g., `<scheme>://guides/getting-started`).
     3. Use prompts (like `explain-topic` or `check-config`) when the user needs guided, structured assistance.
 
-    `<scheme>` in example URIs stands for the server's URI scheme: `acdc` by default, or the value of the `--uri-scheme` flag. Use resource URIs exactly as returned by `search` or the resource listing.
+    `<scheme>` in example URIs stands for the server's URI scheme: `acdc` by default, or the value of the `--uri-scheme` flag. Use URIs exactly as returned by `search` or the resource listing.
 
 tools:
   - name: search
     description: |
-      Search across all development resources using full-text search. This tool searches resource names, descriptions, and content to help you find relevant standards, guidelines, and documentation.
+      Search across all development documents using full-text search. This tool searches document titles, keywords, path labels, heading paths and content to help you find relevant standards, guidelines, and documentation.
 
-      WHEN TO USE: Use this as your first step before generating code or reviewing implementations. Search for relevant topics to discover which resources apply to your task.
+      WHEN TO USE: Use this as your first step before generating code or reviewing implementations. Search for relevant topics to discover which documents apply to your task.
 
-      HOW IT WORKS: Searches are performed across resource names, descriptions, and full markdown content. Results include the resource name, URI, and a relevant text snippet showing where your query was found.
+      HOW IT WORKS: Searches are performed across document titles, keywords, path labels, heading paths and content. Each result is one chunk of a document, with its chunk URI, document title, heading path, line range and a text snippet that shows where your query matched the chunk's text, or the start of that text when nothing in it matched (the document title when the chunk has no text).
 
   - name: read
     description: |
-      Read the full content of a specified resource. This tool allows you to retrieve the complete markdown content of any development resource using its URI.
+      Read the full content of a specified document. This tool allows you to retrieve the complete markdown content of any development document using its URI.
 
-      WHEN TO USE: Use this after you have found a relevant resource URI (e.g., via the search tool or by listing resources) and need to read its full content to understand specific standards, guidelines, or instructions.
+      WHEN TO USE: Use this after you have found a relevant URI (e.g., via the search tool or by listing resources) and need to read its full content to understand specific standards, guidelines, or instructions.
 
-      HOW IT WORKS: Provide the URI of the resource you wish to read without a file extension (e.g., '<scheme>://guides/getting-started', where <scheme> is `acdc` by default). The tool returns the full markdown content of the resource with frontmatter removed.
+      HOW IT WORKS: Provide the URI of the document you wish to read without a file extension (e.g., '<scheme>://guides/getting-started', where <scheme> is `acdc` by default). The tool returns the full markdown content of the document with frontmatter removed.

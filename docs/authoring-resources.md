@@ -1,16 +1,16 @@
-# Authoring Resource Files
+# Authoring Content
 
-This guide explains how to create and structure markdown resource files for the ACDC MCP server.
+This guide explains how to create and structure Markdown documents for the ACDC MCP server.
 
 ## Zero-Config Defaults (No Manifest)
 
-`.acdc/config.yaml` is optional. Point `--content-dir` at any repository that has no manifest and the server starts anyway, indexing `README.md` and `docs/**/*.md` with a built-in server name, version, and instructions naming the repository. Because the manifest is missing (not merely lacking an `index` block), this reuses the same discovery mechanism as [Configured Chunk Indexing](#configured-chunk-indexing-index) — frontmatter is optional — but tolerates conditions that would otherwise fail startup: an empty selection or a file that cannot be read or parsed is logged as a warning and skipped rather than failing the server. See [Content Repository Structure](SPECIFICATIONS.md#content-repository-structure) in the specification for the exact activation rule, default patterns, and derived identity.
+`.acdc/config.yaml` is optional. Point `--content-dir` at any repository that has no manifest and the server starts anyway, indexing `README.md` and `docs/**/*.md` with a built-in server name, version, and instructions naming the repository. Because the manifest is missing (not merely lacking an `index` block), this reuses the same discovery mechanism as a [selection](#selection-index) — frontmatter is optional — but tolerates an empty selection, which would otherwise fail startup: it is logged as a warning and the server starts with an empty catalog. A file that cannot be read or parsed is skipped with a warning, as under any selection. See [Content Directory Structure](SPECIFICATIONS.md#content-directory-structure) in the specification for the exact activation rule, default patterns, and derived server info.
 
-Add a `.acdc/config.yaml` file to override any of this: give the server a custom name, version, and instructions, restrict or expand which files are indexed, or opt back into the stricter legacy layout described below. The rest of this guide assumes a manifest is present.
+Add a `.acdc/config.yaml` file to override any of this: give the server a custom name, version, and instructions, restrict or expand which files are indexed, or opt into the resources directory described below. The rest of this guide assumes a manifest is present.
 
 ## File Location
 
-By default (when `.acdc/config.yaml` has no `index` block — see [Configured Chunk Indexing](#configured-chunk-indexing-index)), place all resource markdown files inside the `.acdc/resources/` subdirectory of your content directory:
+By default (when `.acdc/config.yaml` has no `index` block — see [Selection](#selection-index)), place all documents inside the resources directory, the `.acdc/resources/` subdirectory of your content directory:
 
 ```
 content/
@@ -24,9 +24,9 @@ content/
             └── deployment.md
 ```
 
-## Server Metadata (`.acdc/config.yaml`)
+## Manifest (`.acdc/config.yaml`)
 
-The `.acdc/config.yaml` file in the root of your content directory overrides the [built-in zero-config defaults](#zero-config-defaults-no-manifest): it defines server identity and instructions explicitly, and controls tool descriptions and indexing. The file is optional — omit it to run with defaults — but once present, the fields below are required within it, and an invalid or unreadable manifest fails startup.
+The `.acdc/config.yaml` file in the root of your content directory overrides the [built-in zero-config defaults](#zero-config-defaults-no-manifest): it defines server info and instructions explicitly, and controls tool descriptions and the selection. The file is optional — omit it to run with defaults — but once present, the fields below are required within it, and an invalid or unreadable manifest fails startup.
 
 ### Structure
 
@@ -35,12 +35,12 @@ server:
   name: "My Knowledge Base"
   version: "1.0.0"
   instructions: |
-    You are an assistant with access to documentation resources.
+    You are an assistant with access to documentation.
     Use the search tool to find relevant information before answering.
-    Always cite resources by their URI when referencing them.
+    Always cite documents by their URI when referencing them.
 ```
 
-### Server Section
+### `server` block
 
 | Field          | Required | Description                                                |
 | -------------- | -------- | ---------------------------------------------------------- |
@@ -50,13 +50,13 @@ server:
 
 #### The `instructions` Field
 
-The `instructions` field is particularly important—it is delivered to the client verbatim as the MCP server's `instructions`, giving AI agents **system-level guidance** on how to use this server effectively. Well-crafted instructions significantly improve agent behavior.
+The `instructions` field is particularly important—it is delivered to the MCP host verbatim as the MCP server's `instructions`, giving AI agents **system-level guidance** on how to use this server effectively. Well-crafted instructions significantly improve agent behavior.
 
 **What to include:**
 
 - **Context**: Describe what kind of information the server provides
 - **Usage guidance**: When and how agents should use the available tools
-- **Citation expectations**: How agents should reference resources in responses
+- **Citation expectations**: How agents should reference documents in responses
 - **Constraints**: Any limitations or considerations agents should be aware of
 
 **Example instructions:**
@@ -68,17 +68,17 @@ instructions: |
   SEARCH FIRST: Before answering technical questions, use the search tool
   to find relevant documentation. Search with specific terms.
   
-  CITE SOURCES: When referencing information from resources, include
-  the resource URI so users can verify the information.
+  CITE SOURCES: When referencing information from documents, include
+  the document URI so users can verify the information.
   
   COVERAGE: This knowledge base covers API documentation, deployment
   guides, and troubleshooting. It does not cover billing or account
   management topics.
 ```
 
-### Tools Section
+### `tools` block
 
-The tools section allows overriding metadata for the server's available tools (`search` and `read`). If this section is omitted, the server provides high-quality default descriptions for these tools. 
+The `tools` block allows overriding descriptions for the server's available tools (`search` and `read`). If this block is omitted, the server provides high-quality default descriptions for these tools.
 
 You might want to override these defaults to provide more specific instructions for your AI agents, such as adding examples tailored to your content or adjusting the tool's perceived scope to better fit your domain.
 
@@ -98,13 +98,13 @@ The server validates `.acdc/config.yaml` at startup and will fail to start if:
 - Any tool defined in the `tools` section is missing a `name` or `description`
 - Duplicate tool names exist
 
-## Chunking and Fragment URIs
+## Chunking and Chunk URIs
 
-Every discovered document — whether found via legacy `.acdc/resources/` scanning or a configured `index` (see below) — is split into chunks before indexing, and the `search` tool always returns chunk URIs (`<document-uri>#<fragment>`), never bare document URIs. This section applies to both discovery modes.
+Every discovered document — whether found in the resources directory or by a selection (see below) — is split into chunks before indexing, and the `search` tool always returns chunk URIs (`<document-uri>#<fragment>`), never bare document URIs. This section applies to both discovery modes.
 
 ### How Documents Are Split
 
-A new chunk starts at *every* Markdown heading, regardless of level — a chunk's content never includes its subsections' content. For example:
+A new section starts at every Markdown heading at the document's outer block level, regardless of level — a section's content never includes its subsections' content. Headings nested in lists or block quotes are not section boundaries: they stay part of the enclosing section's content. A heading with no visible text starts no section either; the content under it stays in the section before it. For example:
 
 ```markdown
 # Configuration
@@ -114,46 +114,46 @@ Parent text.
 API keys.
 ```
 
-produces **two** chunks: one for `# Configuration` containing only "Parent text.", and a separate one for `## Authentication` containing "API keys." The `## Authentication` chunk's heading path is still `["Configuration", "Authentication"]`, so its provenance reflects the nesting even though its content does not include the parent section's body.
+produces **two** chunks: one for `# Configuration` containing only "Parent text.", and a separate one for `## Authentication` containing "API keys." The `## Authentication` chunk's heading path is still `["Configuration", "Authentication"]`, so it reflects the nesting even though its content does not include the parent section's body.
 
-Content before the first heading (if any) forms its own chunk, addressed with the reserved fragment `document`. A heading whose text has no letters or digits (e.g. `# !!!`) falls back to the fragment `section`.
+The preamble, the content before the first section (if any), is addressed with the reserved fragment `document`. A section claims its fragment even when it yields no chunk because it has no content before the next section. A heading whose text has no letters or digits (e.g. `# !!!`) falls back to the slug `section`, de-duplicated like any other slug (`section-1`, ...).
 
-A section that exceeds a soft limit of **4,000 Unicode code points** is further split along block boundaries into multiple parts, each still tagged with the section's full heading path.
+A nonempty preamble or section yields one or more chunks. A new part starts at a block boundary when adding the next block would take the current part past a soft limit of **4,000 Unicode code points**; every part is still tagged with the section's full heading path. A single block longer than the limit is not split, and when it is the first block under a heading it stays in the same part as the heading.
 
-### Fragment URIs
+### Chunk and Section URIs
 
-- An unsplit section is addressable as `<document-uri>#<heading-slug>` (e.g. `acdc://docs/guide#rotating-keys`, or `acdc://docs/guide#document` for the pre-heading preamble).
-- A section split into multiple parts addresses each part as `<document-uri>#<heading-slug>~1`, `#<heading-slug>~2`, and so on — the suffix applies to every part, including the first.
-- Reading the bare `<document-uri>#<heading-slug>` of a *split* section returns the full section, reconstructed by joining all of its parts.
-- Duplicate heading text within the same document produces de-duplicated slugs (e.g. a second "Overview" heading becomes `#overview-1`).
+- An unsplit section is addressable as `<document-uri>#<heading-slug>` (e.g. `acdc://docs/guide#rotating-keys`, or `acdc://docs/guide#document` for the preamble).
+- A section split into multiple parts addresses each part as `<document-uri>#<heading-slug>~1`, `#<heading-slug>~2`, and so on — the suffix applies to every part, including the first. A split preamble's parts are `#document~1`, `#document~2`, and so on.
+- Reading the bare section URI `<document-uri>#<heading-slug>` (or `#document`) of a *split* section or preamble returns all of it, joining its parts.
+- Duplicate heading text within the same document produces de-duplicated fragments (e.g. a second "Overview" heading becomes `#overview-1`).
 
-### Result Diversity
+### Per-Document Cap
 
-To keep results varied across documents, the `search` tool over-fetches candidate chunks internally and then applies a per-document cap before returning up to the configured limit: `references` mode keeps at most one chunk per source document; `content` mode keeps at most two.
+To keep results varied across documents, the `search` tool over-fetches candidate chunks internally and then applies a per-document cap before returning up to the configured limit: `references` mode keeps at most one chunk per document; `content` mode keeps at most two.
 
-The cap discards candidates, so the over-fetch adapts rather than being fixed. The candidate window starts at 5x the result limit and widens 4x for up to two further retrievals (20x, then 80x) while the page is still short and candidates remain. A document with many matching sections therefore costs the page nothing: its extra chunks are replaced by other documents rather than leaving gaps. A page can still come back short — when the corpus genuinely holds fewer matching documents than the limit, or when one document's matching sections outnumber the widest candidate window.
+The cap discards candidates, so the over-fetch adapts rather than being fixed. The candidate window starts at 5x the result limit and widens 4x for up to two further retrievals (20x, then 80x) while the result list is still short and candidates remain. A document with many matching sections therefore costs the result list nothing: its extra chunks are replaced by other documents rather than leaving gaps. A result list can still come back short — when the catalog genuinely holds fewer matching documents than the limit, or when one document's matching sections outnumber the widest candidate window.
 
-### Fragment Reads
+### Reading by URI
 
 The `read` tool resolves any URI returned by `search` or `resources/list`:
 
-- The base document URI (e.g. `acdc://docs/guide`) returns the full document (frontmatter stripped).
-- A chunk fragment URI (e.g. `acdc://docs/guide#rotating-keys~2`) returns only that chunk's content.
-- A section fragment URI for a split section (e.g. `acdc://docs/guide#rotating-keys`) returns all of that section's parts joined together.
+- A document URI (e.g. `acdc://docs/guide`) returns the full document (frontmatter stripped).
+- A chunk URI (e.g. `acdc://docs/guide#rotating-keys~2`) returns only that chunk's content.
+- A section URI for a split section or preamble (e.g. `acdc://docs/guide#rotating-keys`) returns all of its parts joined together.
 
-Only source documents (not individual chunks) appear in `resources/list`; chunk and section URIs are reachable once you have one, typically from a `search` result.
+Only documents (not individual chunks) appear in `resources/list`; chunk and section URIs are reachable once you have one, typically from a `search` result.
 
 ### Path Labels
 
-Each chunk's search ranking also considers **path labels**, derived from the document's relative path: the path (extension stripped) is split on `/`, `-`, `_`, whitespace, and camelCase boundaries, lowercased, and deduplicated. For example, `docs/apiReference/authGuide.md` produces labels `["docs", "api", "reference", "auth", "guide"]`. Path labels are indexed with a 1.25x boost, so file and directory names that match query terms help a document rank higher — see [Keywords and Search Boosting](#keywords-and-search-boosting).
+Each chunk's search ranking also considers **path labels**, derived from the document path: the path (extension stripped) is split on `/`, `-`, `_`, whitespace, and camelCase boundaries, lowercased, and deduplicated. For example, `docs/apiReference/authGuide.md` produces labels `["docs", "api", "reference", "auth", "guide"]`. Path labels are indexed with a 1.25x boost, so file and directory names that match query terms help a document rank higher — see [Keywords and Search Boosting](#keywords-and-search-boosting).
 
-### Duplicate Identity
+### Duplicate Document URIs
 
-Regardless of discovery mode, server startup fails if two discovered documents or chunks resolve to the same URI or ID — for example, `guide.md` and `guide.markdown` sitting side by side and both being selected produces the identical document URI `acdc://guide` for both.
+Regardless of discovery mode, when two discovered documents resolve to the same document URI — for example, `guide.md` and `guide.markdown` sitting side by side and both being selected produce `acdc://guide` — the first one the walk reaches is indexed and the later one is skipped with a warning naming both paths; startup does not fail. Files are walked in sorted path order, so the same document wins on every run.
 
-## Configured Chunk Indexing (`index`)
+## Selection (`index`)
 
-By default the server discovers documents under `.acdc/resources/`, each requiring frontmatter (see [Resource Frontmatter Format](#resource-frontmatter-format) below). Adding an `index` block to `.acdc/config.yaml` switches **document discovery** to configured indexing instead: any Markdown matched by glob patterns is discovered directly, without requiring the `.acdc/resources/` layout or frontmatter. When `index` is present, it replaces `.acdc/resources/` discovery entirely — the two modes are not combined. Discovered documents are chunked and searched identically either way — see [Chunking and Fragment URIs](#chunking-and-fragment-uris) above.
+By default the server discovers documents in the resources directory, `.acdc/resources/`, each requiring frontmatter (see [Frontmatter in the Resources Directory](#frontmatter-in-the-resources-directory) below). Adding an `index` block to `.acdc/config.yaml` switches **discovery** to a selection instead: any Markdown matched by glob patterns is discovered directly, without requiring the `.acdc/resources/` layout or frontmatter. When `index` is present, it replaces resources-directory discovery entirely — the two modes are not combined. Discovered documents are chunked and searched identically either way — see [Chunking and Chunk URIs](#chunking-and-chunk-uris) above.
 
 ### Schema
 
@@ -172,53 +172,52 @@ index:
 
 ### Pattern Semantics
 
-- Patterns are relative to `--content-dir`. Absolute patterns or patterns that escape the content root (e.g. `../x.md`) fail at startup.
+- Patterns are relative to `--content-dir`. Absolute patterns or patterns that escape the content directory (e.g. `../x.md`) fail at startup.
 - Patterns use [doublestar](https://github.com/bmatcuk/doublestar) glob syntax, where `**` matches zero or more path segments. `docs/**/*.md` therefore matches files directly under `docs/` (e.g. `docs/guide.md`) as well as nested files (e.g. `docs/api/auth.md`) — a "zero-depth" match.
 - `exclude` always wins: a file matched by `include` is dropped if it also matches any `exclude` pattern.
 - Every selected file must have a `.md` or `.markdown` extension; a pattern that selects any other file type fails startup.
 - Symlinked files and directories are skipped during discovery.
 
-### Metadata Derivation for Configured Markdown
+### Title, Description and Keywords
 
-Frontmatter is **optional** for configured Markdown. When present, it is still parsed as YAML and must be valid. Title, description, and keywords are derived as follows:
+Frontmatter is **optional** for documents chosen by a selection. When present, it is still parsed as YAML and must be valid. Title, description, and keywords are derived as follows:
 
 | Field         | Source                                                                 |
 | ------------- | ----------------------------------------------------------------------- |
-| `name`        | Frontmatter `name`, or the document's first `#` (H1) heading if absent. A document whose first heading is `##` or deeper has no fallback and gets an empty name. |
+| `name`        | Frontmatter `name`, trimmed, if it is nonempty; otherwise the document's first `#` (H1) heading anywhere in the document, even when deeper headings precede it; otherwise empty. |
 | `description` | Frontmatter `description`, or the document's first paragraph if absent. Always truncated to 200 Unicode characters, whether it came from frontmatter or the fallback. |
 | `keywords`    | Frontmatter `keywords` list. Empty if absent — no fallback derivation.  |
 
-### Strict Configured Discovery Errors
+### Selection Errors
 
-Unlike legacy `.acdc/resources/` discovery, configured indexing fails the server at startup — rather than skipping the offending file — if any of the following occur:
+A selection fails the server at startup if any of the following occur:
 
 - `index.include` is missing or empty.
-- Any `include`/`exclude` pattern is absolute, escapes the content root, or is not a valid glob.
-- No files match the configured patterns.
+- Any `include`/`exclude` pattern is absolute, escapes the content directory, or is not a valid glob.
+- No files match a selection declared in the manifest. The built-in selection used under zero-config logs a warning instead and starts with an empty catalog.
 - A matched file is not `.md`/`.markdown`.
-- A matched file cannot be read or fails to parse (including invalid frontmatter YAML, when frontmatter is present).
-- The content root itself cannot be resolved (e.g. a broken symlink at `--content-dir`).
+- The content directory itself cannot be resolved (e.g. a broken symlink at `--content-dir`).
 
-See also [Duplicate Identity](#duplicate-identity) above, which fails startup in both discovery modes.
+A matched file that cannot be read, fails to parse (including invalid frontmatter YAML, when frontmatter is present), or has a document path that cannot form a valid document URI is skipped with a warning, as in resources-directory discovery; its siblings are still indexed. A document whose URI is already claimed is skipped too — see [Duplicate Document URIs](#duplicate-document-uris) above.
 
-### Unchanged Legacy Behavior
+### Resources Directory Discovery
 
-When `index` is absent from `.acdc/config.yaml`, discovery keeps scanning `.acdc/resources/` for `.md` and `.markdown` files exactly as before: frontmatter with `name` and `description` remains required per file, and files that are missing, invalid, or incomplete are skipped with a warning log rather than failing startup. A missing `.acdc/resources/` directory yields zero resources, not an error.
+When `index` is absent from `.acdc/config.yaml`, discovery reads the resources directory, `.acdc/resources/`, for `.md` and `.markdown` files: frontmatter with `name` and `description` remains required per file, and files that are missing, invalid, or incomplete are skipped with a warning log rather than failing startup. A missing `.acdc/resources/` directory yields zero documents, not an error.
 
 ### Not Yet Supported
 
-Persistence across restarts is not part of this release: the chunk catalog and search index are rebuilt fully at startup, in memory or a temporary directory, with no watcher process behind it. Content changes are still picked up without a restart, though — a `search` call, a `read` call, or a resource read re-checks the content root (debounced to at most once every 2 seconds) and, only when something actually changed, re-assembles the catalog and rebuilds the index in place. See [Content Refresh](SPECIFICATIONS.md#content-refresh) for the trigger, the debounce, and how its error handling deliberately differs from the strict startup rules above.
+Persistence across restarts is not part of this release: the catalog and search index are rebuilt fully at startup, in memory or a temporary directory, with no watcher process behind it. Content changes are still picked up without a restart, though — a `search` call, a `read` call, or a resource read re-checks the content directory (debounced to at most once every 2 seconds) and, only when something actually changed, re-assembles the catalog and rebuilds the index in place. See [Content Refresh](SPECIFICATIONS.md#content-refresh) for the trigger, the debounce, and how its error handling deliberately differs from the strict startup rules above.
 
-See [Configuration Reference](configuration.md) for the `--search-result-mode` flag that controls how much chunk detail the `search` tool returns, and the [Repository Docs example](../examples/repository-docs/) for a runnable configured-indexing setup.
+See [Configuration Reference](configuration.md) for the `--search-result-mode` flag that controls how much chunk detail the `search` tool returns, and the [Repository Docs example](../examples/repository-docs/) for a runnable selection setup.
 
-## Resource Frontmatter Format
+## Frontmatter in the Resources Directory
 
-Legacy `.acdc/resources/` discovery (used when `index` is absent from `.acdc/config.yaml`) requires each resource file to start with YAML frontmatter containing required metadata:
+Resources-directory discovery (used when `index` is absent from `.acdc/config.yaml`) requires each document to start with YAML frontmatter containing required metadata:
 
 ```yaml
 ---
-name: "Resource Title"
-description: "A brief description of what this resource contains"
+name: "Document Title"
+description: "A brief description of what this document contains"
 keywords:
   - keyword1
   - keyword2
@@ -227,14 +226,14 @@ keywords:
 
 # Your Markdown Content
 
-The actual content of your resource goes here...
+The actual content of your document goes here...
 ```
 
 ### Required Fields
 
 | Field         | Type   | Description                                      |
 | ------------- | ------ | ------------------------------------------------ |
-| `name`        | string | Display name for the resource                    |
+| `name`        | string | The document's title                             |
 | `description` | string | Brief description shown in resource listings     |
 
 ### Optional Fields
@@ -245,7 +244,7 @@ The actual content of your resource goes here...
 
 ## Keywords and Search Boosting
 
-Keywords provide a way to improve search relevance. When a search query matches a keyword, that document receives a **3x score boost** (configurable) compared to matches in regular content.
+Keywords provide a way to improve search relevance. When a search query matches a keyword, that document receives a **boost of 3.0** (configurable) compared to matches in regular content — see [What the search boosts actually do](configuration.md#what-the-search-boosts-actually-do).
 
 ### How It Works
 
@@ -253,9 +252,9 @@ The search service uses a disjunction query across five fields:
 
 | Field         | Boost | Description                                              |
 | ------------- | ----- | --------------------------------------------------------- |
-| `source_title`| 2.0x  | Resource/document title (configurable)                    |
-| `heading_path`| 2.5x  | The chunk's Markdown heading ancestry                      |
-| `path_labels` | 1.25x | Labels derived from the file path — see [Path Labels](#path-labels) |
+| `source_title`| 2.0x  | Title (configurable)                                      |
+| `heading_path`| 2.5x  | The chunk's Markdown heading path (configurable)           |
+| `path_labels` | 1.25x | Labels derived from the document path (configurable) — see [Path Labels](#path-labels) |
 | `content`     | 1.0x  | Markdown chunk content (configurable)                      |
 | `keywords`    | 3.0x  | Frontmatter keywords (configurable)                        |
 
@@ -264,14 +263,14 @@ The search service uses a disjunction query across five fields:
 ACDC implements several features to improve search accuracy for both humans and AI agents:
 
 - **Stemming**: Powered by the English analyzer, it matches different word forms (e.g., "searching" matches "search").
-- **Fuzzy Matching**: Tolerates minor typos (e.g., "resouce" matches "resource").
-- **Dynamic Highlights**: For agents, we provide contextual snippets around the match to help them reason about relevance without reading the whole resource.
+- **Fuzzy Matching**: Tolerates minor typos (e.g., "resouce" matches "resource") in every field except path labels. Query terms are matched against path labels after the same English analysis, but without typo tolerance. A label filter, by contrast, matches whole normalized label values.
+- **Snippets**: For agents, we provide contextual snippets around the match to help them reason about relevance without reading the whole document.
 
 ### Example
 
-Given two resources with identical content:
+Given two documents with identical content:
 
-**Resource A** (no keywords):
+**Document A** (no keywords):
 ```yaml
 ---
 name: "Programming Guide"
@@ -280,7 +279,7 @@ description: "General programming documentation"
 Content about software development...
 ```
 
-**Resource B** (with keywords):
+**Document B** (with keywords):
 ```yaml
 ---
 name: "Programming Guide" 
@@ -293,13 +292,13 @@ keywords:
 Content about software development...
 ```
 
-Searching for `"golang"` will rank **Resource B** higher because:
-1. Resource B matches "golang" in its keywords field (boosted 3x)
-2. Resource A has no keyword match
+Searching for `"golang"` will rank **Document B** higher because:
+1. Document B matches "golang" in its keywords field (boosted 3x)
+2. Document A has no keyword match
 
 ### Best Practices for Keywords
 
-1. **Be specific**: Choose keywords that accurately represent the resource content
+1. **Be specific**: Choose keywords that accurately represent the document content
 2. **Include synonyms**: Add alternative terms users might search for
 3. **Keep it focused**: 3-7 keywords is typically sufficient
 4. **Use lowercase**: Keywords are analyzed with standard tokenization
@@ -315,24 +314,24 @@ keywords:
 
 ## URI Generation
 
-Resource URIs are automatically generated from the file path using the configured URI scheme (default: `acdc`):
+Document URIs are automatically generated from the document path (relative to `.acdc/resources/`) using the configured URI scheme (default: `acdc`):
 
-| File Path                           | Generated URI              |
-| ----------------------------------- | -------------------------- |
-| `.acdc/resources/guide.md`            | `acdc://guide`             |
-| `.acdc/resources/api/endpoints.md`    | `acdc://api/endpoints`     |
-| `.acdc/resources/docs/setup/intro.md` | `acdc://docs/setup/intro`  |
+| Document Path               | Generated URI              |
+| --------------------------- | -------------------------- |
+| `guide.md`                  | `acdc://guide`             |
+| `api/endpoints.md`          | `acdc://api/endpoints`     |
+| `docs/setup/intro.md`       | `acdc://docs/setup/intro`  |
 
 The URI scheme can be customized via the `--uri-scheme` flag or `ACDC_MCP_URI_SCHEME` environment variable. For example, with `--uri-scheme myorg`:
 
-| File Path                           | Generated URI              |
-| ----------------------------------- | -------------------------- |
-| `.acdc/resources/guide.md`            | `myorg://guide`            |
-| `.acdc/resources/api/endpoints.md`    | `myorg://api/endpoints`    |
+| Document Path               | Generated URI              |
+| --------------------------- | -------------------------- |
+| `guide.md`                  | `myorg://guide`            |
+| `api/endpoints.md`          | `myorg://api/endpoints`    |
 
 See [Configuration Reference](configuration.md) for details.
 
-The same scheme applies to [configured chunk indexing](#configured-chunk-indexing-index), except the path is relative to `--content-dir` instead of `.acdc/resources/` (e.g. `docs/setup/intro.md` → `acdc://docs/setup/intro`). Chunks within a document are addressed with a `#fragment` suffix on the document URI — see [Fragment Reads](#fragment-reads).
+The same scheme applies to a [selection](#selection-index), except the document path is relative to `--content-dir` instead of `.acdc/resources/` (e.g. `docs/setup/intro.md` → `acdc://docs/setup/intro`). Chunks within a document are addressed with a `#fragment` suffix on the document URI — see [Reading by URI](#reading-by-uri).
 
 ## Complete Example
 
@@ -366,7 +365,7 @@ API keys can be passed via the `X-API-Key` header...
 
 **Result:**
 - **URI**: `acdc://api/authentication`
-- **Search boost**: Queries matching "auth", "token", "security", etc. will rank this resource higher
+- **Search boost**: Queries matching "auth", "token", "security", etc. will rank this document higher
 
 ## Authoring Prompts
 
@@ -376,12 +375,12 @@ Prompts provide a way to define reusable templates that AI agents can use to per
 
 - **Consistency**: Ensure all team members and agents use the same standard instructions for tasks like code reviews, security audits, or documentation generation.
 - **Precision**: Use required arguments to force agents to gather necessary context before execution.
-- **Efficiency**: Trigger complex multi-step reasoning with simple "slash commands" in compatible AI clients.
+- **Efficiency**: Trigger complex multi-step reasoning with simple shortcuts in compatible MCP hosts.
 - **Maintainability**: Centralize your team's "prompt engineering" in version-controlled markdown files.
 
 ### File Location
 
-Place all prompt markdown files inside the `.acdc/prompts/` subdirectory of your content directory:
+Place prompt files inside the `.acdc/prompts/` subdirectory of your content directory. Discovery is recursive, so prompts can be grouped in subdirectories, and it loads only files with the `.md` extension (not `.markdown`):
 
 ```
 content/
@@ -424,12 +423,12 @@ arguments:
 | Field         | Type    | Required | Description                                      |
 | ------------- | ------- | -------- | ------------------------------------------------ |
 | `name`        | string  | Yes      | Argument name used in the template (e.g., `{{.arg1}}`) |
-| `description` | string  | Yes      | Description of the argument                      |
+| `description` | string  | No       | Description of the argument                      |
 | `required`    | boolean | No       | Whether the argument is required (default: `true`) |
 
 ### Template Content
 
-The body of the markdown file is the prompt template. You can use standard Go template syntax to inject arguments.
+The body of the markdown file is the prompt body. You can use standard Go template syntax to inject arguments.
 
 #### Value Injecting
 Use `{{.ArgumentName}}` to inject a value:
@@ -447,9 +446,9 @@ Focus on all local changes.
 {{end}}
 ```
 
-### Slash Commands
+### How MCP Hosts Show Prompts
 
-In many AI clients (like Claude or Gemini), prompts are surfaced as **Slash Commands**. This provides a powerful way to trigger complex reasoning tasks with simple shortcuts.
+Many MCP hosts (like Claude or Gemini) surface prompts as slash commands. This provides a powerful way to trigger complex reasoning tasks with simple shortcuts.
 
 For example, a prompt named `code-review` can be triggered by typing `/code-review` in the agent's chat interface. If the prompt defines arguments, the agent will prompt you for them or you can provide them directly.
 
@@ -486,20 +485,20 @@ Please provide feedback on architecture, bugs, and security.
 ```
 
 **Usage:**
-- **Slash Command**: `/code-review`
+- **Slash command** (in MCP hosts that show prompts this way): `/code-review`
 - **With Arguments**: `/code-review commit: "abc123" instructions: "Focus on performance"`
 
 ### Best Practices for Prompts
 
 1. **Clear Descriptions**: Write descriptions that explain *what* the prompt expects and *why* it's useful. This helps agents decide when to use it.
 2. **Explicit Arguments**: Use specific names for arguments (e.g., `commit_hash` instead of `val`).
-3. **Template Safety**: Remember that `mcp-acdc-server` uses the `missingkey=error` option. Ensure all keys used in the template are either defined in `arguments` or handled with conditional logic.
+3. **Template Safety**: `mcp-acdc-server` renders templates with the `missingkey=zero` option, so a key with no value — a missing optional argument or a key not defined in `arguments` — renders as empty text rather than failing. Guard optional arguments with conditional logic so their surrounding text is omitted too.
 4. **Markdown Formatting**: Since the output of a prompt is often markdown, use proper formatting in the template to help the agent structure its follow-up response.
 5. **Atomic Prompts**: Break complex tasks into smaller, focused prompts (e.g., instead of one "Refactor" prompt, have "Refactor for Performance" and "Refactor for Readability").
 
 ## Migrating
 
-Releases before 0.8.0 used three separate `mcp-*` names at the content root.
+Releases before 0.8.0 used three separate `mcp-*` names at the content directory.
 They are replaced by a single `.acdc/` directory:
 
 | Before              | After               |
@@ -531,14 +530,14 @@ mv mcp-resources .acdc/resources
 
 The file format is unchanged — this is a move, not a rewrite.
 
-**Index patterns do not change.** `include` and `exclude` patterns have always
-resolved against the content root, not against the directory holding the
-manifest. `docs/**/*.md` still means `<content-root>/docs/**/*.md` now that the
+**Selection patterns do not change.** `include` and `exclude` patterns have always
+resolved against the content directory, not against the directory holding the
+manifest. `docs/**/*.md` still means `<content-dir>/docs/**/*.md` now that the
 manifest lives in a subdirectory; do not add a `../` prefix. Patterns that try to
-escape the content root are rejected at startup, as before.
+escape the content directory are rejected at startup, as before.
 
 The server refuses to start while any of `mcp-metadata.yaml` or `mcp-prompts/`
-remains at the content root, naming each one and its replacement. There is no
+remains at the content directory, naming each one and its replacement. There is no
 fallback: a server that started on a stale layout would silently serve
 different content. `mcp-resources/` triggers the same refusal only when a
 manifest is also present, at `mcp-metadata.yaml` or `.acdc/config.yaml` —
