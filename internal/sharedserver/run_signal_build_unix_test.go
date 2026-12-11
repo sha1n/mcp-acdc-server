@@ -30,8 +30,7 @@ func TestRun_CancellingTheRunContextDuringTheBuildIsANormalStop(t *testing.T) {
 	require.NoError(t, awaitRunResult(t, done), "a signal during the build is a normal stop, as after it")
 	observation := <-observed
 	assert.True(t, observation.cancelled, "the build must see the cancellation")
-	info, err := os.Lstat(socketPath)
-	require.NoError(t, err, "a signal stop keeps the socket path, as after the build")
-	assert.Equal(t, fs.ModeSocket, info.Mode().Type())
+	_, err := os.Lstat(socketPath)
+	assert.ErrorIs(t, err, fs.ErrNotExist, "a signal stop removes the socket, as after the build")
 	assertLockReleased(t, dir)
 }

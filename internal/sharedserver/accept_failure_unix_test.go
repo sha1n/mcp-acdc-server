@@ -5,8 +5,8 @@ package sharedserver
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -151,8 +151,8 @@ func runAcceptFailureChild(t *testing.T, build acceptFailureBuild) {
 
 	require.ErrorIs(t, err, syscall.EMFILE)
 	assert.ErrorContains(t, err, "failed to accept shared server connection")
-	_, dialErr := net.Dial("unix", socketPath)
-	assert.ErrorIs(t, dialErr, syscall.ECONNREFUSED, "the socket left behind must not be served")
+	_, statErr := os.Lstat(socketPath)
+	assert.ErrorIs(t, statErr, fs.ErrNotExist, "the socket must be removed before the lock is released")
 	assertLockReleased(t, dir)
 	requireOneRunFailureEntry(t, logDir, err)
 }

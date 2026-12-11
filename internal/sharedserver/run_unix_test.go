@@ -172,6 +172,33 @@ func TestRun_BuildFailureReleasesTheLockAndClosesTheSocket(t *testing.T) {
 		_ = probe.Close()
 	}
 	assert.Error(t, err, "the listener must be closed")
+	assert.NoFileExists(t, filepath.Join(dir, testIdentity+".sock"), "the socket must be removed under the lock")
+}
+
+func TestRun_CancellationRemovesTheSocketAndReleasesTheLock(t *testing.T) {
+	dir := shortTempDir(t)
+	socketPath := filepath.Join(dir, testIdentity+".sock")
+	build, _ := buildSpy(nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, Config{Identity: testIdentity, CurrentIdentity: currentIsTestIdentity, EndpointDir: dir, Build: build, Linger: time.Hour})
+	}()
+	require.Eventually(t, func() bool {
+		conn, err := net.Dial("unix", socketPath)
+		if err != nil {
+			return false
+		}
+		_ = conn.Close()
+		return true
+	}, serveTestDeadline, 10*time.Millisecond, "the shared server did not bind")
+
+	cancel()
+
+	require.NoError(t, awaitRunResult(t, done))
+	assert.NoFileExists(t, socketPath)
+	assertLockReleased(t, dir)
 }
 
 func TestAttach_ReadyLineWriteFailureClosesTheConnectionWithoutServing(t *testing.T) {

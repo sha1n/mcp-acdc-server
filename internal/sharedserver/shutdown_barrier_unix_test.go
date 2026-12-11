@@ -109,7 +109,9 @@ func (b *barrierTestAcceptor) requireDialRefused(t *testing.T) {
 	if err == nil {
 		_ = conn.Close()
 	}
-	require.ErrorIs(t, err, syscall.ECONNREFUSED, "once accepting has stopped, a dial must be refused")
+	// The socket is closed first and removed later in the stop sequence, so a
+	// dial meets either a refusing socket or none.
+	require.True(t, errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOENT), "once accepting has stopped, a dial must fail; got %v", err)
 }
 
 func (b *barrierTestAcceptor) awaitAcceptedConnections(t *testing.T, want int) {
