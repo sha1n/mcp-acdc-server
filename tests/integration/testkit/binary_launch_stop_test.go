@@ -3,6 +3,7 @@
 package testkit
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -15,33 +16,38 @@ import (
 
 var shortStopTimings = stopTimings{stdin: 300 * time.Millisecond, term: 300 * time.Millisecond, kill: 5 * time.Second}
 
+// overlongLine exceeds the 16 MiB token limit of the launch's output pump.
+const overlongLine = 17 * 1024 * 1024
+
 func TestBinaryLaunch_StopClosesStdinThenEscalates(t *testing.T) {
 	tests := []struct {
-		name   string
-		script string
-		check  func(t *testing.T, status syscall.WaitStatus, stopped time.Duration)
+		name    string
+		script  string
+		signals []os.Signal
+		check   func(t *testing.T, status syscall.WaitStatus)
 	}{
 		{
 			name:   "ends on stdin EOF",
 			script: "echo ready; cat >/dev/null; exit 0",
-			check: func(t *testing.T, status syscall.WaitStatus, stopped time.Duration) {
+			check: func(t *testing.T, status syscall.WaitStatus) {
 				assert.False(t, status.Signaled(), "signalled by %v", status.Signal())
 				assert.Equal(t, 0, status.ExitStatus())
-				assert.Less(t, stopped, shortStopTimings.stdin)
 			},
 		},
 		{
-			name:   "ends on SIGTERM",
-			script: "trap 'exit 7' TERM; echo ready; while :; do sleep 0.05; done",
-			check: func(t *testing.T, status syscall.WaitStatus, _ time.Duration) {
+			name:    "ends on SIGTERM",
+			script:  "trap 'exit 7' TERM; echo ready; while :; do sleep 0.05; done",
+			signals: []os.Signal{syscall.SIGTERM},
+			check: func(t *testing.T, status syscall.WaitStatus) {
 				assert.False(t, status.Signaled(), "signalled by %v", status.Signal())
 				assert.Equal(t, 7, status.ExitStatus())
 			},
 		},
 		{
-			name:   "ignores SIGTERM",
-			script: "trap '' TERM; echo ready; while :; do sleep 0.05; done",
-			check: func(t *testing.T, status syscall.WaitStatus, _ time.Duration) {
+			name:    "ignores SIGTERM",
+			script:  "trap '' TERM; echo ready; while :; do sleep 0.05; done",
+			signals: []os.Signal{syscall.SIGTERM, syscall.SIGKILL},
+			check: func(t *testing.T, status syscall.WaitStatus) {
 				require.True(t, status.Signaled(), "exited %d", status.ExitStatus())
 				assert.Equal(t, syscall.SIGKILL, status.Signal())
 			},
@@ -51,18 +57,51 @@ func TestBinaryLaunch_StopClosesStdinThenEscalates(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			l := NewBinaryEnv(t, writeLaunchScript(t, tt.script)).Start(t)
 			l.stopTimings = shortStopTimings
+			signals := recordStopSignals(l)
 			// The ready line orders the stop after the trap is installed.
 			line, err := l.ReadLine(time.Now().Add(5 * time.Second))
 			require.NoError(t, err)
 			require.Equal(t, "ready", line)
 
-			began := time.Now()
 			l.stop(t)
-			stopped := time.Since(began)
 
-			tt.check(t, stoppedStatus(t, l), stopped)
+			tt.check(t, stoppedStatus(t, l))
+			assert.Equal(t, tt.signals, *signals, "the signals stop escalated to")
 		})
 	}
+}
+
+// recordStopSignals records every signal stop attempts on l, in order.
+func recordStopSignals(l *BinaryLaunch) *[]os.Signal {
+	var signals []os.Signal
+	l.onStopSignal = func(sig os.Signal) { signals = append(signals, sig) }
+	return &signals
+}
+
+// A line beyond the pump's token limit ends the pump's scan while the child
+// keeps its stdout open and runs on: stop must still end and reap it.
+func TestBinaryLaunch_StopEndsAChildPastAnOverlongLine(t *testing.T) {
+	written := filepath.Join(t.TempDir(), "written")
+	// The child exits by itself after about ten seconds, so it is not left
+	// running when stop fails to end it. It writes nothing after the long
+	// line, whose write fails once the pump stops reading: a shell write would
+	// end it by SIGPIPE and hide the escalation under test.
+	script := fmt.Sprintf(`trap '' TERM
+head -c %d /dev/zero | tr '\0' x
+: > '%s'
+i=0; while [ "$i" -lt 200 ]; do sleep 0.05; i=$((i+1)); done`, overlongLine, written)
+	l := NewBinaryEnv(t, writeLaunchScript(t, script)).Start(t)
+	l.stopTimings = shortStopTimings
+	signals := recordStopSignals(l)
+	require.Eventually(t, func() bool { _, err := os.Stat(written); return err == nil }, 30*time.Second, 10*time.Millisecond,
+		"the child did not finish writing its long line")
+
+	l.stop(t)
+
+	status := stoppedStatus(t, l)
+	require.True(t, status.Signaled(), "exited %d", status.ExitStatus())
+	assert.Equal(t, syscall.SIGKILL, status.Signal())
+	assert.Equal(t, []os.Signal{syscall.SIGTERM, syscall.SIGKILL}, *signals)
 }
 
 func TestBinaryLaunch_SendsNoSignalOnceItsReapHasBegun(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -47,6 +48,33 @@ type recordingReporter struct{ failures []string }
 
 func (r *recordingReporter) Errorf(format string, args ...any) {
 	r.failures = append(r.failures, fmt.Sprintf(format, args...))
+}
+
+// firstFailureReporter records failures from a guard running in the
+// background and closes first on the first of them.
+type firstFailureReporter struct {
+	mu       sync.Mutex
+	failures []string
+	first    chan struct{}
+}
+
+func newFirstFailureReporter() *firstFailureReporter {
+	return &firstFailureReporter{first: make(chan struct{})}
+}
+
+func (r *firstFailureReporter) Errorf(format string, args ...any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failures = append(r.failures, fmt.Sprintf(format, args...))
+	if len(r.failures) == 1 {
+		close(r.first)
+	}
+}
+
+func (r *firstFailureReporter) recorded() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.failures)
 }
 
 // TestFakeSharedServerProcess is the body of a fake shared server, not a
@@ -107,10 +135,8 @@ func startFakeSharedServer(t *testing.T, deadline time.Time, lockPath string, ar
 	cmd := exec.Command(os.Args[0], append([]string{"-test.run=^TestFakeSharedServerProcess$", "--"}, args...)...)
 	cmd.Env = append(os.Environ(), fakeSharedServerEnv+"=1", fakeServerLockEnv+"="+lockPath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	childIn, stdin, err := os.Pipe()
-	require.NoError(t, err)
-	stdout, childOut, err := os.Pipe()
-	require.NoError(t, err)
+	childIn, stdin := openPipe(t)
+	stdout, childOut := openPipe(t)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = childIn, childOut, os.Stderr
 	require.NoError(t, cmd.Start())
 	_ = childIn.Close()
@@ -221,6 +247,21 @@ func (d guardDirs) createLockFile(t *testing.T) {
 
 func (d guardDirs) logPath() string { return filepath.Join(d.logDir, fakeIdentity+".log") }
 
+// otherLockPath is the lock of otherIdentity at production's path.
+func (d guardDirs) otherLockPath(t *testing.T) string {
+	t.Helper()
+	ep, err := endpoint.OpenEndpoint(d.endpointDir)
+	require.NoError(t, err)
+	path, err := ep.LockPath(otherIdentity)
+	require.NoError(t, err)
+	return path
+}
+
+func (d guardDirs) writeOtherLog(t *testing.T, lines ...string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(d.logDir, otherIdentity+".log"), []byte(strings.Join(lines, "")), 0o600))
+}
+
 func (d guardDirs) writeLog(t *testing.T, lines ...string) {
 	t.Helper()
 	require.NoError(t, os.WriteFile(d.logPath(), []byte(strings.Join(lines, "")), 0o600))
@@ -308,6 +349,24 @@ func checkWaitingInBackground(t *testing.T, deadline time.Time, r LeakReporter, 
 		t.Fatal("the leak guard did not wait on the held lock")
 	}
 	return ended
+}
+
+// requireAttributedWhileWaiting proves the guard attributed the holder from
+// a reread of the log, and had not returned when it did.
+func requireAttributedWhileWaiting(t *testing.T, deadline time.Time, attributed, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-attributed:
+	case <-done:
+		t.Fatal("the leak guard returned before attributing the holder that logged its startup")
+	case <-time.After(time.Until(deadline)):
+		t.Fatal("the leak guard did not attribute the holder that logged its startup")
+	}
+	select {
+	case <-done:
+		t.Fatal("the leak guard decided an outcome before the attributed holder departed")
+	default:
+	}
 }
 
 // requireStillWaiting proves the guard has not decided an outcome after more
@@ -423,6 +482,89 @@ func TestLeakGuard_ReportsAHolderPastItsDeadlineAndLeavesItRunning(t *testing.T)
 	}
 }
 
+// The guard returns by the earliest deadline of all held locks: an
+// unattributed holder checked first must not delay the report of an
+// attributed holder whose deadline has passed until the watchdog expires.
+func TestLeakGuard_ReportsAnOverdueHolderWhileAnotherLockIsUnattributed(t *testing.T) {
+	deadline := time.Now().Add(guardTestBudget)
+	d := newGuardDirs(t)
+	require.Less(t, fakeIdentity, otherIdentity, "the unattributed lock must be the one checked first")
+	unattributed := startFakeSharedServer(t, deadline, d.lockPath, sharedServerArgs(fakeIdentity)...)
+	overdue := startFakeSharedServer(t, deadline, d.otherLockPath(t), sharedServerArgs(otherIdentity)...)
+	d.writeOtherLog(t, startupEntry(overdue.pid, time.Now().Add(-time.Minute)))
+	reporter := newFirstFailureReporter()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		checkSharedServerLeaks(reporter, d.guard(time.Second), guardTestWatchdog)
+	}()
+	t.Cleanup(func() { <-done })
+
+	select {
+	case <-reporter.first:
+	case <-time.After(time.Until(deadline)):
+		t.Fatal("the leak guard reported nothing")
+	}
+
+	first := reporter.recorded()[0]
+	require.Contains(t, first, "alive after its linger deadline", "the first report is not the overdue holder's")
+	assert.Contains(t, first, fmt.Sprint(overdue.pid))
+	overdue.requireAlive(t, deadline)
+	unattributed.requireEndedUnsignalled(t, deadline)
+	requireDone(t, deadline, done)
+	assert.Len(t, reporter.recorded(), 1)
+}
+
+// A holder that releases its lock as its deadline or the watchdog is reached
+// departed in time: the guard reports nothing, however the release and the
+// expiry are ordered against each other.
+func TestLeakGuard_ReportsNothingForAHolderReleasingAtItsDeadline(t *testing.T) {
+	for name, c := range map[string]struct {
+		log       func(holderPID int) []string
+		maxLinger time.Duration
+		watchdog  time.Duration
+	}{
+		"at its linger deadline": {
+			log:       func(pid int) []string { return []string{startupEntry(pid, time.Now().Add(-time.Minute))} },
+			maxLinger: time.Second, watchdog: guardTestWatchdog,
+		},
+		"attributed, at the watchdog": {
+			log:       func(pid int) []string { return []string{startupEntry(pid, time.Now())} },
+			maxLinger: 10 * time.Minute, watchdog: expiringWatchdog,
+		},
+		"unattributed, at the watchdog": {
+			log:       func(int) []string { return nil },
+			maxLinger: 10 * time.Minute, watchdog: expiringWatchdog,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			deadline := time.Now().Add(guardTestBudget)
+			d := newGuardDirs(t)
+			holder := startFakeSharedServer(t, deadline, d.lockPath, sharedServerArgs(fakeIdentity)...)
+			if lines := c.log(holder.pid); lines != nil {
+				d.writeLog(t, lines...)
+			}
+			reporter := &recordingReporter{}
+			g := d.guard(c.maxLinger)
+			reached := false
+			// The guard calls onDeadline on the test's goroutine, so the
+			// holder has exited, releasing its lock, before the guard decides
+			// whether to report, and its release waiter may not have run yet.
+			g.onDeadline = func() {
+				if !reached {
+					reached = true
+					holder.requireEndedUnsignalled(t, deadline)
+				}
+			}
+
+			d.checkUnchanged(t, func() { checkSharedServerLeaks(reporter, g, c.watchdog) })
+
+			require.True(t, reached, "the leak guard reached no deadline")
+			assert.Empty(t, reporter.failures)
+		})
+	}
+}
+
 // A held lock is a live server: a logged pid that cannot be proven to be it
 // is never signalled, and the server is reported, since it is still alive.
 func TestCheckSharedServerLeaks_ReportsWithoutSignallingAHeldLockItCannotAttribute(t *testing.T) {
@@ -508,11 +650,14 @@ func TestCheckSharedServerLeaks_WaitsForAHolderThatLogsItsStartupWhileTheGuardWa
 			holder := startFakeSharedServer(t, deadline, d.lockPath, sharedServerArgs(fakeIdentity)...)
 			log(d, t, holder.pid)
 			reporter := &recordingReporter{}
-			done := d.checkInBackground(t, deadline, reporter)
+			attributed := make(chan struct{})
+			g := d.guard(10 * time.Minute)
+			g.onAwaitingHolder = sync.OnceFunc(func() { close(attributed) })
+			done := checkWaitingInBackground(t, deadline, reporter, g, func(g *leakGuard, waiting func()) { g.onUnattributed = waiting })
 			requireStillWaiting(t, done)
 
 			holder.logStartup(t, deadline, d.logPath())
-			requireStillWaiting(t, done)
+			requireAttributedWhileWaiting(t, deadline, attributed, done)
 
 			holder.requireEndedUnsignalled(t, deadline)
 

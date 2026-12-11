@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -63,10 +64,8 @@ func startLeftoverFixture(t *testing.T, deadline time.Time) *leftoverFixture {
 
 	cmd := exec.Command(path, "-test.run=^TestLeftoverFixtureProcess$")
 	cmd.Env = append(os.Environ(), leftoverFixtureEnv+"=1")
-	childIn, stdin, err := os.Pipe()
-	require.NoError(t, err)
-	stdout, childOut, err := os.Pipe()
-	require.NoError(t, err)
+	childIn, stdin := openPipe(t)
+	stdout, childOut := openPipe(t)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = childIn, childOut, os.Stderr
 	require.NoError(t, cmd.Start())
 	_ = childIn.Close()
@@ -92,6 +91,19 @@ func startLeftoverFixture(t *testing.T, deadline time.Time) *leftoverFixture {
 	return f
 }
 
+// openPipe opens a pipe whose ends are closed at cleanup, whatever fails
+// after it; closing an end again then is harmless.
+func openPipe(t *testing.T) (r, w *os.File) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = r.Close()
+		_ = w.Close()
+	})
+	return r, w
+}
+
 // requireAlive proves the process alive by a round trip through it.
 func (f *leftoverFixture) requireAlive(t *testing.T, deadline time.Time) {
 	t.Helper()
@@ -102,10 +114,9 @@ func (f *leftoverFixture) requireAlive(t *testing.T, deadline time.Time) {
 	require.Equal(t, "ping", f.lines.Text())
 }
 
-// end closes the fixture's stdin and returns once it has exited unsignalled.
-func (f *leftoverFixture) end(t *testing.T, deadline time.Time) {
+// requireEndedUnsignalled returns once the fixture has exited unsignalled.
+func (f *leftoverFixture) requireEndedUnsignalled(t *testing.T, deadline time.Time) {
 	t.Helper()
-	require.NoError(t, f.stdin.Close())
 	select {
 	case <-f.exited:
 	case <-time.After(time.Until(deadline)):
@@ -166,13 +177,47 @@ func TestRunScan_WaitsForThisRunsProcessesWithinTheSettle(t *testing.T) {
 	}, reportedLines(&buf))
 	fixture.requireAlive(t, deadline)
 
-	fixture.end(t, deadline)
 	buf.Reset()
-	n, err = reportRun(&buf, listSuiteProcesses, binaries, 5*time.Second, leftoverScanTick)
+	lister := &endingLister{fixture: fixture, endAfter: 2}
+	n, err = reportRun(&buf, lister.list, binaries, 5*time.Second, leftoverScanTick)
 
 	require.NoError(t, err)
+	require.NoError(t, lister.closeErr)
+	assert.True(t, lister.ended, "the scan returned before relisting the live fixture %d times", lister.endAfter)
+	assert.Greater(t, lister.listingsAfterEnd, 0, "the scan did not relist after the fixture's stdin was closed")
 	assert.Equal(t, 0, n)
 	assert.Empty(t, buf.String())
+	fixture.requireEndedUnsignalled(t, deadline)
+}
+
+// endingLister lists every process and, once endAfter listings have found the
+// live fixture, closes its stdin, so the fixture ends while the scan settles.
+type endingLister struct {
+	fixture          *leftoverFixture
+	endAfter         int
+	found            int
+	ended            bool
+	closeErr         error
+	listingsAfterEnd int
+}
+
+func (l *endingLister) list() ([]suiteProcess, error) {
+	procs, err := listSuiteProcesses()
+	if err != nil {
+		return nil, err
+	}
+	if l.ended {
+		l.listingsAfterEnd++
+		return procs, nil
+	}
+	if slices.ContainsFunc(procs, func(p suiteProcess) bool { return p.PID == l.fixture.pid }) {
+		l.found++
+	}
+	if l.found == l.endAfter {
+		l.ended = true
+		l.closeErr = l.fixture.stdin.Close()
+	}
+	return procs, nil
 }
 
 func TestRunScan_IgnoresProcessesOutsideItsPaths(t *testing.T) {
