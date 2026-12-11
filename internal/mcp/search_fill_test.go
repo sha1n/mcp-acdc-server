@@ -234,7 +234,7 @@ type countingSearcher struct {
 	candidateLimits []int
 }
 
-func (s *countingSearcher) Search(query string, candidateLimit int) ([]search.SearchResult, error) {
+func (s *countingSearcher) Search(ctx context.Context, query string, candidateLimit int) ([]search.SearchResult, error) {
 	s.candidateLimits = append(s.candidateLimits, candidateLimit)
-	return s.Searcher.Search(query, candidateLimit)
+	return s.Searcher.Search(ctx, query, candidateLimit)
 }

@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sort"
@@ -76,7 +77,7 @@ type LabelCount struct {
 // LabelledSearch runs a text query narrowed to chunks carrying every label.
 // With label filters and no query it returns the matching chunks in document
 // order, unranked.
-func (s *Service) LabelledSearch(queryStr string, labels []string, limit int) ([]LabelledResult, error) {
+func (s *Service) LabelledSearch(ctx context.Context, queryStr string, labels []string, limit int) ([]LabelledResult, error) {
 	parsed := parseQuery(strings.TrimSpace(queryStr))
 	labels = domain.Labels(labels, nil)
 	if parsed.blank() && len(labels) == 0 {
@@ -92,7 +93,7 @@ func (s *Service) LabelledSearch(queryStr string, labels []string, limit int) ([
 
 	request := s.labelledSearchRequest(parsed, labels)
 	request.Size = s.resultLimit(limit)
-	searchResult, err := s.index.Search(request)
+	searchResult, err := s.index.SearchInContext(ctx, request)
 	if err != nil {
 		return nil, fmt.Errorf("labelled search failed: %w", err)
 	}
@@ -164,7 +165,7 @@ func nonNilStrings(values []string) []string {
 }
 
 // Labels lists indexed labels starting with prefix, most used first.
-func (s *Service) Labels(prefix string, limit int) ([]LabelCount, error) {
+func (s *Service) Labels(ctx context.Context, prefix string, limit int) ([]LabelCount, error) {
 	prefix = strings.ToLower(strings.TrimSpace(prefix))
 
 	s.mu.RLock()
@@ -185,7 +186,7 @@ func (s *Service) Labels(prefix string, limit int) ([]LabelCount, error) {
 	// bleve's ordering before the prefix filter and limit below are applied.
 	request.AddFacet(labelsField, bleve.NewFacetRequest(labelsField, math.MaxInt))
 
-	searchResult, err := s.index.Search(request)
+	searchResult, err := s.index.SearchInContext(ctx, request)
 	if err != nil {
 		return nil, fmt.Errorf("label listing failed: %w", err)
 	}

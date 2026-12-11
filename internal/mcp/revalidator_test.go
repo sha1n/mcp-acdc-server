@@ -48,7 +48,7 @@ type tracingSearcher struct {
 	trace *[]string
 }
 
-func (s tracingSearcher) Search(string, int) ([]search.SearchResult, error) {
+func (s tracingSearcher) Search(context.Context, string, int) ([]search.SearchResult, error) {
 	*s.trace = append(*s.trace, "searcher.Search")
 	return nil, nil
 }

@@ -19,8 +19,8 @@ import (
 
 type uiSearcher interface {
 	search.Searcher
-	LabelledSearch(query string, labels []string, limit int) ([]search.LabelledResult, error)
-	Labels(prefix string, limit int) ([]search.LabelCount, error)
+	LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, error)
+	Labels(ctx context.Context, prefix string, limit int) ([]search.LabelCount, error)
 }
 
 type factoryDeps struct {

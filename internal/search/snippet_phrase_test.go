@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -31,7 +32,7 @@ func TestSearch_SnippetMarksExactPhraseAsOneSpan(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			service := phraseService(t, testSettings(), phraseChunk("doc", tt.content))
 
-			results, err := service.Search(tt.query, 10)
+			results, err := service.Search(context.Background(), tt.query, 10)
 			require.NoError(t, err)
 			require.Len(t, results, 1)
 			spans := results[0].Snippet
@@ -50,7 +51,7 @@ func TestSearch_SnippetCentresOnExactPhrase(t *testing.T) {
 		strings.Repeat(" Trailing prose follows.", 12)
 	service := phraseService(t, testSettings(), phraseChunk("doc", content))
 
-	results, err := service.Search(`"double quotes" quotes`, 10)
+	results, err := service.Search(context.Background(), `"double quotes" quotes`, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	spans := results[0].Snippet
@@ -65,7 +66,7 @@ func TestLabelledSearch_SnippetMarksExactPhraseAsOneSpan(t *testing.T) {
 	service := phraseService(t, testSettings(), chunk)
 
 	for _, labels := range [][]string{nil, {"guide"}} {
-		results, err := service.LabelledSearch(`"node js"`, labels, 10)
+		results, err := service.LabelledSearch(context.Background(), `"node js"`, labels, 10)
 		require.NoError(t, err)
 		require.Len(t, results, 1)
 		spans := results[0].Snippet
@@ -77,7 +78,7 @@ func TestLabelledSearch_SnippetMarksExactPhraseAsOneSpan(t *testing.T) {
 func TestSearch_SnippetMarksPhraseAndUnquotedWordsSeparately(t *testing.T) {
 	service := phraseService(t, testSettings(), phraseChunk("doc", "Use double quotes for ranking."))
 
-	results, err := service.Search(`"double quotes" ranking`, 10)
+	results, err := service.Search(context.Background(), `"double quotes" ranking`, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	spans := results[0].Snippet
@@ -92,7 +93,7 @@ func TestSearch_SnippetShowsExactPhraseWiderThanWindow(t *testing.T) {
 	content := strings.Repeat("Preface prose without the phrase. ", 20) + "Then " + occurrence + " ends it."
 	service := phraseService(t, testSettings(), phraseChunk("doc", content))
 
-	results, err := service.Search(`"target word"`, 10)
+	results, err := service.Search(context.Background(), `"target word"`, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	spans := results[0].Snippet
@@ -106,7 +107,7 @@ func TestSearch_SnippetMarksRepeatedOverlappingExactPhrase(t *testing.T) {
 	content := strings.Repeat("Preface prose without the phrase. ", 20) + strings.TrimSpace(strings.Repeat("aa ", 150)) + "."
 	service := phraseService(t, testSettings(), phraseChunk("doc", content))
 
-	results, err := service.Search(`"aa aa"`, 10)
+	results, err := service.Search(context.Background(), `"aa aa"`, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	spans := results[0].Snippet
@@ -124,14 +125,14 @@ func TestSearch_SnippetMarksExactPhraseInsideProseURL(t *testing.T) {
 	const url = "https://example.com/double-quotes"
 	service := phraseService(t, testSettings(), phraseChunk("doc", "The guide lives at "+url+" today."))
 
-	results, err := service.Search("double quotes", 10)
+	results, err := service.Search(context.Background(), "double quotes", 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	spans := results[0].Snippet
 	require.Empty(t, spanTexts(spans, true), "unquoted hits inside a URL stay unmarked; snippet %q", joinedSpans(spans))
 	require.Contains(t, joinedSpans(spans), url)
 
-	results, err = service.Search(`"double quotes"`, 10)
+	results, err = service.Search(context.Background(), `"double quotes"`, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	spans = results[0].Snippet
@@ -146,7 +147,7 @@ func TestSearch_SnippetKeepsReservedCharactersInsideExactPhrase(t *testing.T) {
 		t.Run(fmt.Sprintf("U+%04X", []rune(reserved)[0]), func(t *testing.T) {
 			service := phraseService(t, testSettings(), phraseChunk("doc", "Before α"+reserved+"β after."))
 
-			results, err := service.Search(`"α β"`, 10)
+			results, err := service.Search(context.Background(), `"α β"`, 10)
 			require.NoError(t, err)
 			require.Len(t, results, 1)
 			spans := results[0].Snippet

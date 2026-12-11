@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"testing"
 
 	"github.com/sha1n/mcp-acdc-server/internal/config"
@@ -50,7 +51,7 @@ type phraseCase struct {
 func (tt phraseCase) run(t *testing.T) {
 	t.Helper()
 	service := phraseService(t, testSettings(), tt.chunks...)
-	results, err := service.Search(tt.query, 50)
+	results, err := service.Search(context.Background(), tt.query, 50)
 	require.NoError(t, err)
 	require.ElementsMatch(t, tt.want, resultIDs(results), "results for %q", tt.query)
 }
@@ -235,7 +236,7 @@ func TestSearch_UnquotedWordsRerankPhraseMatches(t *testing.T) {
 		phraseChunk("word-only", "Ranking, ranking, ranking and double the quotes."),
 	)
 
-	results, err := service.Search(`"double quotes" ranking`, 10)
+	results, err := service.Search(context.Background(), `"double quotes" ranking`, 10)
 	require.NoError(t, err)
 	require.Equal(t, []string{"phrase-and-word", "phrase"}, resultIDs(results))
 }
@@ -248,19 +249,19 @@ func TestSearch_ExactPhraseSkipsUnboostedFields(t *testing.T) {
 		phraseChunk("content", "Use double quotes."),
 	)
 
-	results, err := service.Search(`"double quotes"`, 10)
+	results, err := service.Search(context.Background(), `"double quotes"`, 10)
 	require.NoError(t, err)
 	require.Equal(t, []string{"content"}, resultIDs(results))
 }
 
 func TestSearch_NothingSearchableBehavesLikeBlank(t *testing.T) {
 	service := phraseService(t, testSettings(), phraseChunk("doc", "Anything at all, even quotes."))
-	blank, err := service.Search("", 10)
+	blank, err := service.Search(context.Background(), "", 10)
 	require.NoError(t, err)
 
 	for _, query := range []string{`""`, `"   "`, `"..."`, `"*"`, "“”", `"" ""`} {
 		t.Run(query, func(t *testing.T) {
-			results, err := service.Search(query, 10)
+			results, err := service.Search(context.Background(), query, 10)
 			require.NoError(t, err)
 			require.Equal(t, blank, results)
 		})
@@ -270,7 +271,7 @@ func TestSearch_NothingSearchableBehavesLikeBlank(t *testing.T) {
 func TestSearch_StarStillMatchesAll(t *testing.T) {
 	service := phraseService(t, testSettings(), phraseChunk("a", "Alpha."), phraseChunk("b", "Beta."))
 
-	results, err := service.Search("*", 10)
+	results, err := service.Search(context.Background(), "*", 10)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"a", "b"}, resultIDs(results))
 }
@@ -279,9 +280,9 @@ func TestSearch_MalformedQuotesNeverError(t *testing.T) {
 	service := phraseService(t, testSettings(), phraseChunk("doc", "Use double quotes."))
 	for _, query := range []string{`"`, `"""`, `foo "bar`, `“`, `”`, `"(" field:"x`, `"+" "-" "OR"`} {
 		t.Run(query, func(t *testing.T) {
-			_, err := service.Search(query, 10)
+			_, err := service.Search(context.Background(), query, 10)
 			require.NoError(t, err)
-			_, err = service.LabelledSearch(query, []string{"guide"}, 10)
+			_, err = service.LabelledSearch(context.Background(), query, []string{"guide"}, 10)
 			require.NoError(t, err)
 		})
 	}
@@ -311,7 +312,7 @@ func TestLabelledSearch_ExactPhrase(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			results, err := service.LabelledSearch(tt.query, tt.labels, 10)
+			results, err := service.LabelledSearch(context.Background(), tt.query, tt.labels, 10)
 			require.NoError(t, err)
 			require.ElementsMatch(t, tt.want, labelledIDs(results))
 		})
@@ -327,10 +328,10 @@ func TestLabelledSearch_NothingSearchableBehavesLikeBlank(t *testing.T) {
 	service := phraseService(t, testSettings(), labelled("a", "guide"), labelled("b", "guide"), labelled("c", "reference"))
 
 	for _, labels := range [][]string{nil, {"guide"}} {
-		blank, err := service.LabelledSearch("", labels, 10)
+		blank, err := service.LabelledSearch(context.Background(), "", labels, 10)
 		require.NoError(t, err)
 		for _, query := range []string{`""`, `"..."`, `"*"`} {
-			results, err := service.LabelledSearch(query, labels, 10)
+			results, err := service.LabelledSearch(context.Background(), query, labels, 10)
 			require.NoError(t, err)
 			require.Equal(t, blank, results, "query %q with labels %v", query, labels)
 		}

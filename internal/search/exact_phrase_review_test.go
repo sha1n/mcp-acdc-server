@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -46,7 +47,7 @@ func TestSearch_SnippetMarksExactPhraseAcrossTypedSeparatorAsOneSpan(t *testing.
 		t.Run(separator, func(t *testing.T) {
 			service := phraseService(t, testSettings(), phraseChunk("doc", "Choose alpha"+separator+"beta here."))
 
-			results, err := service.Search(`"alpha beta"`, 10)
+			results, err := service.Search(context.Background(), `"alpha beta"`, 10)
 			require.NoError(t, err)
 			require.Len(t, results, 1)
 			spans := results[0].Snippet
@@ -106,7 +107,7 @@ func TestSearch_ExactPhraseInPath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
-			results, err := service.Search(tt.query, 50)
+			results, err := service.Search(context.Background(), tt.query, 50)
 			require.NoError(t, err)
 			got := []string{}
 			for _, result := range results {
@@ -183,7 +184,7 @@ func TestSearch_ExactPhraseKeepsCaseFoldOrbitsDistinct(t *testing.T) {
 func TestSearch_SnippetMarksFoldedMultibytePhraseExactly(t *testing.T) {
 	service := phraseService(t, testSettings(), phraseChunk("doc", "Πρόλογος 日本 ΣΣ τέλος ok."))
 
-	results, err := service.Search(`"σσ τέλος"`, 10)
+	results, err := service.Search(context.Background(), `"σσ τέλος"`, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	spans := results[0].Snippet
@@ -197,13 +198,13 @@ var nothingSearchableAfterQuotes = []string{`"" +`, `"..." -`, "“” ()", `+ "
 
 func TestSearch_NothingSearchableAroundDiscardedPhraseBehavesLikeBlank(t *testing.T) {
 	service := phraseService(t, testSettings(), phraseChunk("doc", "Anything + at - all ()."))
-	blank, err := service.Search("", 10)
+	blank, err := service.Search(context.Background(), "", 10)
 	require.NoError(t, err)
 
 	for _, query := range nothingSearchableAfterQuotes {
 		t.Run(query, func(t *testing.T) {
 			require.True(t, IsBlankQuery(query))
-			results, err := service.Search(query, 10)
+			results, err := service.Search(context.Background(), query, 10)
 			require.NoError(t, err)
 			require.Equal(t, blank, results)
 		})
@@ -219,10 +220,10 @@ func TestLabelledSearch_NothingSearchableAroundDiscardedPhraseIsLabelOnly(t *tes
 	service := phraseService(t, testSettings(), labelled("a", "guide"), labelled("b", "guide"), labelled("c", "reference"))
 
 	for _, labels := range [][]string{nil, {"guide"}} {
-		blank, err := service.LabelledSearch("", labels, 10)
+		blank, err := service.LabelledSearch(context.Background(), "", labels, 10)
 		require.NoError(t, err)
 		for _, query := range nothingSearchableAfterQuotes {
-			results, err := service.LabelledSearch(query, labels, 10)
+			results, err := service.LabelledSearch(context.Background(), query, labels, 10)
 			require.NoError(t, err)
 			require.Equal(t, blank, results, "query %q with labels %v", query, labels)
 		}

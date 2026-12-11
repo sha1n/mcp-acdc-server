@@ -48,7 +48,7 @@ type SearchResult struct {
 
 // Searcher indexes and searches document chunks.
 type Searcher interface {
-	Search(query string, candidateLimit int) ([]SearchResult, error)
+	Search(ctx context.Context, query string, candidateLimit int) ([]SearchResult, error)
 	Index(ctx context.Context, chunks <-chan domain.Chunk) error
 	Close()
 }
@@ -61,7 +61,7 @@ type BatchIndexer interface {
 
 type searchIndex interface {
 	BatchIndexer
-	Search(request *bleve.SearchRequest) (*bleve.SearchResult, error)
+	SearchInContext(ctx context.Context, request *bleve.SearchRequest) (*bleve.SearchResult, error)
 	Close() error
 	DocCount() (uint64, error)
 }
@@ -297,7 +297,7 @@ func buildMapping() mapping.IndexMapping {
 }
 
 // Search finds chunks matching query.
-func (s *Service) Search(queryStr string, candidateLimit int) ([]SearchResult, error) {
+func (s *Service) Search(ctx context.Context, queryStr string, candidateLimit int) ([]SearchResult, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -312,7 +312,7 @@ func (s *Service) Search(queryStr string, candidateLimit int) ([]SearchResult, e
 	searchRequest.IncludeLocations = true
 	searchRequest.SortBy(rankedSortOrder)
 
-	searchResult, err := s.index.Search(searchRequest)
+	searchResult, err := s.index.SearchInContext(ctx, searchRequest)
 	if err != nil {
 		return nil, fmt.Errorf("search failed: %w", err)
 	}

@@ -54,14 +54,18 @@ func (s *fakeSearcher) Index(_ context.Context, chunks <-chan domain.Chunk) erro
 	return s.indexErr
 }
 
-func (*fakeSearcher) Search(string, int) ([]search.SearchResult, error) { return nil, nil }
-func (s *fakeSearcher) Close()                                          { s.closeCalls++ }
+func (*fakeSearcher) Search(context.Context, string, int) ([]search.SearchResult, error) {
+	return nil, nil
+}
+func (s *fakeSearcher) Close() { s.closeCalls++ }
 
-func (*fakeSearcher) LabelledSearch(string, []string, int) ([]search.LabelledResult, error) {
+func (*fakeSearcher) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, error) {
 	return nil, nil
 }
 
-func (*fakeSearcher) Labels(string, int) ([]search.LabelCount, error) { return nil, nil }
+func (*fakeSearcher) Labels(context.Context, string, int) ([]search.LabelCount, error) {
+	return nil, nil
+}
 
 func TestIndexChunks_Success(t *testing.T) {
 	streamer := &fakeChunkStreamer{chunks: []domain.Chunk{{ID: "one"}}}

@@ -116,7 +116,7 @@ func (q goldenQuery) run(t *testing.T) {
 	t.Helper()
 
 	service := goldenService(t, q.corpora...)
-	results, err := service.Search(q.query, goldenCandidates)
+	results, err := service.Search(context.Background(), q.query, goldenCandidates)
 	require.NoError(t, err)
 	reportRanking(t, q.query, results)
 
@@ -359,7 +359,7 @@ func TestGolden_ContentBoostCannotOutweighAHeadingMatch(t *testing.T) {
 			settings.ContentBoost = boost
 			service := goldenServiceWith(t, settings, zeroConfigCorpus)
 
-			results, err := service.Search(query, goldenCandidates)
+			results, err := service.Search(context.Background(), query, goldenCandidates)
 			require.NoError(t, err)
 			reportRanking(t, query, results)
 			require.Equal(t, 1, rankOf(results, headingOnly), "heading match must lead at content_boost %g", boost)
@@ -425,7 +425,7 @@ func TestGolden_HeadingBoostInfluenceIsBounded(t *testing.T) {
 			settings.HeadingBoost = tt.boost
 			service := goldenServiceWith(t, settings, zeroConfigCorpus)
 
-			results, err := service.Search(query, goldenCandidates)
+			results, err := service.Search(context.Background(), query, goldenCandidates)
 			require.NoError(t, err)
 			reportRanking(t, query, results)
 			require.Equal(t, tt.wantHeading, rankOf(results, headingOnly), "heading-only document at heading_boost %g", tt.boost)
@@ -468,7 +468,7 @@ func TestGolden_FuzzinessPollutesThroughPathLabels(t *testing.T) {
 			service := goldenService(t, zeroConfigCorpus)
 			service.fuzziness = tt.fuzziness
 
-			results, err := service.Search(query, goldenCandidates)
+			results, err := service.Search(context.Background(), query, goldenCandidates)
 			require.NoError(t, err)
 			reportRanking(t, query, results)
 
@@ -564,7 +564,7 @@ func TestGolden_FuzzinessRecallProbes(t *testing.T) {
 					service := goldenService(t, zeroConfigCorpus)
 					service.fuzziness = setting.fuzziness
 
-					results, err := service.Search(tt.probe, goldenCandidates)
+					results, err := service.Search(context.Background(), tt.probe, goldenCandidates)
 					require.NoError(t, err)
 					reportRanking(t, tt.probe, results)
 
@@ -592,7 +592,7 @@ func fieldClauseCandidates(t *testing.T, service *Service, field, queryStr strin
 	request := bleve.NewSearchRequest(clause)
 	request.Size = 100
 
-	result, err := service.index.Search(request)
+	result, err := service.index.SearchInContext(context.Background(), request)
 	require.NoError(t, err)
 	return len(result.Hits)
 }

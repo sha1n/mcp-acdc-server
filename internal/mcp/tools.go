@@ -105,7 +105,7 @@ func NewSearchToolHandler(logger *slog.Logger, searchService search.Searcher, re
 			return nil, nil, errEmptyQuery
 		}
 
-		selected, err := fillSearchPage(searchService, args.Query, settings.ResultMode, settings.MaxResults)
+		selected, err := fillSearchPage(ctx, searchService, args.Query, settings.ResultMode, settings.MaxResults)
 		if err != nil {
 			logger.ErrorContext(ctx, "Search failed", "query", args.Query, "error", err)
 			return nil, nil, err

@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -272,10 +273,10 @@ func TestLabelledSearch_MarkdownSnippetsKeepSearchRanking(t *testing.T) {
 
 	for _, query := range []string{"docker", "deploy", "docker deploy", "stack"} {
 		t.Run(query, func(t *testing.T) {
-			plain, err := service.Search(query, 100)
+			plain, err := service.Search(context.Background(), query, 100)
 			require.NoError(t, err)
 
-			got, err := service.LabelledSearch(query, nil, 100)
+			got, err := service.LabelledSearch(context.Background(), query, nil, 100)
 			require.NoError(t, err)
 			require.Len(t, got, len(plain))
 			for i := range plain {

@@ -77,7 +77,7 @@ func BenchmarkSearch_ShortPhraseOverOversizedBlock(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
-				results, err := service.Search(`"00 00 00 00"`, 10)
+				results, err := service.Search(context.Background(), `"00 00 00 00"`, 10)
 				require.NoError(b, err)
 				require.NotEmpty(b, results)
 			}
