@@ -1,12 +1,35 @@
 package search
 
 import (
+	"context"
 	"strings"
 	"unicode"
 
 	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/search/query"
 )
+
+// ValidateQuery returns the context's error when ctx is done, else reports
+// whether raw is blank: it has nothing to search for. A query is blank when it
+// is empty or whitespace, or it holds quotes and neither its exact phrases nor
+// the text around them has a letter or digit. A quote-free query is blank only
+// when it is empty or whitespace, and the match-all query "*" is never blank.
+// Search and LabelledSearch treat a blank query like an empty one.
+func ValidateQuery(ctx context.Context, raw string) (blank bool, err error) {
+	parsed, err := validateAndParseQuery(ctx, raw)
+	if err != nil {
+		return false, err
+	}
+	return parsed.blank(), nil
+}
+
+// validateAndParseQuery checks the context, then parses the query once.
+func validateAndParseQuery(ctx context.Context, raw string) (parsedQuery, error) {
+	if err := ctx.Err(); err != nil {
+		return parsedQuery{}, err
+	}
+	return parseQuery(raw), nil
+}
 
 // parsedQuery is a query string split into its exact phrases and the unquoted
 // text around them. Every search parses its query once and derives the blank
@@ -23,15 +46,6 @@ type parsedQuery struct {
 // "*" is not blank.
 func (p parsedQuery) blank() bool {
 	return len(p.phrases) == 0 && strings.TrimSpace(p.text) == ""
-}
-
-// IsBlankQuery reports whether queryStr has nothing to search for: it is
-// empty or whitespace, or it holds quotes and neither its exact phrases nor
-// the text around them has a letter or digit. A quote-free query is blank only
-// when it is empty or whitespace, and the match-all query "*" is never blank.
-// Search and LabelledSearch treat a blank query like an empty one.
-func IsBlankQuery(queryStr string) bool {
-	return parseQuery(queryStr).blank()
 }
 
 func isQuote(r rune) bool {

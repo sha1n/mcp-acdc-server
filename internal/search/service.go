@@ -70,12 +70,8 @@ type searchIndex interface {
 type Service struct {
 	mu       sync.RWMutex
 	settings config.SearchSettings
-	// fuzziness resolves the edit distance applied to a field's match clause.
-	// A field rather than a direct call so tests can measure the ranking model
-	// at other settings without exporting anything.
-	fuzziness func(field string) int
-	index     searchIndex
-	indexDir  string
+	index    searchIndex
+	indexDir string
 }
 
 // Ensure Service implements Searcher
@@ -83,10 +79,7 @@ var _ Searcher = (*Service)(nil)
 
 // NewService creates a new search service
 func NewService(settings config.SearchSettings) *Service {
-	return &Service{
-		settings:  settings,
-		fuzziness: fieldFuzziness,
-	}
+	return &Service{settings: settings}
 }
 
 // Index rebuilds the index from a stream of chunks.
@@ -298,14 +291,22 @@ func buildMapping() mapping.IndexMapping {
 
 // Search finds chunks matching query.
 func (s *Service) Search(ctx context.Context, queryStr string, candidateLimit int) ([]SearchResult, error) {
+	parsed, err := validateAndParseQuery(ctx, queryStr)
+	if err != nil {
+		return nil, err
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	// The context may have ended while waiting behind an index rebuild.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if s.index == nil {
 		return []SearchResult{}, nil
 	}
 
-	parsed := parseQuery(queryStr)
 	searchRequest := bleve.NewSearchRequest(s.parsedTextQuery(parsed))
 	searchRequest.Size = s.resultLimit(candidateLimit)
 	searchRequest.Fields = []string{"*"}
@@ -315,6 +316,11 @@ func (s *Service) Search(ctx context.Context, queryStr string, candidateLimit in
 	searchResult, err := s.index.SearchInContext(ctx, searchRequest)
 	if err != nil {
 		return nil, fmt.Errorf("search failed: %w", err)
+	}
+	// Bleve polls the context only during collection, so a search can succeed
+	// after its caller has gone.
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	results := make([]SearchResult, 0, len(searchResult.Hits))
@@ -336,7 +342,16 @@ func (s *Service) Search(ctx context.Context, queryStr string, candidateLimit in
 			Content:     markdown,
 		})
 	}
+	return unlessDone(ctx, results)
+}
 
+// unlessDone returns results only while ctx is live, so work done after the
+// last context check never publishes a result to a caller that has gone.
+func unlessDone[T any](ctx context.Context, results T) (T, error) {
+	if err := ctx.Err(); err != nil {
+		var zero T
+		return zero, err
+	}
 	return results, nil
 }
 
@@ -360,7 +375,7 @@ func (s *Service) boostedFieldQueries(queryStr string) []query.Query {
 	fields := s.boostedFields()
 	queries := make([]query.Query, 0, len(fields))
 	for _, f := range fields {
-		queries = append(queries, fieldQuery(queryStr, f.name, f.boost, s.fuzziness(f.name)))
+		queries = append(queries, fieldQuery(queryStr, f.name, f.boost))
 	}
 	return queries
 }
@@ -389,29 +404,11 @@ func (s *Service) boostedFields() []boostedField {
 	return boosted
 }
 
-func fieldQuery(queryStr, field string, boost float64, fuzziness int) *query.MatchQuery {
+func fieldQuery(queryStr, field string, boost float64) *query.MatchQuery {
 	fieldQuery := bleve.NewMatchQuery(queryStr)
 	fieldQuery.SetField(field)
-	fieldQuery.SetFuzziness(fuzziness)
 	fieldQuery.SetBoost(boost)
 	return fieldQuery
-}
-
-// fieldFuzziness returns the edit distance applied to a field's match clause.
-//
-// path_labels is matched exactly. It holds a small vocabulary of short path
-// segments, and unlike every other field its terms are duplicated nowhere
-// else — heading text is also indexed as content, but a path label comes from
-// the file path alone. Nearly every segment therefore has a neighbour within
-// one edit, and fuzzing the field retrieves documents on terms they do not
-// contain: the label "readme" stems to one edit from a query for "readiness",
-// which filled ranks 2 through 5 of the result page with README chunks that
-// never mention it.
-func fieldFuzziness(field string) int {
-	if field == domain.FieldPathLabels {
-		return 0
-	}
-	return 1
 }
 
 func fieldString(fields map[string]interface{}, field string) string {

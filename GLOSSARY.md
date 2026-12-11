@@ -131,11 +131,11 @@ One **chunk** returned by a search, identified by its **chunk URI**.
 _Avoid_: Hit, citation, chunk citation, reference
 
 **Match**:
-An occurrence, in one searchable field of a **chunk**, of a query term after stemming and typo tolerance, or of an **exact phrase**. A term match need not contain the term exactly as typed. A **snippet** marks only the matches in the chunk's text.
+An occurrence, in one searchable field of a **chunk**, of a query term after stemming, or of an **exact phrase**. A term match need not contain the term exactly as typed. A **snippet** marks only the matches in the chunk's text.
 _Avoid_: Hit
 
 **Exact phrase**:
-Words in a search query between double quotes. Every **search result** must contain each exact phrase in one searchable field of its **chunk**, with the words in the same order and next to each other; in Markdown content, they must also be inside one block, table cell or table row. Case is ignored, punctuation separates words, and there is no stemming or typo tolerance. A single quoted word is an exact phrase of one word. Unquoted words in the same query only affect ranking.
+Words in a search query between double quotes. Every **search result** must contain each exact phrase in one searchable field of its **chunk**, with the words in the same order and next to each other. In Markdown content, a phrase never crosses a block, table cell or table row boundary. Case is ignored, punctuation separates words, and there is no stemming. A single quoted word is an exact phrase of one word. Unquoted words in the same query only affect ranking.
 _Avoid_: Exact match, quoted search, phrase query
 
 **Snippet**:

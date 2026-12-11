@@ -33,8 +33,16 @@ func fillSearchPage(ctx context.Context, searcher search.Searcher, query string,
 	window := limit * candidateMultiplier
 
 	for retrieval := 1; ; retrieval++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		results, err := searcher.Search(ctx, query, window)
 		if err != nil {
+			return nil, err
+		}
+		// A retrieval can succeed after its caller has gone; its results must
+		// not be published.
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 
@@ -43,6 +51,9 @@ func fillSearchPage(ctx context.Context, searcher search.Searcher, query string,
 		// window cannot add anything. Comparisons are >=, not ==, so a
 		// non-positive limit terminates on the first retrieval.
 		if len(selected) >= limit || len(results) < window || retrieval >= maxCandidateRetrievals {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			return selected, nil
 		}
 

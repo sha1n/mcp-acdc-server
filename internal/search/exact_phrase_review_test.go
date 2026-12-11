@@ -203,7 +203,7 @@ func TestSearch_NothingSearchableAroundDiscardedPhraseBehavesLikeBlank(t *testin
 
 	for _, query := range nothingSearchableAfterQuotes {
 		t.Run(query, func(t *testing.T) {
-			require.True(t, IsBlankQuery(query))
+			require.True(t, validatedBlank(t, query))
 			results, err := service.Search(context.Background(), query, 10)
 			require.NoError(t, err)
 			require.Equal(t, blank, results)
@@ -262,8 +262,8 @@ func TestTextQuery_QuoteFreeQueryIsUnchanged(t *testing.T) {
 
 // A quote-free query of punctuation only is not blank today; it stays a
 // searchable query, unlike the same punctuation next to a discarded phrase.
-func TestIsBlankQuery_QuoteFreePunctuationIsUnchanged(t *testing.T) {
+func TestValidateQuery_QuoteFreePunctuationIsNotBlank(t *testing.T) {
 	for _, queryStr := range []string{"+", "-", "()", "+ -"} {
-		require.False(t, IsBlankQuery(queryStr), "query %q", queryStr)
+		require.False(t, validatedBlank(t, queryStr), "query %q", queryStr)
 	}
 }

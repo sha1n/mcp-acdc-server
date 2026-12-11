@@ -74,39 +74,26 @@ Zeroing any subset of the five remains supported.
 
 ### How closely a query has to match
 
-Four of the five indexed fields tolerate a single-character difference between a query term and
-an indexed term, so a mistyped `authentcation` still finds the authentication page. `path_labels`
-does not: it is matched exactly.
+An unquoted query term matches an indexed term when both reduce to the same stem under the English
+analyzer, in any of the five indexed fields. Plural and tense differences are therefore handled:
+`configure` matches `configured` and `configuring`, and `running` matches `run`. Nothing else is
+bridged: a misspelling such as `authentcation` does not find `authentication`, there is no prefix
+matching (`config` does not match `configuration`), and spelling variants such as `authorisation`
+and `authorization` do not match each other.
 
-The asymmetry is deliberate. Path labels are a small vocabulary of short path segments, and they
-are the only field whose terms appear nowhere else in the index — heading text is also indexed as
-content, but a path label comes from the document path alone. Nearly every segment therefore has a
-neighbour within one edit, so tolerating differences there retrieves documents on words they do
-not contain: a query for `readiness` matched the path label `readme` and filled ranks 2 through 5
-of the result list with README chunks that never mention it.
+There is no typo tolerance. The server's clients are AI agents, which rarely mistype, and matching
+within an edit distance dominated the cost of a query: on 2,870 chunks it made a seven-word query
+about five times slower, and a long query about twenty-five times slower and heavier. It also
+retrieved documents on words they do not contain. A query has no size limit; a long query is
+searched like any other.
 
-Tolerance is narrow, and it applies to *stems* rather than to the words you typed — the English
-analyzer reduces both the query term and the indexed term before they are compared. How much a
-given misspelling gets rescued therefore depends on whether it still stems. `authentcation`
-finds the authentication page and `cheksums` finds the checksums section, but `deploymnet` does
-not find `deployment`: it fails to stem at all, which leaves it four edits from that word's
-`deploy` stem rather than the one edit the raw spellings suggest. Bleve measures plain
-Levenshtein distance, so swapping two adjacent characters costs two edits, not one. Nor does
-this tolerance bridge spelling variants such as `authorisation` against `authorization`. Plural
-and tense differences are handled by the analyzer before matching, not by this tolerance at all.
-
-Two alternatives were measured and rejected. A minimum matching prefix does not help: the terms
-that collide here already share their first four characters. Bleve's automatic mode is worse — it
-raises the tolerance to two characters for any term longer than five, which widens exactly the
-problem described above.
-
-None of this applies to an exact phrase — words between double quotes, such as `"double quotes"`.
-A phrase is matched word for word: no stemming and no typo tolerance, so `"double quotes"` does
+Exact phrases are stricter still — words between double quotes, such as `"double quotes"`.
+A phrase is matched word for word, without stemming, so `"double quotes"` does
 not match "double quote"; stop words are kept, so `"cats and dogs"` does not match "cats or
 dogs". Case is ignored, and every character that is not a letter or digit separates words, so
 `"node.js"`, `"node js"` and `"node-js"` match each other. The words must appear in the same
-order, next to each other, inside one field of one chunk. In Markdown content, they must also be
-inside one block, table cell or table row. The path labels field reads the whole source path
+order, next to each other, inside one field of one chunk. In Markdown content, a phrase never crosses a block, table cell or
+table row boundary. The path labels field reads the whole source path
 without its extension, so a phrase may span path segments: `"docs rate limiting"` matches
 `docs/rate-limiting.md`. Phrases are scored with the same per-field boosts as other terms, and a field
 whose boost is `0` is skipped for phrases too. Straight (`"`) and curly (`“` `”`) double quotes

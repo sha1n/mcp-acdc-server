@@ -37,7 +37,7 @@ type textRange struct {
 // snippetSpans cuts the plain-text projection of a chunk's markdown around
 // its densest run of content-field hits. The content field indexes that same
 // projection, so its term locations are offsets into the projection's text and
-// follow its analyzer (stemming, fuzziness) exactly. The exact content field
+// follow its analyzer (stemming) exactly. The exact content field
 // indexes the same projection too; each occurrence of a whole phrase in it
 // becomes one hit, including the punctuation between its words. Without hits
 // it shows the start of the projection, or the title when the projection is

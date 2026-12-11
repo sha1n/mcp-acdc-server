@@ -104,7 +104,7 @@ The search state lives in the URL, so a search can be bookmarked or shared:
 
 A chunk's labels are the union of its document's [path labels](authoring-resources.md#path-labels) and its frontmatter `keywords`: each whole value is trimmed and lower-cased, empty values are dropped, and duplicates are removed. A document at `guides/docker-setup.md` with `keywords: [Containers]` carries `guides`, `docker`, `setup`, and `containers`. Each keyword is one label, taken whole: `keywords: ["on call"]` gives the single label `on call`, not `on` and `call`.
 
-- Label filters are exact, case-insensitive matches. They are not stemmed and not fuzzy.
+- Label filters are exact, case-insensitive matches. They are not stemmed.
 - Several label filters are combined with **AND**: a result must carry every selected label.
 - A label filter narrows a text search without changing its scores or its order.
 - Labels without a text query list every chunk carrying all selected labels, in document order (by document URI, then line), with a score of `0`.

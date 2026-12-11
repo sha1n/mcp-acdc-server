@@ -78,15 +78,22 @@ type LabelCount struct {
 // With label filters and no query it returns the matching chunks in document
 // order, unranked.
 func (s *Service) LabelledSearch(ctx context.Context, queryStr string, labels []string, limit int) ([]LabelledResult, error) {
-	parsed := parseQuery(strings.TrimSpace(queryStr))
+	parsed, err := validateAndParseQuery(ctx, queryStr)
+	if err != nil {
+		return nil, err
+	}
 	labels = domain.Labels(labels, nil)
 	if parsed.blank() && len(labels) == 0 {
-		return []LabelledResult{}, nil
+		return unlessDone(ctx, []LabelledResult{})
 	}
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	// The context may have ended while waiting behind an index rebuild.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if s.index == nil {
 		return []LabelledResult{}, nil
 	}
@@ -97,13 +104,16 @@ func (s *Service) LabelledSearch(ctx context.Context, queryStr string, labels []
 	if err != nil {
 		return nil, fmt.Errorf("labelled search failed: %w", err)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	scored := !parsed.blank()
 	results := make([]LabelledResult, 0, len(searchResult.Hits))
 	for _, hit := range searchResult.Hits {
 		results = append(results, labelledResult(hit, parsed.terms, scored))
 	}
-	return results, nil
+	return unlessDone(ctx, results)
 }
 
 // labelledSearchRequest filters at boost 0 so that a text query scores and
@@ -166,10 +176,17 @@ func nonNilStrings(values []string) []string {
 
 // Labels lists indexed labels starting with prefix, most used first.
 func (s *Service) Labels(ctx context.Context, prefix string, limit int) ([]LabelCount, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	prefix = strings.ToLower(strings.TrimSpace(prefix))
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	if s.index == nil {
 		return []LabelCount{}, nil
@@ -190,7 +207,7 @@ func (s *Service) Labels(ctx context.Context, prefix string, limit int) ([]Label
 	if err != nil {
 		return nil, fmt.Errorf("label listing failed: %w", err)
 	}
-	return labelCounts(searchResult.Facets[labelsField], prefix, limit), nil
+	return unlessDone(ctx, labelCounts(searchResult.Facets[labelsField], prefix, limit))
 }
 
 // labelCounts keeps the facet terms starting with prefix. A prefix query

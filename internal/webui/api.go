@@ -140,7 +140,7 @@ func (h *apiHandler) labels(r *http.Request) (any, error) {
 	for _, c := range counts {
 		labels = append(labels, labelCount{Name: c.Name, Count: c.Count})
 	}
-	return labelsResponse{Labels: labels}, nil
+	return unlessCancelled(r, labelsResponse{Labels: labels})
 }
 
 func (h *apiHandler) search(r *http.Request) (any, error) {
@@ -156,7 +156,7 @@ func (h *apiHandler) search(r *http.Request) (any, error) {
 		Results: []searchResult{},
 	}
 	if response.Query == "" && len(response.Labels) == 0 {
-		return response, nil
+		return unlessCancelled(r, response)
 	}
 	results, err := h.backend.LabelledSearch(r.Context(), response.Query, response.Labels, limit)
 	if err != nil {
@@ -168,7 +168,17 @@ func (h *apiHandler) search(r *http.Request) (any, error) {
 		}
 	}
 	response.Total = len(response.Results)
-	return response, nil
+	return unlessCancelled(r, response)
+}
+
+// unlessCancelled withholds a successful response once the request is
+// cancelled: the backend and document snapshot may finish their work after
+// the client has gone, and a 200 must not report a result nobody waited for.
+func unlessCancelled(r *http.Request, body any) (any, error) {
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+	return body, nil
 }
 
 func (h *apiHandler) document(r *http.Request) (any, error) {
@@ -269,6 +279,10 @@ func (h *apiHandler) toAPIError(r *http.Request, err error) apiError {
 	}
 	if errors.Is(err, ErrDocumentNotFound) {
 		return errDocumentNotFound
+	}
+	if r.Context().Err() != nil {
+		h.logger.Info("Web UI API request cancelled", "path", r.URL.Path, "error", err)
+		return errInternal
 	}
 	h.logger.Error("Web UI API request failed", "path", r.URL.Path, "error", err)
 	return errInternal

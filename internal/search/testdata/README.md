@@ -27,11 +27,12 @@ turns a measurement into a tautology that still passes:
   writes the word; `corpus/docs/troubleshooting.md` mentions one dashboard in
   passing. The pair isolates `keywords` against `content`.
 - `README.md`'s path label `readme` must stay within one edit distance of the
-  query `readiness`; the golden cases that measure fuzzy matching through
-  `path_labels` depend on that stem overlap.
-- No corpus document may match the negative-control probes `deploymnet` or
-  `authorisation`; the golden cases that pin what edit-distance-1 matching
-  does *not* rescue depend on both terms coming back empty.
+  query `readiness`; the golden case that pins the README as absent for that
+  query measures that matching is stemming-only and depends on that near-miss.
+- The probes `authentcation`, `compation` and `cheksums` must each stem to one
+  edit from a corpus term, and no corpus document may match them or the probes
+  `deploymnet` and `authorisation` exactly; the golden cases that pin that a
+  near-miss retrieves nothing depend on both properties.
 
 Adding documents is safe. Removing or renaming one of the above needs the
 matching golden case updated in the same change.

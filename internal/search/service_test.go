@@ -170,7 +170,7 @@ func TestSearch_AccuracyAndCandidateLimit(t *testing.T) {
 		{ID: "three", SourceID: "source", SourceURI: "acdc://source", ChunkURI: "acdc://source#three", Content: "Third configuration"},
 	})
 
-	for _, query := range []string{"search", "serch", "*"} {
+	for _, query := range []string{"search", "*"} {
 		results, err := service.Search(context.Background(), query, 0)
 		require.NoError(t, err)
 		if query == "*" {
@@ -179,7 +179,10 @@ func TestSearch_AccuracyAndCandidateLimit(t *testing.T) {
 			require.NotEmpty(t, results)
 		}
 	}
-	results, err := service.Search(context.Background(), "configuration", 1)
+	results, err := service.Search(context.Background(), "serch", 0)
+	require.NoError(t, err)
+	require.Empty(t, results, "serch is one edit from search; matching is stemming-only")
+	results, err = service.Search(context.Background(), "configuration", 1)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	results, err = service.Search(context.Background(), "*", -1)
