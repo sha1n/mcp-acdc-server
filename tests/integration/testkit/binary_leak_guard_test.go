@@ -839,6 +839,32 @@ func TestLeakGuard_ReportsNothingWhenASuccessorLocksAfterItsWaiterLetGo(t *testi
 	successor.requireAlive(t, deadline)
 }
 
+// The timeout probe of a completed release reports the release and leaves
+// the path untried, so a successor holding it is not mistaken for the holder.
+func TestLeakGuard_ProbeOfACompletedReleaseIgnoresASuccessorOnThePath(t *testing.T) {
+	deadline := time.Now().Add(guardTestBudget)
+	d := newGuardDirs(t)
+	d.createLockFile(t)
+	release := awaitRelease(d.lockPath, nil, nil)
+	select {
+	case <-release.done:
+	case <-time.After(time.Until(deadline)):
+		require.FailNow(t, "the waiter did not take the free lock")
+	}
+	require.NoError(t, release.err)
+	successor := startFakeSharedServer(t, deadline, d.lockPath, "--successor")
+	heldBySuccessor, err := lockHeld(d.lockPath)
+	require.NoError(t, err)
+	require.True(t, heldBySuccessor, "the successor does not hold the lock path")
+
+	held, released, err := release.lockHeld(d.lockPath)
+
+	require.NoError(t, err)
+	assert.True(t, released, "the probe did not report the completed release")
+	assert.False(t, held, "the probe reported the successor's lock as the holder's")
+	successor.requireAlive(t, deadline)
+}
+
 // A held lock is a live server: a logged pid that cannot be proven to be it
 // is never signalled, and the server is reported, since it is still alive.
 func TestCheckSharedServerLeaks_ReportsWithoutSignallingAHeldLockItCannotAttribute(t *testing.T) {
