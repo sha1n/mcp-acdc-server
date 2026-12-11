@@ -151,40 +151,112 @@ func (b hitsBackend) LabelledSearch(ctx context.Context, query string, labels []
 	return []search.LabelledResult{widgetHit}, nil
 }
 
-// cancelThenFailBackend cancels the request context and then fails with an
-// unrelated error. Cancellation must win over that failure.
+// cancelThenFailBackend cancels the request context and then fails with err.
+// Cancellation must win over that failure, whatever it is.
 type cancelThenFailBackend struct {
 	cancel context.CancelFunc
+	err    error
 }
 
 var errIndexUnavailable = errors.New("index unavailable")
 
 func (b *cancelThenFailBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, error) {
 	b.cancel()
-	return nil, errIndexUnavailable
+	return nil, b.err
 }
 
 func (b *cancelThenFailBackend) Labels(context.Context, string, int) ([]search.LabelCount, error) {
 	b.cancel()
-	return nil, errIndexUnavailable
+	return nil, b.err
+}
+
+var cancelBoundaryTargets = []string{
+	"/api/v1/search?q=widget",
+	"/api/v1/search?label=docs",
+	"/api/v1/labels",
+	"/api/v1/labels?q=do",
+}
+
+// requireCancellationCause asserts that the cancellation record reports the
+// context error rather than the failure that followed the cancellation.
+func requireCancellationCause(t *testing.T, records []slogtext.Record, unrelated string) {
+	t.Helper()
+	cancelled := slogtext.Filter(records, slogtext.Record{"level": "INFO", "msg": "Web UI API request cancelled"})
+	require.Len(t, cancelled, 1)
+	require.Contains(t, cancelled[0]["error"], context.Canceled.Error())
+	require.NotContains(t, cancelled[0]["error"], unrelated)
 }
 
 func TestAPI_CancelledDuringFailingBackendCallIsLoggedAsCancelled(t *testing.T) {
-	targets := []string{
-		"/api/v1/search?q=widget",
-		"/api/v1/search?label=docs",
-		"/api/v1/labels",
-		"/api/v1/labels?q=do",
-	}
-	for _, target := range targets {
+	for _, target := range cancelBoundaryTargets {
 		t.Run(target, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			req := httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx)
 
-			rec, records := serveLogged(t, &cancelThenFailBackend{cancel: cancel}, req)
+			rec, records := serveLogged(t, &cancelThenFailBackend{cancel: cancel, err: errIndexUnavailable}, req)
 
 			requireCancelledAPIResponse(t, rec, records)
+			requireCancellationCause(t, records, errIndexUnavailable.Error())
+		})
+	}
+}
+
+func TestAPI_CancelledDuringBackendCallFailingWithRecognisedErrorIsLoggedAsCancelled(t *testing.T) {
+	for _, target := range cancelBoundaryTargets {
+		t.Run(target, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			req := httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx)
+
+			rec, records := serveLogged(t, &cancelThenFailBackend{cancel: cancel, err: webui.ErrDocumentNotFound}, req)
+
+			requireCancelledAPIResponse(t, rec, records)
+			requireCancellationCause(t, records, webui.ErrDocumentNotFound.Error())
+		})
+	}
+}
+
+// failingCancellingSnapshot cancels the request context while a search hit's
+// document is read, and then fails the read with err.
+type failingCancellingSnapshot struct {
+	webui.DocumentSnapshot
+	cancel context.CancelFunc
+	err    error
+}
+
+func (s failingCancellingSnapshot) Document(string) (webui.Document, error) {
+	s.cancel()
+	return webui.Document{}, s.err
+}
+
+type failingCancellingReader struct {
+	*fakeReader
+	cancel context.CancelFunc
+	err    error
+}
+
+func (r *failingCancellingReader) Snapshot(ctx context.Context) webui.DocumentSnapshot {
+	return failingCancellingSnapshot{DocumentSnapshot: r.fakeReader.Snapshot(ctx), cancel: r.cancel, err: r.err}
+}
+
+func TestAPI_CancelledWhilePresentingSearchHitsWithFailingReadIsLoggedAsCancelled(t *testing.T) {
+	cases := map[string]error{
+		"ordinary error":   errIndexUnavailable,
+		"recognised error": webui.ErrDocumentNotFound,
+	}
+	for name, readErr := range cases {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			reader := &failingCancellingReader{fakeReader: newFakeReader(), cancel: cancel, err: readErr}
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/search?q=widget", nil).WithContext(ctx)
+
+			rec, records := serveLoggedWithReader(t, hitsBackend{contextBackend: &contextBackend{}}, reader, req)
+
+			require.Equal(t, 1, reader.snapshots, "precondition: the hits reached presentation")
+			requireCancelledAPIResponse(t, rec, records)
+			requireCancellationCause(t, records, readErr.Error())
 		})
 	}
 }
