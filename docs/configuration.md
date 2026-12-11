@@ -100,6 +100,18 @@ that collide here already share their first four characters. Bleve's automatic m
 raises the tolerance to two characters for any term longer than five, which widens exactly the
 problem described above.
 
+None of this applies to an exact phrase — words between double quotes, such as `"double quotes"`.
+A phrase is matched word for word: no stemming and no typo tolerance, so `"double quotes"` does
+not match "double quote"; stop words are kept, so `"cats and dogs"` does not match "cats or
+dogs". Case is ignored, and every character that is not a letter or digit separates words, so
+`"node.js"`, `"node js"` and `"node-js"` match each other. The words must appear in the same
+order, next to each other, inside one field of one chunk. In Markdown content, they must also be
+inside one block, table cell or table row. The path labels field reads the whole source path
+without its extension, so a phrase may span path segments: `"docs rate limiting"` matches
+`docs/rate-limiting.md`. Phrases are scored with the same per-field boosts as other terms, and a field
+whose boost is `0` is skipped for phrases too. Straight (`"`) and curly (`“` `”`) double quotes
+are both recognised; no other character has a special meaning in a query.
+
 ### How much of a query has to match
 
 A document is retrieved when it matches **any one** term of the query. Ordering the rest is left to
@@ -114,6 +126,13 @@ They can almost never hold a whole query, so requiring every term silently remov
 the ranking and leaves the document body as the only field that can still match. Measured across
 21 queries on two corpora, that changed the leading result on eight and improved none; on a small
 documentation set it made ordinary multi-word queries return nothing at all.
+
+Exact phrases are the exception: each one is required. In `look for "double quotes" and only
+them`, only chunks containing "double quotes" are retrieved, and the unquoted words only rank
+them. Several phrases in one query must all match. A single quoted word is a one-word phrase.
+Malformed quotes are never an error: an unterminated quote is ignored and the rest of the query
+is treated as unquoted words, and empty quotes are dropped. A query left with nothing to search
+is treated as a blank query.
 
 ### Where the index lives
 

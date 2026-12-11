@@ -277,6 +277,15 @@ func buildMapping() mapping.IndexMapping {
 	} {
 		chunkMapping.AddFieldMappingsAt(field, searchableText)
 	}
+	for _, field := range []string{
+		domain.FieldSourceTitle,
+		domain.FieldHeadingPath,
+		domain.FieldKeywords,
+	} {
+		chunkMapping.AddFieldMappingsAt(field, exactTextMapping(exactFields[field], exactAnalyzerName))
+	}
+	chunkMapping.AddFieldMappingsAt(domain.FieldPathLabelsExact, exactTextMapping(domain.FieldPathLabelsExact, exactAnalyzerName))
+	chunkMapping.AddFieldMappingsAt(domain.FieldContentExact, exactTextMapping(domain.FieldContentExact, exactContentAnalyzerName))
 	chunkMapping.AddFieldMappingsAt(domain.FieldContent, searchableBody)
 	chunkMapping.AddFieldMappingsAt(markdownField, storedMarkdown)
 	chunkMapping.AddFieldMappingsAt(domain.FieldStartLine, lineNumber)
@@ -296,7 +305,8 @@ func (s *Service) Search(queryStr string, candidateLimit int) ([]SearchResult, e
 		return []SearchResult{}, nil
 	}
 
-	searchRequest := bleve.NewSearchRequest(s.textQuery(queryStr))
+	parsed := parseQuery(queryStr)
+	searchRequest := bleve.NewSearchRequest(s.parsedTextQuery(parsed))
 	searchRequest.Size = s.resultLimit(candidateLimit)
 	searchRequest.Fields = []string{"*"}
 	searchRequest.IncludeLocations = true
@@ -322,7 +332,7 @@ func (s *Service) Search(queryStr string, candidateLimit int) ([]SearchResult, e
 			StartLine:   fieldInt(hit.Fields, domain.FieldStartLine),
 			EndLine:     fieldInt(hit.Fields, domain.FieldEndLine),
 			Score:       hit.Score,
-			Snippet:     snippetSpans(hit.Locations, markdown, title),
+			Snippet:     snippetSpans(hit.Locations, parsed.terms, markdown, title),
 			Content:     markdown,
 		})
 	}
@@ -339,14 +349,6 @@ func (s *Service) resultLimit(limit int) int {
 	return s.settings.MaxResults
 }
 
-// textQuery matches queryStr across the boosted fields, or every chunk for "*".
-func (s *Service) textQuery(queryStr string) query.Query {
-	if queryStr == "*" {
-		return bleve.NewMatchAllQuery()
-	}
-	return bleve.NewDisjunctionQuery(s.boostedFieldQueries(queryStr)...)
-}
-
 // boostedFieldQueries builds one match clause per field carrying a positive boost.
 // Bleve's boost only scales a matching clause's score contribution — it does not
 // stop the clause from matching — so a field configured at boost 0 is omitted
@@ -355,25 +357,36 @@ func (s *Service) textQuery(queryStr string) query.Query {
 // boost would feed a negative weight into bleve's sumOfSquaredWeights,
 // producing a NaN queryNorm and NaN scores for every clause, not just its own.
 func (s *Service) boostedFieldQueries(queryStr string) []query.Query {
-	fields := []struct {
-		name  string
-		boost float64
-	}{
+	fields := s.boostedFields()
+	queries := make([]query.Query, 0, len(fields))
+	for _, f := range fields {
+		queries = append(queries, fieldQuery(queryStr, f.name, f.boost, s.fuzziness(f.name)))
+	}
+	return queries
+}
+
+type boostedField struct {
+	name  string
+	boost float64
+}
+
+// boostedFields lists the searchable fields in clause order, without those
+// whose boost is not positive.
+func (s *Service) boostedFields() []boostedField {
+	fields := []boostedField{
 		{domain.FieldKeywords, s.settings.KeywordsBoost},
 		{domain.FieldHeadingPath, s.settings.HeadingBoost},
 		{domain.FieldSourceTitle, s.settings.TitleBoost},
 		{domain.FieldPathLabels, s.settings.PathBoost},
 		{domain.FieldContent, s.settings.ContentBoost},
 	}
-
-	queries := make([]query.Query, 0, len(fields))
+	boosted := fields[:0]
 	for _, f := range fields {
-		if f.boost <= 0 {
-			continue
+		if f.boost > 0 {
+			boosted = append(boosted, f)
 		}
-		queries = append(queries, fieldQuery(queryStr, f.name, f.boost, s.fuzziness(f.name)))
 	}
-	return queries
+	return boosted
 }
 
 func fieldQuery(queryStr, field string, boost float64, fuzziness int) *query.MatchQuery {

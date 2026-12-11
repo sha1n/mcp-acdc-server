@@ -264,6 +264,7 @@ ACDC implements several features to improve search accuracy for both humans and 
 
 - **Stemming**: Powered by the English analyzer, it matches different word forms (e.g., "searching" matches "search").
 - **Fuzzy Matching**: Tolerates minor typos (e.g., "resouce" matches "resource") in every field except path labels. Query terms are matched against path labels after the same English analysis, but without typo tolerance. A label filter, by contrast, matches whole normalized label values.
+- **Exact Phrases**: Words between double quotes (e.g., `"double quotes"`) must appear in every result, in order and next to each other, ignoring case, without stemming or typo tolerance. Every character that is not a letter or digit separates words, so `"node.js"` matches "node js". Unquoted words in the same query only affect ranking. See [How much of a query has to match](configuration.md#how-much-of-a-query-has-to-match).
 - **Snippets**: For agents, we provide contextual snippets around the match to help them reason about relevance without reading the whole document.
 
 ### Example

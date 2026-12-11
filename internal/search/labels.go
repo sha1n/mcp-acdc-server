@@ -32,12 +32,23 @@ type indexedChunk struct {
 	domain.Chunk
 	Labels   []string `json:"labels"`
 	Markdown string   `json:"content_markdown"`
+	// ContentExact is the content's projection with its block, cell and row
+	// boundaries marked; see exactContentText.
+	ContentExact string `json:"content_exact"`
+	PathExact    string `json:"path_labels_exact"`
 }
 
 func newIndexedChunk(chunk domain.Chunk) indexedChunk {
 	markdown := chunk.Content
-	chunk.Content = content.ProjectPlainText(markdown).Text
-	return indexedChunk{Chunk: chunk, Labels: chunk.Labels(), Markdown: markdown}
+	projection := content.ProjectPlainText(markdown)
+	chunk.Content = projection.Text
+	return indexedChunk{
+		Chunk:        chunk,
+		Labels:       chunk.Labels(),
+		Markdown:     markdown,
+		ContentExact: exactContentText(projection),
+		PathExact:    exactPathText(chunk),
+	}
 }
 
 // LabelledResult is a search result enriched for the web UI.
@@ -66,9 +77,9 @@ type LabelCount struct {
 // With label filters and no query it returns the matching chunks in document
 // order, unranked.
 func (s *Service) LabelledSearch(queryStr string, labels []string, limit int) ([]LabelledResult, error) {
-	queryStr = strings.TrimSpace(queryStr)
+	parsed := parseQuery(strings.TrimSpace(queryStr))
 	labels = domain.Labels(labels, nil)
-	if queryStr == "" && len(labels) == 0 {
+	if parsed.blank() && len(labels) == 0 {
 		return []LabelledResult{}, nil
 	}
 
@@ -79,24 +90,24 @@ func (s *Service) LabelledSearch(queryStr string, labels []string, limit int) ([
 		return []LabelledResult{}, nil
 	}
 
-	request := s.labelledSearchRequest(queryStr, labels)
+	request := s.labelledSearchRequest(parsed, labels)
 	request.Size = s.resultLimit(limit)
 	searchResult, err := s.index.Search(request)
 	if err != nil {
 		return nil, fmt.Errorf("labelled search failed: %w", err)
 	}
 
-	scored := queryStr != ""
+	scored := !parsed.blank()
 	results := make([]LabelledResult, 0, len(searchResult.Hits))
 	for _, hit := range searchResult.Hits {
-		results = append(results, labelledResult(hit, scored))
+		results = append(results, labelledResult(hit, parsed.terms, scored))
 	}
 	return results, nil
 }
 
 // labelledSearchRequest filters at boost 0 so that a text query scores and
 // ranks exactly as Search does over the chunks that survive the filter.
-func (s *Service) labelledSearchRequest(queryStr string, labels []string) *bleve.SearchRequest {
+func (s *Service) labelledSearchRequest(parsed parsedQuery, labels []string) *bleve.SearchRequest {
 	filters := make([]query.Query, 0, len(labels)+1)
 	for _, label := range labels {
 		filter := bleve.NewTermQuery(label)
@@ -105,14 +116,14 @@ func (s *Service) labelledSearchRequest(queryStr string, labels []string) *bleve
 		filters = append(filters, filter)
 	}
 
-	if queryStr == "" {
+	if parsed.blank() {
 		request := bleve.NewSearchRequest(bleve.NewConjunctionQuery(filters...))
 		request.Fields = []string{"*"}
 		request.SortBy(documentOrder)
 		return request
 	}
 
-	q := s.textQuery(queryStr)
+	q := s.parsedTextQuery(parsed)
 	if len(filters) > 0 {
 		q = bleve.NewConjunctionQuery(append([]query.Query{q}, filters...)...)
 	}
@@ -123,7 +134,7 @@ func (s *Service) labelledSearchRequest(queryStr string, labels []string) *bleve
 	return request
 }
 
-func labelledResult(hit *search.DocumentMatch, scored bool) LabelledResult {
+func labelledResult(hit *search.DocumentMatch, phrases [][]string, scored bool) LabelledResult {
 	markdown := fieldString(hit.Fields, markdownField)
 	title := fieldString(hit.Fields, domain.FieldSourceTitle)
 	result := LabelledResult{
@@ -136,7 +147,7 @@ func labelledResult(hit *search.DocumentMatch, scored bool) LabelledResult {
 		Labels:      nonNilStrings(fieldStrings(hit.Fields, labelsField)),
 		StartLine:   fieldInt(hit.Fields, domain.FieldStartLine),
 		EndLine:     fieldInt(hit.Fields, domain.FieldEndLine),
-		Snippet:     snippetSpans(hit.Locations, markdown, title),
+		Snippet:     snippetSpans(hit.Locations, phrases, markdown, title),
 		Content:     markdown,
 	}
 	if scored {

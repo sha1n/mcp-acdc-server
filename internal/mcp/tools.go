@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -17,12 +16,12 @@ import (
 
 // SearchToolArgument represents arguments for search tool
 type SearchToolArgument struct {
-	Query string `json:"query" jsonschema_description:"The search query. Use natural language or keywords."`
+	Query string `json:"query" jsonschema:"The search query. Use natural language or keywords. Text between double quotes is matched as an exact phrase, and every result contains each exact phrase."`
 }
 
 // ReadToolArgument represents arguments for read tool
 type ReadToolArgument struct {
-	URI string `json:"uri" jsonschema_description:"The resource URI, exactly as returned by search or a resource listing (e.g. acdc://guides/setup#install)"`
+	URI string `json:"uri" jsonschema:"The resource URI, exactly as returned by search or a resource listing (e.g. acdc://guides/setup#install)"`
 }
 
 // SearchToolOutput is the structured output of the search tool. It mirrors the
@@ -102,7 +101,7 @@ func NewSearchToolHandler(logger *slog.Logger, searchService search.Searcher, re
 		revalidator.Revalidate(ctx)
 		// Args are already validated and unmarshaled by SDK via jsonschema tags
 		logger.InfoContext(ctx, "Search request", "query", args.Query)
-		if strings.TrimSpace(args.Query) == "" {
+		if search.IsBlankQuery(args.Query) {
 			return nil, nil, errEmptyQuery
 		}
 

@@ -8,6 +8,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// projectedHits is the hit pipeline the snippet builder applies to the term
+// locations Bleve reports.
+func projectedHits(plain content.PlainText, terms search.TermLocationMap) []textRange {
+	return disjointHits(plain, termHits(terms))
+}
+
 func TestProjectedHits_NestedHitsSharingStartKeepLongest(t *testing.T) {
 	plain := content.ProjectPlainText("foobar baz")
 	terms := search.TermLocationMap{

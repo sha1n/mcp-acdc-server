@@ -16,7 +16,23 @@ import (
 type PlainText struct {
 	Text       string
 	separators []span
+	boundaries []span
 	urls       []span
+}
+
+// Boundary is a byte range of PlainText.Text holding a separator the
+// projection inserted between two blocks, two table cells or two table rows.
+type Boundary struct{ Start, End int }
+
+// Boundaries returns, in text order, the separators the projection inserted
+// between blocks, table cells and table rows. Characters an author typed are
+// never a boundary, even where they read the same as a separator.
+func (p PlainText) Boundaries() []Boundary {
+	boundaries := make([]Boundary, len(p.boundaries))
+	for i, boundary := range p.boundaries {
+		boundaries[i] = Boundary{Start: boundary.start, End: boundary.end}
+	}
+	return boundaries
 }
 
 // ProjectPlainText removes markdown syntax: heading markers, emphasis,
@@ -32,7 +48,7 @@ func ProjectPlainText(markdown string) PlainText {
 	_ = ast.Walk(root, projector.visit)
 	projected := projector.text.String()
 	urls := mergeSpans(append(projector.urls, schemeURIs(projected, projector.urls, projector.code)...))
-	return PlainText{Text: projected, separators: projector.separators, urls: urls}
+	return PlainText{Text: projected, separators: projector.separators, boundaries: projector.boundaries, urls: urls}
 }
 
 // OverlapsURL reports whether the non-empty Text byte range [start, end)
@@ -51,6 +67,7 @@ type plainTextProjector struct {
 	source     []byte
 	text       strings.Builder
 	separators []span
+	boundaries []span
 	urls       []span
 	code       []span
 	pending    separator
@@ -303,7 +320,11 @@ func (p *plainTextProjector) startWrite() {
 	if p.pending != noSeparator {
 		start := p.text.Len()
 		p.text.WriteString(separatorText[p.pending])
-		p.separators = append(p.separators, span{start, p.text.Len()})
+		inserted := span{start, p.text.Len()}
+		p.separators = append(p.separators, inserted)
+		if p.pending >= cellSeparator {
+			p.boundaries = append(p.boundaries, inserted)
+		}
 		p.pending = noSeparator
 	}
 }
