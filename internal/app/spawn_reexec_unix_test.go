@@ -47,6 +47,9 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == shutdownSignalsTestChildArg {
 		os.Exit(runShutdownSignalsChild(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == handoffCandidateChildArg {
+		os.Exit(runHandoffCandidateChild(os.Args[2:]))
+	}
 	os.Exit(m.Run())
 }
 

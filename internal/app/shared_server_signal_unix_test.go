@@ -44,7 +44,7 @@ func TestRunSharedServer_SIGTERMAndSIGINTEndItImmediately(t *testing.T) {
 			t.Cleanup(cancel)
 			done := make(chan error, 1)
 			go func() {
-				done <- runSharedServer(ctx, params, settings, id, binary)
+				done <- runSharedServer(ctx, params, settings, id, binary, nil)
 			}()
 			awaitSharedServerSocket(t, filepath.Join(endpointDir, id+".sock"))
 

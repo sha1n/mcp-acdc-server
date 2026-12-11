@@ -44,7 +44,7 @@ func TestRunSharedServer_MismatchedIdentityExitsBeforeBind(t *testing.T) {
 	created := false
 	params, endpointDir := selfCheckTestParams(t, &created)
 
-	err := runSharedServer(context.Background(), params, settings, sharedServerFlagTestIdentity, selfCheckTestBinary)
+	err := runSharedServer(context.Background(), params, settings, sharedServerFlagTestIdentity, selfCheckTestBinary, nil)
 
 	require.ErrorIs(t, err, sharedserver.ErrIdentityMismatch)
 	assert.False(t, created)
@@ -59,7 +59,7 @@ func TestRunSharedServer_ChecksTheIdentityOfTheLaunchSettingsAndBinary(t *testin
 	params, endpointDir := selfCheckTestParams(t, &created)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- runSharedServer(ctx, params, settings, id, selfCheckTestBinary) }()
+	go func() { done <- runSharedServer(ctx, params, settings, id, selfCheckTestBinary, nil) }()
 
 	awaitSharedServerSocket(t, filepath.Join(endpointDir, id+".sock"))
 	cancel()
@@ -79,7 +79,7 @@ func TestRunSharedServer_OtherBinaryIsAMismatch(t *testing.T) {
 	created := false
 	params, _ := selfCheckTestParams(t, &created)
 
-	err = runSharedServer(context.Background(), params, settings, id, selfCheckTestBinary)
+	err = runSharedServer(context.Background(), params, settings, id, selfCheckTestBinary, nil)
 
 	require.ErrorIs(t, err, sharedserver.ErrIdentityMismatch, "the self-check must use the binary metadata of the launch")
 	assert.False(t, created)
