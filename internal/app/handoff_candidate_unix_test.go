@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -30,8 +31,9 @@ const (
 	handoffSettingsMarkerEnv = "ACDC_APP_TEST_SETTINGS_MARKER"
 	handoffEndpointDirEnv    = "ACDC_APP_TEST_ENDPOINT_DIR"
 	handoffLogDirEnv         = "ACDC_APP_TEST_LOG_DIR"
-	// handoffGateCapEnv, if set, gives the candidate this gate deadline
-	// instead of handoffExchangeCap, so a test can tell an exit caused by a
+	// handoffGateCapEnv, if set, starts the candidate through
+	// runWithExchangeCap with this gate deadline instead of
+	// handoffExchangeCap, so a test can tell an exit caused by a
 	// signal from one caused by the deadline.
 	handoffGateCapEnv = "ACDC_APP_TEST_GATE_CAP"
 	// handoffCandidateWatchdog ends a candidate that nothing else ended, so
@@ -64,40 +66,21 @@ func runHandoffCandidateChild(args []string) int {
 		LogDir:        func() (string, error) { return os.Getenv(handoffLogDirEnv), nil },
 		Stderr:        os.Stderr,
 	}
-	run := RunWithDeps
-	if exchangeCap, set := os.LookupEnv(handoffGateCapEnv); set {
-		run = runHandoffCandidateWithCap(exchangeCap)
+	binary := identity.Binary{Version: "test"}
+	run := func() error { return RunWithDeps(context.Background(), params, flags, binary) }
+	if value, set := os.LookupEnv(handoffGateCapEnv); set {
+		exchangeCap, err := time.ParseDuration(value)
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		run = func() error { return runWithExchangeCap(context.Background(), params, flags, binary, exchangeCap) }
 	}
-	if err := run(context.Background(), params, flags, identity.Binary{Version: "test"}); err != nil {
+	if err := run(); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	return 0
-}
-
-// runHandoffCandidateWithCap follows the shared server path of RunWithDeps,
-// but builds the production gate with exchangeCap.
-func runHandoffCandidateWithCap(exchangeCap string) func(context.Context, RunParams, *pflag.FlagSet, identity.Binary) error {
-	return func(ctx context.Context, params RunParams, flags *pflag.FlagSet, binary identity.Binary) error {
-		gateCap, err := time.ParseDuration(exchangeCap)
-		if err != nil {
-			return err
-		}
-		handoff, err := openHandoff(flags)
-		if err != nil {
-			return err
-		}
-		if handoff == nil {
-			return errors.New("the candidate was not handed off")
-		}
-		defer func() { _ = handoff.Close() }()
-		settings, err := params.LoadSettings(flags)
-		if err != nil {
-			return err
-		}
-		serverIdentity, _ := sharedServerIdentity(flags)
-		return runSharedServer(ctx, params, settings, serverIdentity, binary, handoffGate(handoff, gateCap))
-	}
 }
 
 // candidateEnv is the content, directories and identity of one candidate.
@@ -159,7 +142,7 @@ type candidateProcess struct {
 func startCandidate(t *testing.T, env candidateEnv, args []string, fd3 *os.File, extraEnv ...string) *candidateProcess {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], append([]string{handoffCandidateChildArg}, args...)...)
-	cmd.Env = append(append(os.Environ(),
+	cmd.Env = append(append(environWithout(handoffGateCapEnv),
 		handoffSettingsMarkerEnv+"="+env.marker,
 		handoffEndpointDirEnv+"="+env.endpointDir,
 		handoffLogDirEnv+"="+env.logDir,
@@ -186,6 +169,31 @@ func startCandidate(t *testing.T, env candidateEnv, args []string, fd3 *os.File,
 	}
 	require.NoError(t, err)
 	return p
+}
+
+// environWithout returns the test's environment without the variable name, so
+// a value the test process inherited cannot reach a candidate.
+func environWithout(name string) []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, name+"=") {
+			env = append(env, kv)
+		}
+	}
+	return env
+}
+
+// requireClaim fails the test unless the candidate's first byte on spawner is
+// the claim. On failure it kills and reaps the candidate first, because its
+// stderr may be read only once Wait has finished copying into it.
+func (p *candidateProcess) requireClaim(t *testing.T, spawner net.Conn) {
+	t.Helper()
+	if got := readClaim(spawner); got != handoffClaim {
+		p.reaped = true
+		_ = p.cmd.Process.Kill()
+		_ = p.cmd.Wait()
+		t.Fatalf("the candidate must claim: read %q\nstderr:\n%s", got, p.stderr)
+	}
 }
 
 // wait reaps the candidate and returns its exit status.
@@ -262,7 +270,7 @@ func TestSharedServerCandidate_ExitsSilentlyOnEOFCapOrSignalBeforeGrant(t *testi
 			started := time.Now()
 			p := startCandidate(t, env, env.args(handoffProtocolVersion), fd3, extraEnv...)
 
-			require.Equal(t, handoffClaim, readClaim(spawner), "the candidate must claim\nstderr:\n%s", p.stderr)
+			p.requireClaim(t, spawner)
 			acted := time.Now()
 			tt.spawner(t, p, spawner)
 			status := p.wait(t)
@@ -349,7 +357,7 @@ func TestSharedServerCandidate_ServesOnceGranted(t *testing.T) {
 	fd3, spawner := handoffSpawnerEnd(t)
 	p := startCandidate(t, env, env.args(handoffProtocolVersion), fd3)
 
-	require.Equal(t, handoffClaim, readClaim(spawner), "the candidate must claim\nstderr:\n%s", p.stderr)
+	p.requireClaim(t, spawner)
 	_, err := spawner.Write([]byte{handoffGrant})
 	require.NoError(t, err)
 

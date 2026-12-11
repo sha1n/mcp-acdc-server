@@ -331,6 +331,12 @@ func TestAdoptHandoff_RejectsAnFdThatIsNotAConnectedUnixStreamSocket(t *testing.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fd := tt.fd(t)
+			owned := true
+			t.Cleanup(func() {
+				if owned {
+					_ = unix.Close(fd)
+				}
+			})
 			// The witness keeps the object alive, so its identity cannot be
 			// reused if adoptHandoff wrongly closes fd and the number is
 			// handed out again; the test then closes only what it still owns.
@@ -340,19 +346,17 @@ func TestAdoptHandoff_RejectsAnFdThatIsNotAConnectedUnixStreamSocket(t *testing.
 			want, ok := identityOfFD(witness)
 			require.True(t, ok)
 
+			owned = false
 			conn, err := adoptHandoff(fd)
 			if conn != nil {
 				t.Cleanup(func() { _ = conn.Close() })
 			}
 			got, open := identityOfFD(fd)
-			stillOurs := open && got == want
-			if stillOurs {
-				t.Cleanup(func() { _ = unix.Close(fd) })
-			}
+			owned = open && got == want
 
 			require.Error(t, err)
 			assert.Nil(t, conn)
-			assert.True(t, stillOurs, "an fd that failed validation must be left open")
+			assert.True(t, owned, "an fd that failed validation must be left open")
 		})
 	}
 }
