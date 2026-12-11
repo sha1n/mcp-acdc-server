@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/endpoint"
@@ -144,6 +145,10 @@ type leakGuard struct {
 	// onAwaitingHolder, when set, is called once whenever the guard starts
 	// waiting on a holder it attributed to a live run.
 	onAwaitingHolder func()
+	// onReleaseTaken, when set, is called by a blocking take of a lock on its
+	// own goroutine once the take succeeded, while it still holds the lock and
+	// before the guard can see the release.
+	onReleaseTaken func()
 	// onDeadline, when set, is called whenever a holder's linger deadline or
 	// the watchdog is reached, before the guard decides whether to report.
 	onDeadline func()
@@ -230,7 +235,7 @@ func (g leakGuard) checkIdentity(r LeakReporter, identity string) *heldLockWatch
 	if !o.held {
 		return nil
 	}
-	w := &heldLockWatch{g: g, h: o.heldLock, release: awaitRelease(o.lockPath), unattributed: "no run of the log is live"}
+	w := &heldLockWatch{g: g, h: o.heldLock, release: awaitRelease(o.lockPath, g.onReleaseTaken), unattributed: "no run of the log is live"}
 	w.update(o.runs)
 	return w
 }
@@ -286,19 +291,21 @@ type heldLock struct {
 	logPath, identity, lockPath string
 }
 
-// awaitHolders waits on every held lock at once, so that each holder is
-// reported by its own deadline whatever the others do. A holder attributed to
-// the log's live run is waited for until its linger deadline, which every
-// reread of the log recomputes, and reported and left running once that
-// passes; any other holder is waited for under the watchdog. It never
-// signals a process.
+// awaitHolders waits on every held lock at once, so that the earliest
+// deadline is reported whatever the others do. A holder attributed to the
+// log's live run is waited for until its linger deadline, which every reread
+// of the log recomputes, and reported and left running once that passes,
+// which ends the wait for all of them; any other holder is waited for under
+// the watchdog. It never signals a process.
 func (g leakGuard) awaitHolders(ctx context.Context, r LeakReporter, watches []*heldLockWatch) {
-	departed := notifyDepartures(watches)
+	stop := make(chan struct{})
+	defer close(stop)
+	departed := notifyDepartures(watches, stop)
 	ticker := time.NewTicker(logRereadTick)
 	defer ticker.Stop()
 	for {
-		watches = slices.DeleteFunc(watches, func(w *heldLockWatch) bool { return w.settle(r) })
-		if len(watches) == 0 {
+		var reported bool
+		if watches, reported = settleAll(r, watches); reported || len(watches) == 0 {
 			return
 		}
 		select {
@@ -313,17 +320,34 @@ func (g leakGuard) awaitHolders(ctx context.Context, r LeakReporter, watches []*
 	}
 }
 
-// notifyDepartures fans the releases of all watches into one channel, whose
-// buffer holds them all, so a release that outlives the guard never blocks.
-func notifyDepartures(watches []*heldLockWatch) <-chan struct{} {
+// notifyDepartures fans the releases of all watches into one channel until
+// stop is closed. Its buffer holds them all, so no relay blocks on a send.
+func notifyDepartures(watches []*heldLockWatch, stop <-chan struct{}) <-chan struct{} {
 	departed := make(chan struct{}, len(watches))
 	for _, w := range watches {
 		go func() {
-			<-w.release.done
-			departed <- struct{}{}
+			select {
+			case <-w.release.done:
+				departed <- struct{}{}
+			case <-stop:
+			}
 		}()
 	}
 	return departed
+}
+
+// settleAll drops the watches that are over, and reports whether one was
+// reported past its linger deadline.
+func settleAll(r LeakReporter, watches []*heldLockWatch) (remaining []*heldLockWatch, reported bool) {
+	for _, w := range watches {
+		switch w.settle(r) {
+		case watchReported:
+			return nil, true
+		case watchWaiting:
+			remaining = append(remaining, w)
+		}
+	}
+	return remaining, false
 }
 
 // earliestDeadline fires at the earliest linger deadline of the attributed
@@ -393,24 +417,32 @@ func callHook(hook func()) {
 	}
 }
 
-// settle reports whether the watch is over: its holder departed, or was
-// reported past its linger deadline.
-func (w *heldLockWatch) settle(r LeakReporter) bool {
+type watchState int
+
+const (
+	watchWaiting watchState = iota
+	watchOver
+	watchReported
+)
+
+// settle decides whether the watch is over, because its holder departed, or
+// was reported past its linger deadline.
+func (w *heldLockWatch) settle(r LeakReporter) watchState {
 	if w.departed(r) {
-		return true
+		return watchOver
 	}
 	if !w.overdue() {
-		return false
+		return watchWaiting
 	}
 	callHook(w.g.onDeadline)
 	if !w.holderRemains(r) {
-		return true
+		return watchOver
 	}
 	if !w.overdue() {
-		return false
+		return watchWaiting
 	}
 	r.Errorf("leak guard: shared server %d of %s was alive after its linger deadline %s; left running", w.holder.PID, w.h.logPath, w.deadline().Format(time.StampMilli))
-	return true
+	return watchReported
 }
 
 func (w *heldLockWatch) overdue() bool {
@@ -441,7 +473,7 @@ func (w *heldLockWatch) holderRemains(r LeakReporter) bool {
 	if w.departed(r) || !w.reread(r) {
 		return false
 	}
-	held, err := lockHeld(w.h.lockPath)
+	held, err := w.release.lockHeld(w.h.lockPath)
 	if err != nil {
 		r.Errorf("leak guard: %v", err)
 		return false
@@ -545,7 +577,11 @@ func lockHeld(path string) (bool, error) {
 		return false, fmt.Errorf("could not try the lock: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+	return tryLock(int(f.Fd()), path)
+}
+
+func tryLock(fd int, path string) (bool, error) {
+	err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
 	if errors.Is(err, unix.EWOULDBLOCK) {
 		return true, nil
 	}
@@ -559,14 +595,18 @@ func lockHeld(path string) (bool, error) {
 type lockRelease struct {
 	done chan struct{}
 	err  error
+	// mu guards file, the waiter's descriptor until the waiter closes it.
+	mu   sync.Mutex
+	file *os.File
 }
 
 // awaitRelease blocks on a descriptor of its own, which it closes the moment
 // the call returns: a pending flock cannot be cancelled, and closing its
 // descriptor from another goroutine blocks on macOS. A wait the guard stops
 // waiting for therefore ends with the holder, and the lock it is then
-// granted is released at once.
-func awaitRelease(path string) *lockRelease {
+// granted is released at once. onTaken is called once the take succeeded,
+// before the descriptor is closed.
+func awaitRelease(path string, onTaken func()) *lockRelease {
 	l := &lockRelease{done: make(chan struct{})}
 	f, err := os.Open(path)
 	if err != nil {
@@ -574,12 +614,49 @@ func awaitRelease(path string) *lockRelease {
 		close(l.done)
 		return l
 	}
+	l.file = f
+	fd := int(f.Fd())
 	go func() {
 		defer close(l.done)
-		l.err = flockRetryingEINTR(int(f.Fd()))
+		l.err = flockRetryingEINTR(fd)
+		if l.err == nil {
+			callHook(onTaken)
+		}
+		l.mu.Lock()
+		defer l.mu.Unlock()
 		_ = f.Close()
+		l.file = nil
 	}()
 	return l
+}
+
+// lockHeld tries the lock through a duplicate of the waiter's descriptor
+// while the waiter keeps it: flock belongs to the open file, so a lock the
+// waiter took is not seen as held, where a descriptor of the guard's own
+// opening would see it as another holder's. Once the waiter let go, there is
+// no lock of the guard's left to mistake, and the path is tried afresh.
+func (l *lockRelease) lockHeld(path string) (bool, error) {
+	fd, ok, err := l.dupFile()
+	if err != nil {
+		return false, fmt.Errorf("could not try the lock %s: %w", path, err)
+	}
+	if !ok {
+		return lockHeld(path)
+	}
+	defer func() { _ = unix.Close(fd) }()
+	return tryLock(fd, path)
+}
+
+// dupFile duplicates the waiter's descriptor close-on-exec, so no child
+// started meanwhile inherits the open file and its lock.
+func (l *lockRelease) dupFile() (fd int, ok bool, err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.file == nil {
+		return 0, false, nil
+	}
+	fd, err = unix.FcntlInt(l.file.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+	return fd, err == nil, err
 }
 
 func flockRetryingEINTR(fd int) error {

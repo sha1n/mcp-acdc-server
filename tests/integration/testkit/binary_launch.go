@@ -260,13 +260,13 @@ func (l *BinaryLaunch) pump(stdout io.ReadCloser, onLine func(string)) {
 	for scanner.Scan() {
 		onLine(scanner.Text())
 	}
+	close(l.lines)
 	if scanner.Err() != nil {
 		// A scan that failed, on an overlong line, leaves the child running with
 		// stdout open; the reap must wait for its EOF, so that until then stop
 		// can still signal it.
 		_, _ = io.Copy(io.Discard, stdout)
 	}
-	close(l.lines)
 	_ = stdout.Close()
 	l.procMu.Lock()
 	l.reaping = true
