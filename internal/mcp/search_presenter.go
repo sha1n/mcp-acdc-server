@@ -37,12 +37,7 @@ func fillSearchPage(ctx context.Context, searcher search.Searcher, query string,
 			return nil, err
 		}
 		results, err := searcher.Search(ctx, query, window)
-		if err != nil {
-			return nil, err
-		}
-		// A retrieval can succeed after its caller has gone; its results must
-		// not be published.
-		if err := ctx.Err(); err != nil {
+		if err := search.ContextErrOr(ctx, err); err != nil {
 			return nil, err
 		}
 

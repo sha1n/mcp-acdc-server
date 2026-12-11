@@ -2,7 +2,6 @@ package search
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -101,10 +100,7 @@ func (s *Service) LabelledSearch(ctx context.Context, queryStr string, labels []
 	request := s.labelledSearchRequest(parsed, labels)
 	request.Size = s.resultLimit(limit)
 	searchResult, err := s.index.SearchInContext(ctx, request)
-	if err != nil {
-		return nil, fmt.Errorf("labelled search failed: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
+	if err := backendError(ctx, "labelled search failed", err); err != nil {
 		return nil, err
 	}
 
@@ -204,8 +200,8 @@ func (s *Service) Labels(ctx context.Context, prefix string, limit int) ([]Label
 	request.AddFacet(labelsField, bleve.NewFacetRequest(labelsField, math.MaxInt))
 
 	searchResult, err := s.index.SearchInContext(ctx, request)
-	if err != nil {
-		return nil, fmt.Errorf("label listing failed: %w", err)
+	if err := backendError(ctx, "label listing failed", err); err != nil {
+		return nil, err
 	}
 	return unlessDone(ctx, labelCounts(searchResult.Facets[labelsField], prefix, limit))
 }

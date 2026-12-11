@@ -314,12 +314,7 @@ func (s *Service) Search(ctx context.Context, queryStr string, candidateLimit in
 	searchRequest.SortBy(rankedSortOrder)
 
 	searchResult, err := s.index.SearchInContext(ctx, searchRequest)
-	if err != nil {
-		return nil, fmt.Errorf("search failed: %w", err)
-	}
-	// Bleve polls the context only during collection, so a search can succeed
-	// after its caller has gone.
-	if err := ctx.Err(); err != nil {
+	if err := backendError(ctx, "search failed", err); err != nil {
 		return nil, err
 	}
 
@@ -347,6 +342,26 @@ func (s *Service) Search(ctx context.Context, queryStr string, candidateLimit in
 
 // unlessDone returns results only while ctx is live, so work done after the
 // last context check never publishes a result to a caller that has gone.
+// ContextErrOr returns the context's error once it has ended, otherwise err.
+// Call it right after a backend call: Bleve polls the context only during
+// collection, so a call can succeed after its caller has gone, and a failure
+// after cancellation may be caused by it, so the cancellation must win.
+func ContextErrOr(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	return err
+}
+
+// backendError wraps a backend failure with op, unless ContextErrOr reports
+// the ended context instead.
+func backendError(ctx context.Context, op string, err error) error {
+	if err != nil {
+		err = fmt.Errorf("%s: %w", op, err)
+	}
+	return ContextErrOr(ctx, err)
+}
+
 func unlessDone[T any](ctx context.Context, results T) (T, error) {
 	if err := ctx.Err(); err != nil {
 		var zero T
