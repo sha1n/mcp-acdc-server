@@ -196,8 +196,8 @@ func appendSpan(spans []SnippetSpan, text string, hit bool) []SnippetSpan {
 }
 
 // snippetWindow spans snippetRunes runes with the hits centred in it, or the
-// start of the text without hits. Hits wider than that start the window; the
-// excerpt then grows to hold them whole.
+// start of the text without hits. A phrase occurrence wider than that starts
+// the window; the excerpt then grows to hold it whole.
 func snippetWindow(text string, hits []textRange) textRange {
 	if len(hits) == 0 {
 		return textRange{end: runesForward(text, 0, snippetRunes)}
@@ -210,8 +210,8 @@ func snippetWindow(text string, hits []textRange) textRange {
 
 // densestHits returns the first index and length of the run of sorted hits
 // that fits in one snippet with the most phrase hits, then the most hits,
-// preferring the earliest. A run always holds its first hit, even one wider
-// than a snippet.
+// preferring the earliest. A run always holds its first hit when that is a
+// phrase occurrence, even one wider than a snippet.
 func densestHits(text string, hits []textRange) (int, int) {
 	best, bestCount, bestPhrases := 0, 0, -1
 	for i := range hits {
@@ -224,12 +224,14 @@ func densestHits(text string, hits []textRange) (int, int) {
 }
 
 // hitRun returns how many hits from the first one fit in one snippet, and how
-// many of them are phrase occurrences.
+// many of them are phrase occurrences. A whole phrase is never cut, so an
+// oversized first phrase occurrence still counts; an oversized term hit does
+// not, keeping the snippet within its bound.
 func hitRun(text string, hits []textRange) (int, int) {
 	count, phrases, end := 0, 0, hits[0].end
 	for _, hit := range hits {
 		end = max(end, hit.end)
-		if count > 0 && utf8.RuneCountInString(text[hits[0].start:end]) > snippetRunes {
+		if (count > 0 || !hit.phrase) && utf8.RuneCountInString(text[hits[0].start:end]) > snippetRunes {
 			break
 		}
 		if hit.phrase {
