@@ -4,12 +4,14 @@ package testkit
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -42,6 +44,10 @@ const (
 	// oldHandoverBound is the one-second deadline a holder once had to log
 	// its startup entry by; a healthy holder may take longer.
 	oldHandoverBound = time.Second
+	// promptReturn bounds what the guard does once its outcome is decided;
+	// it is well short of guardTestWatchdog, so a guard that waits on for
+	// the watchdog misses it.
+	promptReturn = 2 * time.Second
 )
 
 type recordingReporter struct{ failures []string }
@@ -484,7 +490,8 @@ func TestLeakGuard_ReportsAHolderPastItsDeadlineAndLeavesItRunning(t *testing.T)
 
 // The guard returns by the earliest deadline of all held locks: an
 // unattributed holder checked first must not delay the report of an
-// attributed holder whose deadline has passed until the watchdog expires.
+// attributed holder whose deadline has passed, nor keep the guard waiting
+// after it, until the watchdog expires.
 func TestLeakGuard_ReportsAnOverdueHolderWhileAnotherLockIsUnattributed(t *testing.T) {
 	deadline := time.Now().Add(guardTestBudget)
 	d := newGuardDirs(t)
@@ -506,13 +513,90 @@ func TestLeakGuard_ReportsAnOverdueHolderWhileAnotherLockIsUnattributed(t *testi
 		t.Fatal("the leak guard reported nothing")
 	}
 
-	first := reporter.recorded()[0]
-	require.Contains(t, first, "alive after its linger deadline", "the first report is not the overdue holder's")
-	assert.Contains(t, first, fmt.Sprint(overdue.pid))
+	select {
+	case <-done:
+	case <-time.After(promptReturn):
+		t.Fatal("the leak guard kept waiting after reporting the overdue holder")
+	}
+	held, err := lockHeld(d.lockPath)
+	require.NoError(t, err)
+	require.True(t, held, "the unattributed holder released its lock before the guard returned")
+	failures := reporter.recorded()
+	require.Len(t, failures, 1)
+	require.Contains(t, failures[0], "alive after its linger deadline", "the first report is not the overdue holder's")
+	assert.Contains(t, failures[0], fmt.Sprint(overdue.pid))
 	overdue.requireAlive(t, deadline)
+	unattributed.requireAlive(t, deadline)
 	unattributed.requireEndedUnsignalled(t, deadline)
-	requireDone(t, deadline, done)
-	assert.Len(t, reporter.recorded(), 1)
+}
+
+// A guard that returned leaves behind no goroutine of its own but the
+// blocking takes of locks still held, which end with their holders.
+func TestLeakGuard_LeavesOnlyItsLockWaitersOnReturn(t *testing.T) {
+	for name, c := range map[string]struct {
+		log       func(holderPID int) []string
+		maxLinger time.Duration
+		watchdog  time.Duration
+	}{
+		"reported past its linger deadline": {
+			log:       func(pid int) []string { return []string{startupEntry(pid, time.Now().Add(-time.Minute))} },
+			maxLinger: time.Second, watchdog: guardTestWatchdog,
+		},
+		"reported at the watchdog": {
+			log:       func(int) []string { return nil },
+			maxLinger: 10 * time.Minute, watchdog: expiringWatchdog,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			deadline := time.Now().Add(guardTestBudget)
+			d := newGuardDirs(t)
+			holder := startFakeSharedServer(t, deadline, d.lockPath, sharedServerArgs(fakeIdentity)...)
+			if lines := c.log(holder.pid); lines != nil {
+				d.writeLog(t, lines...)
+			}
+			reporter := &recordingReporter{}
+
+			d.checkUnchanged(t, func() { checkSharedServerLeaks(reporter, d.guard(c.maxLinger), c.watchdog) })
+
+			require.Len(t, reporter.failures, 1)
+			assert.Empty(t, awaitStrayGuardGoroutines(promptReturn), "guard goroutines left blocked after it returned")
+			holder.requireAlive(t, deadline)
+		})
+	}
+}
+
+// awaitStrayGuardGoroutines waits up to bound for the stray goroutines of
+// the guard to end, and returns those still running.
+func awaitStrayGuardGoroutines(bound time.Duration) []string {
+	until := time.Now().Add(bound)
+	for {
+		stray := strayGuardGoroutines()
+		if len(stray) == 0 || time.Now().After(until) {
+			return stray
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// strayGuardGoroutines returns the stacks of the goroutines running code of
+// the guard other than a blocking take of a lock.
+func strayGuardGoroutines() []string {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+	var stray []string
+	for _, stack := range strings.Split(string(buf), "\n\n") {
+		if strings.Contains(stack, "/binary_leak_guard.go:") && !strings.Contains(stack, "unix.Flock(") && !strings.Contains(stack, "syscall.Flock(") {
+			stray = append(stray, stack)
+		}
+	}
+	return stray
 }
 
 // A holder that releases its lock as its deadline or the watchdog is reached
@@ -563,6 +647,108 @@ func TestLeakGuard_ReportsNothingForAHolderReleasingAtItsDeadline(t *testing.T) 
 			assert.Empty(t, reporter.failures)
 		})
 	}
+}
+
+// The timeout decision rests on the lock itself while the release is still
+// pending, and on the release once it is ready, whatever the lock shows: each
+// case fixes one of them so the other cannot decide in its place.
+func TestLeakGuard_DecidesATimeoutOnTheLockAndTheReleaseAlike(t *testing.T) {
+	for name, c := range map[string]struct {
+		logStartup   time.Duration // ago; negative for no log
+		maxLinger    time.Duration
+		watchdogOver bool
+		releaseReady bool
+		lockHeld     bool
+		want         string
+	}{
+		"past its deadline, pending release, free lock": {logStartup: time.Minute, maxLinger: time.Second},
+		"past its deadline, pending release, held lock": {logStartup: time.Minute, maxLinger: time.Second, lockHeld: true, want: "alive after its linger deadline"},
+		"attributed, watchdog over, ready release":      {maxLinger: 10 * time.Minute, watchdogOver: true, releaseReady: true, lockHeld: true},
+		"unattributed, watchdog over, ready release":    {logStartup: -1, maxLinger: 10 * time.Minute, watchdogOver: true, releaseReady: true, lockHeld: true},
+		"unattributed, watchdog over, pending release":  {logStartup: -1, maxLinger: 10 * time.Minute, watchdogOver: true, lockHeld: true, want: "could not be attributed"},
+		"attributed, watchdog over, pending, free lock": {maxLinger: 10 * time.Minute, watchdogOver: true},
+		"attributed, watchdog over, pending, held lock": {maxLinger: 10 * time.Minute, watchdogOver: true, lockHeld: true, want: "watchdog expired"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			deadline := time.Now().Add(guardTestBudget)
+			d := newGuardDirs(t)
+			d.createLockFile(t)
+			if c.lockHeld {
+				startFakeSharedServer(t, deadline, d.lockPath, "--holder")
+			}
+			if c.logStartup >= 0 {
+				logged := startFakeSharedServer(t, deadline, "", sharedServerArgs(fakeIdentity)...)
+				d.writeLog(t, startupEntry(logged.pid, time.Now().Add(-c.logStartup)))
+			}
+			release := &lockRelease{done: make(chan struct{})}
+			if c.releaseReady {
+				close(release.done)
+			} else {
+				t.Cleanup(func() { close(release.done) })
+			}
+			w := &heldLockWatch{g: d.guard(c.maxLinger), h: heldLock{logPath: d.logPath(), identity: fakeIdentity, lockPath: d.lockPath}, release: release, unattributed: "no run of the log is live"}
+			reporter := &recordingReporter{}
+			require.True(t, w.reread(reporter))
+			require.Equal(t, c.logStartup >= 0, w.attributed)
+			ctx, cancel := context.WithTimeout(context.Background(), guardTestWatchdog)
+			if c.watchdogOver {
+				cancel()
+			}
+			defer cancel()
+
+			w.g.awaitHolders(ctx, reporter, []*heldLockWatch{w})
+
+			if c.want == "" {
+				assert.Empty(t, reporter.failures)
+				return
+			}
+			require.Len(t, reporter.failures, 1)
+			assert.Contains(t, reporter.failures[0], c.want)
+		})
+	}
+}
+
+// The guard's own blocking take may win the lock its holder released before
+// the guard tries the lock at the holder's deadline: that is the guard's own
+// descriptor, not a holder, so nothing is reported.
+func TestLeakGuard_ReportsNothingWhenItsOwnWaiterHoldsTheReleasedLock(t *testing.T) {
+	deadline := time.Now().Add(guardTestBudget)
+	d := newGuardDirs(t)
+	holder := startFakeSharedServer(t, deadline, d.lockPath, sharedServerArgs(fakeIdentity)...)
+	d.writeLog(t, startupEntry(holder.pid, time.Now().Add(-time.Minute)))
+	reporter := &recordingReporter{}
+	g := d.guard(time.Second)
+	taken, returned := make(chan struct{}), make(chan struct{})
+	g.onReleaseTaken = func() {
+		close(taken)
+		// Bounded, so that a guard that waits for its own waiter to let go
+		// still returns.
+		select {
+		case <-returned:
+		case <-time.After(promptReturn):
+		}
+	}
+	reached := false
+	g.onDeadline = func() {
+		if reached {
+			return
+		}
+		reached = true
+		holder.requireEndedUnsignalled(t, deadline)
+		select {
+		case <-taken:
+		case <-time.After(time.Until(deadline)):
+			t.Fatal("the leak guard's waiter did not take the released lock")
+		}
+	}
+
+	d.checkUnchanged(t, func() { checkSharedServerLeaks(reporter, g, guardTestWatchdog) })
+	close(returned)
+
+	require.True(t, reached, "the leak guard reached no deadline")
+	assert.Empty(t, reporter.failures)
+	require.Eventually(t, func() bool { held, err := lockHeld(d.lockPath); return err == nil && !held }, promptReturn, 10*time.Millisecond,
+		"the leak guard kept the lock its waiter took")
 }
 
 // A held lock is a live server: a logged pid that cannot be proven to be it

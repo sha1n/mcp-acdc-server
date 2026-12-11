@@ -104,6 +104,28 @@ i=0; while [ "$i" -lt 200 ]; do sleep 0.05; i=$((i+1)); done`, overlongLine, wri
 	assert.Equal(t, []os.Signal{syscall.SIGTERM, syscall.SIGKILL}, *signals)
 }
 
+// Once the scan stops on an overlong line no further line can come, so
+// ReadLine reports the end of output at once, though the child runs on with
+// its stdout open.
+func TestBinaryLaunch_ReadLineEndsWhenTheScanStopsOnAnOverlongLine(t *testing.T) {
+	written := filepath.Join(t.TempDir(), "written")
+	// The child outlives the test's wait by far and exits by itself, so it
+	// is not left running when stop fails to end it.
+	script := fmt.Sprintf(`trap '' TERM
+head -c %d /dev/zero | tr '\0' x
+: > '%s'
+i=0; while [ "$i" -lt 200 ]; do sleep 0.05; i=$((i+1)); done`, overlongLine, written)
+	l := NewBinaryEnv(t, writeLaunchScript(t, script)).Start(t)
+	l.stopTimings = shortStopTimings
+	require.Eventually(t, func() bool { _, err := os.Stat(written); return err == nil }, 30*time.Second, 10*time.Millisecond,
+		"the child did not finish writing its long line")
+
+	_, err := l.ReadLine(time.Now().Add(2 * time.Second))
+
+	assert.EqualError(t, err, "stdout ended")
+	assert.False(t, l.ended(0), "the child had already ended")
+}
+
 func TestBinaryLaunch_SendsNoSignalOnceItsReapHasBegun(t *testing.T) {
 	l := NewBinaryEnv(t, writeLaunchScript(t, "exec 1>&-; read _; exit 3")).Start(t)
 	require.Eventually(t, l.reapBegun, 5*time.Second, 10*time.Millisecond)
