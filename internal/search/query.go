@@ -3,9 +3,12 @@ package search
 import (
 	"context"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/blevesearch/bleve/v2"
+	"github.com/blevesearch/bleve/v2/analysis"
+	"github.com/blevesearch/bleve/v2/registry"
 	"github.com/blevesearch/bleve/v2/search/query"
 )
 
@@ -47,6 +50,24 @@ type parsedQuery struct {
 func (p parsedQuery) blank() bool {
 	return len(p.phrases) == 0 && strings.TrimSpace(p.text) == ""
 }
+
+// maxRepeatedClauses bounds the clauses a query keeps per distinct analysed
+// term in each field, and per identical exact phrase. Every clause costs a
+// searcher over the term's postings, so without a bound a query's cost grows
+// with its repetitions rather than with its distinct content.
+const maxRepeatedClauses = 8
+
+// searchableAnalyzerName is the analyzer of every searchable field. Unquoted
+// query text is analysed with it once and shared by the fields' clauses.
+const searchableAnalyzerName = "en"
+
+var searchableAnalyzer = sync.OnceValue(func() analysis.Analyzer {
+	analyzer, err := registry.NewCache().AnalyzerNamed(searchableAnalyzerName)
+	if err != nil {
+		panic(err)
+	}
+	return analyzer
+})
 
 func isQuote(r rune) bool {
 	return r == '"' || r == '“' || r == '”'
@@ -154,16 +175,22 @@ func (s *Service) parsedTextQuery(parsed parsedQuery) query.Query {
 	return phraseQuery
 }
 
-// requiredPhraseQueries returns one clause per phrase in the query. A repeated
-// phrase still contributes one clause per repetition, because each clause adds
-// to the score, but the repetitions share one built clause.
+// requiredPhraseQueries returns one clause per phrase in the query, keeping at
+// most maxRepeatedClauses per identical phrase. A repeated phrase contributes
+// one clause per kept repetition, because each clause adds to the score, but
+// the repetitions share one built clause.
 func (s *Service) requiredPhraseQueries(parsed parsedQuery) []query.Query {
 	clauses := make([]query.Query, 0, len(parsed.terms))
 	for _, terms := range parsed.terms {
 		clauses = append(clauses, bleve.NewDisjunctionQuery(s.boostedPhraseQueries(terms)...))
 	}
-	required := make([]query.Query, 0, len(parsed.phraseTerms))
+	kept := make([]int, len(clauses))
+	required := make([]query.Query, 0, min(len(parsed.phraseTerms), len(clauses)*maxRepeatedClauses))
 	for _, index := range parsed.phraseTerms {
+		if kept[index] == maxRepeatedClauses {
+			continue
+		}
+		kept[index]++
 		required = append(required, clauses[index])
 	}
 	return required
@@ -177,4 +204,58 @@ func (s *Service) boostedPhraseQueries(terms []string) []query.Query {
 		queries = append(queries, &adjacentPhraseQuery{terms: terms, field: exactFields[f.name], boost: f.boost})
 	}
 	return queries
+}
+
+// boostedFieldQueries builds one clause per field carrying a positive boost.
+// Bleve's boost only scales a matching clause's score contribution — it does not
+// stop the clause from matching — so a field configured at boost 0 is omitted
+// entirely rather than included with a score of zero (see boostedFields).
+func (s *Service) boostedFieldQueries(queryStr string) []query.Query {
+	terms := clampedSearchableTerms(queryStr)
+	fields := s.boostedFields()
+	queries := make([]query.Query, 0, len(fields))
+	for _, f := range fields {
+		queries = append(queries, fieldTermsQuery(terms, f))
+	}
+	return queries
+}
+
+// fieldTermsQuery is the query a Bleve MatchQuery with the default OR operator
+// expands to for already analysed terms, boosts included: any other shape
+// changes the scores.
+func fieldTermsQuery(terms []string, f boostedField) query.Query {
+	if len(terms) == 0 {
+		return bleve.NewMatchNoneQuery()
+	}
+	clauses := make([]query.Query, 0, len(terms))
+	for _, term := range terms {
+		clause := bleve.NewTermQuery(term)
+		clause.SetField(f.name)
+		clause.SetBoost(f.boost)
+		clauses = append(clauses, clause)
+	}
+	fieldQuery := bleve.NewDisjunctionQuery(clauses...)
+	fieldQuery.SetMin(1)
+	fieldQuery.SetBoost(f.boost)
+	return fieldQuery
+}
+
+// clampedSearchableTerms analyses unquoted text as the searchable fields do,
+// one term per token in order, keeping the first maxRepeatedClauses
+// occurrences of each distinct term. Repetitions are clamped rather than
+// dropped or folded into a boost: the clause count feeds Bleve's coord factor,
+// so either would change the ranking of ordinary queries.
+func clampedSearchableTerms(text string) []string {
+	tokens := searchableAnalyzer().Analyze([]byte(text))
+	terms := make([]string, 0, len(tokens))
+	kept := make(map[string]int, len(tokens))
+	for _, token := range tokens {
+		term := string(token.Term)
+		if kept[term] == maxRepeatedClauses {
+			continue
+		}
+		kept[term]++
+		terms = append(terms, term)
+	}
+	return terms
 }

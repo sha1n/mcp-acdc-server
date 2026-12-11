@@ -122,6 +122,13 @@ Malformed quotes are never an error: an unterminated quote is ignored and the re
 is treated as unquoted words, and empty quotes are dropped. A query left with nothing to search
 is treated as a blank query.
 
+Repeating a word or a phrase in a query raises its weight, up to a point: a search builds at most
+8 clauses per distinct analysed term and 8 per identical exact phrase. Occurrences are counted
+after analysis, so `token`, `Tokens` and `TOKEN` are one term, and `"Token Rotation"` and
+`“token rotation”` are one phrase. Repeating a word or a phrase beyond that neither changes the
+results nor adds search work, and the query is never rejected for it. Nothing else about a query
+is bounded: its whole text is still parsed and analysed, and every distinct term adds work.
+
 ### Where the index lives
 
 The search index is held in memory by default. It is rebuilt from the content
