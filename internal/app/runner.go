@@ -48,6 +48,11 @@ type RunParams struct {
 	// for in-flight Web UI requests before force-closing their connections;
 	// zero keeps the 5s default.
 	UIShutdownGrace time.Duration
+	// SharedBrowseSignals, if set, wraps shared-mode browse discovery: RunBrowse
+	// runs sessionproxy.Browse under the returned context and calls finish as
+	// soon as Browse returns, before printing anything. finish may end the
+	// process instead of returning.
+	SharedBrowseSignals func(ctx context.Context) (context.Context, func())
 }
 
 // DefaultRunParams returns production dependencies
