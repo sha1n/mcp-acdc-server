@@ -153,7 +153,7 @@ func TestSearchTool_AcceptsLongQuery(t *testing.T) {
 			records := logs.records(t)
 			logged := findRecord(records, "INFO", "Search request")
 			require.NotNil(t, logged, "no INFO Search request record in %s", logs.String())
-			require.Equal(t, tt.query, logged["query"])
+			requireLoggedQuery(t, tt.query, logged)
 			require.Nil(t, findRecord(records, "ERROR", "Search failed"))
 		})
 	}
@@ -194,9 +194,25 @@ func TestSearchTool_LogsAcceptedQuery(t *testing.T) {
 			records := logs.records(t)
 			logged := findRecord(records, "INFO", "Search request")
 			require.NotNil(t, logged, "no INFO Search request record in %s", logs.String())
-			require.Equal(t, query, logged["query"])
+			requireLoggedQuery(t, query, logged)
 		})
 	}
+}
+
+// requireLoggedQuery asserts that record logs query whole when it fits the
+// log bound, and otherwise a bounded prefix of it, with its full length.
+func requireLoggedQuery(t *testing.T, query string, record map[string]any) {
+	t.Helper()
+	logged, _ := record["query"].(string)
+	require.EqualValues(t, len(query), record["query_bytes"])
+	if len(query) <= maxLoggedQueryBytes {
+		require.Equal(t, query, logged)
+		require.Equal(t, false, record["query_truncated"])
+		return
+	}
+	require.LessOrEqual(t, len(logged), maxLoggedQueryBytes)
+	require.True(t, strings.HasPrefix(query, logged), "the logged query is a prefix of the query")
+	require.Equal(t, true, record["query_truncated"])
 }
 
 func TestSearchTool_LogsGenuineSearchFailureAtError(t *testing.T) {
