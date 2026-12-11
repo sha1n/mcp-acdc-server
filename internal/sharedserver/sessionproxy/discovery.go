@@ -35,6 +35,9 @@ type discovery struct {
 type candidateSlot struct {
 	current     Attempt   // the spawner's ungranted, unretired attempt; nil when free
 	nextSpawnAt time.Time // earliest next launch; survives releases and phases
+	// granted are the spawner's granted attempts that have not exited, oldest
+	// first, kept across phases until a session attaches.
+	granted []grantedAttempt
 }
 
 // initialGrantBudget leaves a second candidate about 3 s of the default 5 s
@@ -66,8 +69,13 @@ func (d discovery) connect(ctx context.Context, abort <-chan struct{}) (net.Conn
 		if err := p.endedAt(d.clock.Now()); err != nil {
 			return nil, err
 		}
+		if err := p.watchFailure(); err != nil {
+			return nil, err
+		}
 		conn, err := d.dial(phase)
 		if err == nil {
+			// The grant may have arrived while the timer woke the loop.
+			p.adoptGranted()
 			return conn, nil
 		}
 		if err := p.endedAt(d.clock.Now()); err != nil {
@@ -102,6 +110,9 @@ type discoveryPhase struct {
 // allows it, and returns how long to wait before the next dial. It fails
 // when the phase has ended by the time it would launch.
 func (p *discoveryPhase) spawnIfDue(dialErr error) (time.Duration, error) {
+	if err := p.watchFailure(); err != nil {
+		return 0, err
+	}
 	slot := p.d.slot
 	now := p.d.clock.Now()
 	if slot.current != nil {
@@ -109,6 +120,9 @@ func (p *discoveryPhase) spawnIfDue(dialErr error) (time.Duration, error) {
 	}
 	if now.Before(slot.nextSpawnAt) {
 		return slot.nextSpawnAt.Sub(now), nil
+	}
+	if held := slot.spawnHeldUntil(); now.Before(held) {
+		return min(p.schedule.next(), held.Sub(now)), nil
 	}
 	// The phase can end between the last expiry check and this clock read;
 	// grantBy is derived from now, so it is checked at now.
@@ -140,24 +154,56 @@ func (p *discoveryPhase) endedAt(now time.Time) error {
 }
 
 // await wakes after wait, bounded by the deadline, or as soon as the attempt
-// in the slot is granted or retires.
+// in the slot is granted or retires, or the oldest granted one exits.
 func (p *discoveryPhase) await(wait time.Duration) error {
 	timer := p.d.clock.After(min(wait, p.deadline.Sub(p.d.clock.Now())))
 	var granted, retired <-chan struct{}
 	if a := p.d.slot.current; a != nil {
 		granted, retired = a.Granted(), a.Retired()
 	}
+	grantedExited := p.d.slot.oldestRetired()
 	select {
 	case <-p.phase.Done():
 		return context.Cause(p.phase)
 	case <-timer:
 		return nil
 	case <-granted:
-		p.release()
+		p.adoptGranted()
 		return nil
 	case <-retired:
 		return p.retire()
+	case <-grantedExited:
+		return p.watchFailure()
 	}
+}
+
+// adoptGranted moves the attempt in the slot to the watched ones once it is
+// granted; an ungranted one stays.
+func (p *discoveryPhase) adoptGranted() {
+	a := p.d.slot.current
+	if a == nil || !closed(a.Granted()) {
+		return
+	}
+	p.release()
+	p.d.slot.watch(a, p.d.clock.Now())
+}
+
+// watchFailure reports a granted attempt of the spawner that exited with an
+// error. A clean exit, as after losing the lock to another shared server,
+// leaves discovery going.
+func (p *discoveryPhase) watchFailure() error {
+	return p.failed(p.d.slot.exitFailure())
+}
+
+// failed classifies the exit error of a granted attempt; nil is a clean exit.
+func (p *discoveryPhase) failed(exitErr error) error {
+	if exitErr == nil {
+		return nil
+	}
+	if p.phase.Err() != nil {
+		return context.Cause(p.phase)
+	}
+	return sharedServerFailure(exitErr)
 }
 
 // release frees the slot and reports whether this phase had started the
@@ -173,14 +219,18 @@ func (p *discoveryPhase) release() (Attempt, bool) {
 	return a, true
 }
 
-// retire frees the slot. An attempt inherited from an earlier phase has no
-// other effect on this one.
+// retire frees the slot. An attempt that was granted and exited before the
+// grant was seen is classified like a watched one; otherwise an attempt
+// inherited from an earlier phase has no other effect on this one.
 func (p *discoveryPhase) retire() error {
 	a, owned := p.release()
+	retirement := a.Retirement()
+	if retirement.Reason == RetiredAfterGrant {
+		return p.failed(retirement.Err)
+	}
 	if !owned {
 		return nil
 	}
-	retirement := a.Retirement()
 	switch retirement.Reason {
 	case RetiredStartFailed:
 		return p.d.spawnFailure(p.phase, retirement.Err)

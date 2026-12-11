@@ -296,6 +296,56 @@ var breakBeforeReadyLine = []struct {
 	}},
 }
 
+// A shared server whose build fails drops the connections it accepted, then
+// exits with an error. The re-entry after the drop either finds the socket
+// gone or lands in the backlog of the dying listener and is dropped again.
+func TestRun_FallsBackWithoutRespawningWhenTheStartedSharedServerFailsAfterADrop(t *testing.T) {
+	tests := []struct {
+		name string
+		// fail drops the first connection and fails the started shared server.
+		fail func(server *fakeSharedServer, exit func())
+	}{
+		{name: "socket removed before the exit", fail: func(server *fakeSharedServer, exit func()) {
+			conn := server.nextConn()
+			require.NoError(t, os.Remove(server.socketPath))
+			_ = conn.conn.Close()
+			exit()
+		}},
+		{name: "re-entry dropped before the exit", fail: func(server *fakeSharedServer, exit func()) {
+			_ = server.nextConn().conn.Close()
+			_ = server.nextConn().conn.Close()
+			exit()
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := proxyTestEndpointDir(t)
+			server := newFakeSharedServer(t, dir)
+			attempt := sessionproxy.NewFakeAttempt()
+			spawn := func(identity string, _ time.Time) sessionproxy.Attempt {
+				require.NoError(t, server.start(identity))
+				attempt.Grant()
+				return attempt
+			}
+			host, warnings, fallback := startFallingBack(t, sessionproxy.Config{
+				EndpointDir: fixedEndpointDir(dir),
+				Spawn:       spawn,
+			})
+			host.write("{\"id\":1}\n")
+
+			tt.fail(server, func() {
+				attempt.Retire(sessionproxy.Retirement{Reason: sessionproxy.RetiredAfterGrant, Err: errors.New("exit status 1")})
+			})
+
+			assert.Equal(t, "{\"id\":1}\n", fallback.nextLine(t))
+			require.NoError(t, host.stdin.Close())
+			require.NoError(t, host.result())
+			warnings.requireOnlyFallbackWarning(t, "shared_server_failed")
+			assert.Equal(t, int32(1), server.spawns.Load(), "a shared server that failed to start is not started again")
+		})
+	}
+}
+
 func TestRun_ReentersDiscoveryOnceWhenTheConnectionBreaksBeforeTheReadyLine(t *testing.T) {
 	for _, tt := range breakBeforeReadyLine {
 		t.Run(tt.name, func(t *testing.T) {
