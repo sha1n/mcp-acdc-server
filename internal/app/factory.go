@@ -151,7 +151,7 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 	return Components{
 		MCP: mcpServer,
 		SSEOptions: []SSEOption{WithWebUI(
-			newRevalidatingSearchBackend(searchService, refresher),
+			newRevalidatingSearchBackend(searchService, holder, refresher),
 			newRevalidatingDocuments(newCatalogDocuments(holder), refresher),
 		)},
 		Cleanup:       searchService.Close,

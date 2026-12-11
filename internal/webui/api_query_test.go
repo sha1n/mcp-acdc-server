@@ -29,7 +29,7 @@ func apiDistinctWords(n int) string {
 	return strings.Join(words, " ")
 }
 
-func queryBackend(t *testing.T) *search.Service {
+func queryBackend(t *testing.T) webui.SearchBackend {
 	t.Helper()
 	service := search.NewService(config.SearchSettings{
 		MaxResults:    10,
@@ -52,7 +52,7 @@ func queryBackend(t *testing.T) *search.Service {
 	}
 	close(stream)
 	require.NoError(t, service.Index(context.Background(), stream))
-	return service
+	return serviceBackend{Service: service, reader: newFakeReader()}
 }
 
 func queryAPIHandler(t *testing.T, backend webui.SearchBackend, logs *bytes.Buffer) http.Handler {

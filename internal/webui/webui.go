@@ -14,7 +14,9 @@ import (
 
 // SearchBackend is the search capability the web UI depends on.
 type SearchBackend interface {
-	LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, error)
+	// LabelledSearch returns the hits together with the catalog snapshot
+	// published with the index they were found in.
+	LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, DocumentSnapshot, error)
 	Labels(ctx context.Context, prefix string, limit int) ([]search.LabelCount, error)
 }
 

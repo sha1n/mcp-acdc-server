@@ -48,12 +48,17 @@ type fakeBackend struct {
 	searchCalls []searchCall
 	labelsCalls []labelsCall
 	contexts    []context.Context
+	// reader supplies the snapshot the hits are paired with.
+	reader webui.DocumentReader
 }
 
-func (b *fakeBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, error) {
+func (b *fakeBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
 	b.contexts = append(b.contexts, ctx)
 	b.searchCalls = append(b.searchCalls, searchCall{query: query, labels: labels, limit: limit})
-	return b.results, b.searchErr
+	if b.searchErr != nil || b.reader == nil {
+		return b.results, nil, b.searchErr
+	}
+	return b.results, b.reader.Snapshot(ctx), nil
 }
 
 func (b *fakeBackend) Labels(ctx context.Context, prefix string, limit int) ([]search.LabelCount, error) {
@@ -118,6 +123,9 @@ func newHandler(t *testing.T, backend *fakeBackend, reader *fakeReader) http.Han
 func newLoggingHandler(t *testing.T, logger *slog.Logger, backend *fakeBackend, reader *fakeReader) http.Handler {
 	t.Helper()
 	mux := http.NewServeMux()
+	if backend.reader == nil {
+		backend.reader = reader
+	}
 	webui.Mount(logger, mux, backend, reader, config.UISettings{Enabled: true, MaxResults: testMaxResults})
 	return mux
 }

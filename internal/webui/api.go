@@ -165,12 +165,12 @@ func (h *apiHandler) search(r *http.Request) (any, error) {
 	if response.Query == "" && len(response.Labels) == 0 {
 		return unlessCancelled(r, response)
 	}
-	results, err := h.backend.LabelledSearch(r.Context(), response.Query, response.Labels, limit)
+	results, snapshot, err := h.backend.LabelledSearch(r.Context(), response.Query, response.Labels, limit)
 	if err = search.ContextErrOr(r.Context(), err); err != nil {
 		return nil, fmt.Errorf("search %q: %w", response.Query, err)
 	}
 	if len(results) > 0 {
-		if response.Results, err = toSearchResults(results, h.documents.Snapshot(r.Context())); err != nil {
+		if response.Results, err = toSearchResults(results, snapshot); err != nil {
 			return nil, search.ContextErrOr(r.Context(), err)
 		}
 	}
@@ -249,8 +249,8 @@ type sourceReferences struct {
 	byURI    map[string]render.References
 }
 
-// A missing document is tolerated because search results and the
-// snapshot are separate reads of the catalog; the preview then renders with its
+// A missing document is tolerated because SearchBackend does not promise that
+// its snapshot holds every hit's document; the preview then renders with its
 // own definitions only.
 func (s sourceReferences) collect(uri string) (render.References, error) {
 	if references, ok := s.byURI[uri]; ok {

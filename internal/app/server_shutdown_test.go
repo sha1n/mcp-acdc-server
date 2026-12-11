@@ -17,6 +17,7 @@ import (
 	"github.com/sha1n/mcp-acdc-server/internal/config"
 	"github.com/sha1n/mcp-acdc-server/internal/search"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/identity"
+	"github.com/sha1n/mcp-acdc-server/internal/webui"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
 )
@@ -304,10 +305,10 @@ func newCancellationIgnoringBackend(t *testing.T) *cancellationIgnoringBackend {
 	return b
 }
 
-func (b *cancellationIgnoringBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, error) {
+func (b *cancellationIgnoringBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
 	b.once.Do(func() { close(b.entered) })
 	<-b.release
-	return nil, nil
+	return nil, nil, nil
 }
 
 type recordingHandler struct {

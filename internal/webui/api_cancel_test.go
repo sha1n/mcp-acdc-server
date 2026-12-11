@@ -27,11 +27,11 @@ type contextBackend struct {
 	err error
 }
 
-func (b *contextBackend) LabelledSearch(ctx context.Context, _ string, _ []string, _ int) ([]search.LabelledResult, error) {
+func (b *contextBackend) LabelledSearch(ctx context.Context, _ string, _ []string, _ int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("labelled search failed: %w", err)
+		return nil, nil, fmt.Errorf("labelled search failed: %w", err)
 	}
-	return nil, b.err
+	return nil, nil, b.err
 }
 
 func (b *contextBackend) Labels(ctx context.Context, _ string, _ int) ([]search.LabelCount, error) {
@@ -39,6 +39,20 @@ func (b *contextBackend) Labels(ctx context.Context, _ string, _ int) ([]search.
 		return nil, err
 	}
 	return nil, b.err
+}
+
+// serviceBackend pairs a real search service's hits with a snapshot from reader.
+type serviceBackend struct {
+	*search.Service
+	reader webui.DocumentReader
+}
+
+func (b serviceBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
+	results, err := b.Service.LabelledSearch(ctx, query, labels, limit)
+	if err != nil {
+		return nil, nil, err
+	}
+	return results, b.reader.Snapshot(ctx), nil
 }
 
 var cancelAPITargets = []string{
@@ -135,7 +149,7 @@ func TestAPI_CancelledSearchOverServiceIsNotAnEmptyResult(t *testing.T) {
 				defer cancel()
 				req := httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx)
 
-				rec, records := serveLogged(t, service, req)
+				rec, records := serveLogged(t, serviceBackend{Service: service, reader: newFakeReader()}, req)
 
 				assertAPIError(t, rec, http.StatusInternalServerError, "internal server error")
 				require.Empty(t, slogtext.Filter(records, slogtext.Record{"level": "ERROR"}))
