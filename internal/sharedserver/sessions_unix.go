@@ -113,10 +113,11 @@ func (a *sessionAcceptor) start() {
 // run is the one stop sequence for every way the shared server ends. Sessions
 // end only on client close or cancellation, so they are cancelled before the
 // wait; otherwise the caller keeps the lock and a dialable socket that nobody
-// serves.
+// serves. The socket is removed here because Run releases the lock only after
+// this sequence ends.
 func (a *sessionAcceptor) run() {
 	a.err = a.acceptLoop()
-	a.closeListener()
+	a.closeAndUnlink()
 	a.cancel()
 	a.linger.stop()
 	a.endSessions()
@@ -192,7 +193,7 @@ func (a *sessionAcceptor) acceptLoop() error {
 			return nil
 		}
 		if errors.Is(err, os.ErrDeadlineExceeded) && a.wake.consume() {
-			if a.linger.shutdownIfExpired(a.closeAndUnlink) {
+			if a.linger.shutdownIfExpired(a.lingerOut) {
 				a.logger.Info("Shared server linger expired with no session attached", "linger", a.linger.linger)
 				return nil
 			}
@@ -200,6 +201,11 @@ func (a *sessionAcceptor) acceptLoop() error {
 		}
 		return fmt.Errorf("failed to accept shared server connection: %w", err)
 	}
+}
+
+func (a *sessionAcceptor) lingerOut() {
+	a.closeAndUnlink()
+	a.lingeredOut = true
 }
 
 // closeAndUnlink runs while the lock is still held, so the socket it removes
@@ -211,7 +217,6 @@ func (a *sessionAcceptor) closeAndUnlink() {
 	if socketPath, err := a.endpoint.SocketPath(a.identity); err == nil {
 		_ = os.Remove(socketPath)
 	}
-	a.lingeredOut = true
 }
 
 // handle reads the hello before anything else, against a deadline measured

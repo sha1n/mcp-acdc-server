@@ -244,7 +244,7 @@ The [socket and lock file](#socket-and-lock-file) are in the endpoint directory 
 
 #### Lifecycle
 
-A shared server exits on its own as described in [Detached shared server process](#detached-shared-server-process). A shared server ended by SIGTERM or SIGINT exits at once, and its session proxies treat that as a crash. A session proxy exits on stdin end of file, and on SIGINT or SIGTERM well inside 500 ms, without waiting on the shared server; it issues the kill of a shared server it started that has not yet been granted before it exits. `browse` in shared mode ends on the first SIGINT or SIGTERM by that same signal, after issuing the kill of such a shared server, waiting at most 500 ms for that; a second signal ends it at once. Started with SIGINT ignored it exits `130` instead, and as PID 1 it exits `130` or `143`. A SIGTERM ignore inherited from the parent process is not visible to it, so SIGTERM still ends it by that signal.
+A shared server exits on its own as described in [Detached shared server process](#detached-shared-server-process). A shared server ended by SIGTERM or SIGINT removes its socket and exits at once, and its session proxies treat that as a crash. A session proxy exits on stdin end of file, and on SIGINT or SIGTERM well inside 500 ms, without waiting on the shared server; it issues the kill of a shared server it started that has not yet been granted before it exits. `browse` in shared mode ends on the first SIGINT or SIGTERM by that same signal, after issuing the kill of such a shared server, waiting at most 500 ms for that; a second signal ends it at once. Started with SIGINT ignored it exits `130` instead, and as PID 1 it exits `130` or `143`. A SIGTERM ignore inherited from the parent process is not visible to it, so SIGTERM still ends it by that signal.
 
 An SSE server (`--transport sse`) is neither; it shuts down gracefully on the first SIGINT or SIGTERM. It logs `Shutting down SSE server`, stops accepting connections, ends open `/sse` streams, waits up to 5 seconds for in-flight requests and then closes the connections that remain, removes its on-disk index under `search.in_memory=false`, logs `SSE server stopped`, and exits `0`. A first SIGINT is handled even when the process was started with SIGINT ignored, and a first SIGTERM is handled when the process is PID 1 in a container, so `docker stop` and Kubernetes end an SSE container promptly instead of waiting out their grace period and killing it.
 
@@ -292,7 +292,7 @@ A shared server is a detached process that outlives the host session by the ling
 
 #### Socket and lock file
 
-Each shared server has a socket `<id>.sock` and a lock file `<id>.lock`, where `<id>` is the server identity, in the per-user endpoint directory: a runtime directory on Linux, a cache directory on macOS (locations in [Files and directories](#files-and-directories)). The socket is removed when the shared server exits; the lock file stays.
+Each shared server has a socket `<id>.sock` and a lock file `<id>.lock`, where `<id>` is the server identity, in the per-user endpoint directory: a runtime directory on Linux, a cache directory on macOS (locations in [Files and directories](#files-and-directories)). The socket is removed when the shared server exits, including on a first SIGTERM or SIGINT; the lock file stays. A shared server that is killed with SIGKILL, crashes, or is ended at once by a second signal leaves its socket behind (see [Logging, files and credentials](#logging-files-and-credentials)).
 
 #### Log directory
 
@@ -364,6 +364,7 @@ Every limitation below comes from sharing or proxying and is avoided by [opting 
 - A lost lock and lock I/O errors are not logged; the session proxy sees only a failed attempt to reach a shared server.
 - An existing log directory is used with whatever mode it has, a FIFO at `<id>.log` blocks the log open while the shared server holds its lock, and symbolic links among the log directory's ancestors are followed. Likewise for the endpoint directory, the replacement of an ancestor directory and setuid, setgid and sticky bits are not checked.
 - Under `search.in_memory=false`, a shared server that crashes or is ended by SIGTERM or SIGINT leaves its `acdc_search_*` directory in the system temp directory, one per occurrence; nothing cleans these up, and they are left to the operating system's temp cleaner.
+- A shared server that is killed with SIGKILL, crashes, or is ended at once by a second SIGTERM or SIGINT leaves its `<id>.sock` in the endpoint directory. It is harmless: the next shared server with that identity replaces it, and a socket whose identity does not recur is never dialed. Such a socket may be deleted while no `acdc-mcp` process runs.
 - Credentials passed through the environment (for example `ACDC_MCP_AUTH_*`) remain in the shared server's environment until it exits, including the linger.
 
 #### Web UI from `browse`

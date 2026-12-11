@@ -104,7 +104,7 @@ func TestRun_BuildFailureDropsAConnectionWaitingForTheReadyLine(t *testing.T) {
 	}
 	assert.Empty(t, received, "nothing may be sent before a failed build")
 	_, err = os.Lstat(socketPath)
-	assert.False(t, errors.Is(err, fs.ErrNotExist), "a failed build is not a linger shutdown and leaves the socket path")
+	assert.ErrorIs(t, err, fs.ErrNotExist, "a failed build removes the socket before the lock is released")
 	assertLockReleased(t, dir)
 }
 

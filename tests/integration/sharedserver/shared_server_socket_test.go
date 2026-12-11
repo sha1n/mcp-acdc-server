@@ -285,7 +285,7 @@ func TestSharedServer_ReplacesAStaleSocketFile(t *testing.T) {
 	assert.Equal(t, fs.ModeSocket, info.Mode().Type())
 }
 
-func TestSharedServer_ClosingTheListenerKeepsTheSocketPath(t *testing.T) {
+func TestSharedServer_StoppingRemovesTheSocketPath(t *testing.T) {
 	server := newSharedServerUnderTest(t, newSharedServerSocketTestEndpointDir(t))
 	server.launch(t)
 	client := server.dial(t)
@@ -293,7 +293,6 @@ func TestSharedServer_ClosingTheListenerKeepsTheSocketPath(t *testing.T) {
 
 	require.NoError(t, server.stop(t))
 
-	info, err := os.Lstat(server.socketPath())
-	require.NoError(t, err, "the socket path must survive the listener close")
-	assert.Equal(t, fs.ModeSocket, info.Mode().Type())
+	_, err := os.Lstat(server.socketPath())
+	assert.ErrorIs(t, err, fs.ErrNotExist, "a stopped shared server must remove its socket")
 }
