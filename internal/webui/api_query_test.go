@@ -129,3 +129,54 @@ func TestAPISearch_LabelOnlySearch(t *testing.T) {
 
 	require.Equal(t, []string{"acdc://doc"}, apiResultURIs(t, h, "/api/v1/search?label=guide"))
 }
+
+func TestAPISearch_QueryOverSizeLimitIsBadRequest(t *testing.T) {
+	logs := &bytes.Buffer{}
+	h := queryAPIHandler(t, queryBackend(t), logs)
+	query := strings.Repeat("z", 16385)
+
+	for _, target := range []string{
+		"/api/v1/search?q=" + url.QueryEscape(query),
+		"/api/v1/search?label=guide&q=" + url.QueryEscape(query),
+	} {
+		rec := serve(h, http.MethodGet, target)
+		require.Equal(t, http.StatusBadRequest, rec.Code, "body: %s", rec.Body.String())
+		var body struct {
+			Error string `json:"error"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.Contains(t, body.Error, "16384")
+		require.Contains(t, body.Error, "byte")
+		require.NotContains(t, body.Error, query[:64], "the error does not echo the query")
+	}
+	require.NotContains(t, logs.String(), "level=ERROR", "a rejected query is the client's error, not the server's")
+}
+
+func TestAPISearch_RawQueryOverSizeLimitIsBadRequest(t *testing.T) {
+	logs := &bytes.Buffer{}
+	h := queryAPIHandler(t, queryBackend(t), logs)
+
+	for name, query := range map[string]string{
+		"limit plus one space":    strings.Repeat("z", 16384) + " ",
+		"oversized whitespace":    strings.Repeat(" ", 16385),
+		"oversized leading space": " " + strings.Repeat("z", 16384),
+	} {
+		for _, target := range []string{
+			"/api/v1/search?q=" + url.QueryEscape(query),
+			"/api/v1/search?label=guide&q=" + url.QueryEscape(query),
+		} {
+			rec := serve(h, http.MethodGet, target)
+			require.Equal(t, http.StatusBadRequest, rec.Code, "%s: the raw query is measured, as over MCP", name)
+			require.Contains(t, rec.Body.String(), "16384")
+		}
+	}
+	require.NotContains(t, logs.String(), "level=ERROR")
+}
+
+func TestAPISearch_CJKQueryAtSizeLimitIsAccepted(t *testing.T) {
+	h := queryAPIHandler(t, queryBackend(t), &bytes.Buffer{})
+	query := "zebra " + strings.Repeat("検", (16384-6)/3) + strings.Repeat("x", (16384-6)%3)
+	require.Len(t, query, 16384)
+
+	require.Equal(t, []string{"acdc://doc"}, apiResultURIs(t, h, "/api/v1/search?q="+url.QueryEscape(query)))
+}

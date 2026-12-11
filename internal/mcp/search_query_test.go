@@ -235,3 +235,26 @@ func TestSearchTool_QueryDescriptionStatesExactPhraseMatching(t *testing.T) {
 	require.Contains(t, description,
 		"Text between double quotes is matched as an exact phrase, and every result contains each exact phrase.")
 }
+
+// The jsonschema tag cannot reference search.MaxQueryBytes, so this guards the
+// advertised limit against drift.
+func TestSearchTool_QueryDescriptionStatesSizeLimit(t *testing.T) {
+	session := querySession(t, &TestMockSearcher{}, &syncBuffer{})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	tools, err := session.ListTools(ctx, nil)
+	require.NoError(t, err)
+	require.Len(t, tools.Tools, 1)
+	raw, err := json.Marshal(tools.Tools[0].InputSchema)
+	require.NoError(t, err)
+	var schema struct {
+		Properties map[string]struct {
+			Description string `json:"description"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &schema))
+
+	require.Contains(t, schema.Properties["query"].Description,
+		fmt.Sprintf("A query longer than %d bytes is rejected.", search.MaxQueryBytes))
+}
