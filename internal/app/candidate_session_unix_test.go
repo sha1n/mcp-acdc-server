@@ -163,7 +163,7 @@ func candidateSessionSettings(t *testing.T, connectWait time.Duration) *config.S
 func TestSessionProxy_FrozenFirstCandidateIsKilledAndTheSecondAttaches(t *testing.T) {
 	t.Setenv(candidateModeEnv, candidateModeFromArgs)
 	t.Setenv(candidateReadyEnv, "")
-	t.Setenv("GOCOVERDIR", "")
+	shareCoverDir(t)
 	executable := testExecutable(t)
 	endpointDir := sessionProxyTestEndpointDir(t)
 	stop := make(chan struct{})
@@ -223,7 +223,7 @@ func TestSessionProxy_StdinEOFAndSIGTERMKillTheUncommittedCandidate(t *testing.T
 		t.Run(tt.name, func(t *testing.T) {
 			ready := newReadiness(t)
 			t.Setenv(candidateModeEnv, "freeze")
-			t.Setenv("GOCOVERDIR", "")
+			shareCoverDir(t)
 			executable := testExecutable(t)
 			var recorded recordedAttempts
 			t.Cleanup(func() { recorded.awaitAllRetired(t) })
@@ -312,7 +312,7 @@ func useRealCandidates(t *testing.T, env candidateEnv) {
 	t.Setenv(handoffSettingsMarkerEnv, env.marker)
 	t.Setenv(handoffEndpointDirEnv, env.endpointDir)
 	t.Setenv(handoffLogDirEnv, env.logDir)
-	t.Setenv("GOCOVERDIR", "")
+	shareCoverDir(t)
 }
 
 func lockPath(t *testing.T, endpointDir, id string) string {

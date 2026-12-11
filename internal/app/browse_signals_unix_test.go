@@ -170,9 +170,7 @@ type browseSignalsChild struct {
 // signal the helper inherits as ignored, as with the shell trap "" ignore.
 func startBrowseSignalsChild(t *testing.T, ignore string, args ...string) *browseSignalsChild {
 	t.Helper()
-	// A helper under -cover is a coverage-instrumented copy of this binary;
-	// without a coverage dir it emits nothing at exit.
-	t.Setenv("GOCOVERDIR", "")
+	shareCoverDir(t)
 	executable := testExecutable(t)
 	args = append([]string{browseSignalsTestChildArg}, args...)
 	c := &browseSignalsChild{lines: make(chan string, 64), done: make(chan struct{})}

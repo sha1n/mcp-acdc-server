@@ -339,9 +339,7 @@ func (p *attemptProbe) requireReapedOnce(t *testing.T) {
 func startFixture(t *testing.T, mode string, grantBy time.Time, hooks attemptHooks, probe *attemptProbe) *candidateAttempt {
 	t.Helper()
 	t.Setenv(candidateModeEnv, mode)
-	// A child under -cover is a coverage-instrumented copy of this binary;
-	// without a coverage dir it emits nothing at exit.
-	t.Setenv("GOCOVERDIR", "")
+	shareCoverDir(t)
 	a := startCandidateWith(testExecutable(t), nil, spawnTestIdentity, grantBy, hooks)
 	if probe != nil {
 		probe.bind(a)
@@ -580,7 +578,7 @@ func TestAttempt_SpawnerEndsAreNotInheritedByAConcurrentExec(t *testing.T) {
 	hold := newHoldSocket(t)
 	t.Setenv(candidateModeEnv, "claim-hold")
 	t.Setenv(candidateReadyEnv, "")
-	t.Setenv("GOCOVERDIR", "")
+	shareCoverDir(t)
 	executable := testExecutable(t)
 	reports := t.TempDir()
 	start := make(chan struct{})
@@ -664,7 +662,7 @@ func TestAttempt_WaitErrorWithoutProcessStateNeverRetires(t *testing.T) {
 		return nil, errWait
 	}}
 	t.Setenv(candidateModeEnv, "claim-exit")
-	t.Setenv("GOCOVERDIR", "")
+	shareCoverDir(t)
 
 	a := probe.bind(startCandidateWith(testExecutable(t), nil, spawnTestIdentity, farGrantDeadline(), hooks))
 

@@ -47,6 +47,32 @@ type sharedBrowseSignalHooks struct {
 	// beforeDrain runs in finish once notification has stopped and the
 	// watcher has ended, so nothing but the drain receives what it queues.
 	beforeDrain func(queue chan<- os.Signal)
+	// exit, raise and pid stand in for os.Exit, for re-raising a signal on
+	// the process and for os.Getpid, so a test can see how the handler would
+	// end the process without ending its own. exit must not return.
+	exit  func(code int)
+	raise func(sig syscall.Signal)
+	pid   func() int
+}
+
+func (h sharedBrowseSignalHooks) withDefaults() sharedBrowseSignalHooks {
+	if h.exit == nil {
+		h.exit = os.Exit
+	}
+	if h.raise == nil {
+		h.raise = raiseOnSelf
+	}
+	if h.pid == nil {
+		h.pid = os.Getpid
+	}
+	return h
+}
+
+// raiseOnSelf removes every registration first, so none can intercept the
+// re-raised signal.
+func raiseOnSelf(sig syscall.Signal) {
+	signal.Reset(syscall.SIGINT, syscall.SIGTERM)
+	_ = syscall.Kill(os.Getpid(), sig)
 }
 
 func handleSharedBrowseSignals(ctx context.Context, bound time.Duration) (context.Context, func()) {
@@ -54,7 +80,11 @@ func handleSharedBrowseSignals(ctx context.Context, bound time.Duration) (contex
 }
 
 func handleSharedBrowseSignalsWith(ctx context.Context, bound time.Duration, hooks sharedBrowseSignalHooks) (context.Context, func()) {
-	h := &sharedBrowseSignals{
+	return newSharedBrowseSignals(bound, hooks).install(ctx)
+}
+
+func newSharedBrowseSignals(bound time.Duration, hooks sharedBrowseSignalHooks) *sharedBrowseSignals {
+	return &sharedBrowseSignals{
 		ch: make(chan os.Signal, 2),
 		// Notify un-ignores a signal, so an inherited ignore must be read
 		// first. Go keeps an inherited ignore only for SIGHUP and SIGINT; an
@@ -64,10 +94,13 @@ func handleSharedBrowseSignalsWith(ctx context.Context, bound time.Duration, hoo
 			syscall.SIGTERM: signal.Ignored(syscall.SIGTERM),
 		},
 		bound:   bound,
-		hooks:   hooks,
+		hooks:   hooks.withDefaults(),
 		stop:    make(chan struct{}),
 		stopped: make(chan struct{}),
 	}
+}
+
+func (h *sharedBrowseSignals) install(ctx context.Context) (context.Context, func()) {
 	signal.Notify(h.ch, syscall.SIGINT, syscall.SIGTERM)
 	ctx, h.cancel = context.WithCancel(ctx)
 	go h.watch()
@@ -144,14 +177,13 @@ func (h *sharedBrowseSignals) decidingQueuedSignal(queued []os.Signal) os.Signal
 // exitBySignal ends the process killed by sig, or with 128+signo where a
 // re-raised signal cannot do that: as PID 1, which the kernel shields from
 // signals it does not handle, and for a signal ignored at start. Only SIGINT
-// can be seen as ignored at start; see handleSharedBrowseSignalsWith.
+// can be seen as ignored at start; see newSharedBrowseSignals.
 func (h *sharedBrowseSignals) exitBySignal(sig os.Signal) {
-	signo := int(sig.(syscall.Signal))
-	if os.Getpid() == 1 || h.ignored[sig] {
-		os.Exit(128 + signo)
+	signo := sig.(syscall.Signal)
+	if h.hooks.pid() == 1 || h.ignored[sig] {
+		h.hooks.exit(128 + int(signo))
 	}
-	signal.Reset(syscall.SIGINT, syscall.SIGTERM)
-	_ = syscall.Kill(os.Getpid(), sig.(syscall.Signal))
+	h.hooks.raise(signo)
 	time.Sleep(signalRedeliveryGrace)
-	os.Exit(128 + signo)
+	h.hooks.exit(128 + int(signo))
 }

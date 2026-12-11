@@ -5,6 +5,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"flag"
 	"io"
 	"net"
 	"os"
@@ -37,7 +38,7 @@ type spawnRecord struct {
 
 // TestMain turns a re-execution of this test binary into a harmless child: it
 // exits before the testing package runs, so it writes no test output and no
-// coverage profile.
+// coverage profile of its own.
 func TestMain(m *testing.M) {
 	// A candidate fixture is started with the identity flag first, as every
 	// candidate is, so only its environment can select it.
@@ -57,6 +58,20 @@ func TestMain(m *testing.M) {
 		os.Exit(runHandoffCandidateChild(os.Args[2:]))
 	}
 	os.Exit(m.Run())
+}
+
+// shareCoverDir points the children t starts at this binary's coverage
+// directory. A child under -cover is a coverage-instrumented copy of this
+// binary and writes its counters there at exit, so go test merges the code it
+// runs into the profile; without -cover it clears the variable, as a child
+// then has nothing to write.
+func shareCoverDir(t *testing.T) {
+	t.Helper()
+	dir := ""
+	if f := flag.Lookup("test.gocoverdir"); f != nil {
+		dir = f.Value.String()
+	}
+	t.Setenv("GOCOVERDIR", dir)
 }
 
 // runAsSpawnedChild meets its test at the rendezvous socket, waits there for
@@ -132,9 +147,7 @@ func newSpawnRendezvous(t *testing.T) *spawnRendezvous {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 	t.Setenv(spawnRendezvousEnv, socket)
-	// A child under -cover is a coverage-instrumented copy of this binary;
-	// without a coverage dir it emits nothing at exit.
-	t.Setenv("GOCOVERDIR", "")
+	shareCoverDir(t)
 	return &spawnRendezvous{listener: listener}
 }
 
