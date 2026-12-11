@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"reflect"
 	"time"
 
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver"
@@ -16,14 +17,15 @@ import (
 type failureCause string
 
 const (
-	causeIdentity          failureCause = "identity"
-	causeEndpoint          failureCause = "endpoint"
-	causeSocketPath        failureCause = "socket_path"
-	causeSpawn             failureCause = "spawn"
-	causeConnectWait       failureCause = "connect_wait"
-	causeDroppedTwice      failureCause = "dropped_twice"
-	causeDroppedInSequence failureCause = "dropped_in_sequence"
-	causeProtocolVersion   failureCause = "protocol_version"
+	causeIdentity           failureCause = "identity"
+	causeEndpoint           failureCause = "endpoint"
+	causeSocketPath         failureCause = "socket_path"
+	causeSpawn              failureCause = "spawn"
+	causeSharedServerFailed failureCause = "shared_server_failed"
+	causeConnectWait        failureCause = "connect_wait"
+	causeDroppedTwice       failureCause = "dropped_twice"
+	causeDroppedInSequence  failureCause = "dropped_in_sequence"
+	causeProtocolVersion    failureCause = "protocol_version"
 )
 
 // connectionSetupError is a classified failure to establish a shared server
@@ -51,6 +53,11 @@ type attachment struct {
 // that landed in the backlog of a listener closing at linger expiry, gets one
 // more complete attempt; nothing was relayed on it, so retrying is safe.
 func establish(ctx context.Context, cfg Config, abort <-chan struct{}) (*attachment, error) {
+	// Both attempts share the slot, so the retry watches the candidate the
+	// first one granted instead of starting another.
+	if cfg.slot == nil {
+		cfg.slot = &candidateSlot{}
+	}
 	att, err := attachOnce(ctx, cfg, abort)
 	if !errors.Is(err, errBrokeBeforeReady) {
 		return att, err
@@ -58,9 +65,46 @@ func establish(ctx context.Context, cfg Config, abort <-chan struct{}) (*attachm
 	cfg.Logger.Debug("Discovering the shared server again", "error", err)
 	att, err = attachOnce(ctx, cfg, abort)
 	if errors.Is(err, errBrokeBeforeReady) {
+		if failure := awaitWatchedExit(ctx, cfg, abort); failure != nil {
+			return nil, failure
+		}
 		return nil, &connectionSetupError{cause: causeDroppedTwice, err: err}
 	}
 	return att, err
+}
+
+// awaitWatchedExit waits for the granted candidates still starting to exit,
+// at most until the spawn hold ends, and reports the first that exited with
+// an error. A shared server whose build fails drops the connections it
+// accepted before it exits, so both drops can come from one failed start.
+func awaitWatchedExit(ctx context.Context, cfg Config, abort <-chan struct{}) error {
+	expired := time.After(time.Until(cfg.slot.spawnHeldUntil()))
+	ends := []reflect.SelectCase{
+		{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(expired)},
+		{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(ctx.Done())},
+		{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(abort)},
+	}
+	for {
+		if err := cfg.slot.exitFailure(); err != nil {
+			return endedOr(ctx, abort, sharedServerFailure(err))
+		}
+		exits := cfg.slot.retiredCases()
+		if len(exits) == 0 {
+			return nil
+		}
+		chosen, _, _ := reflect.Select(append(exits, ends...))
+		if chosen < len(exits) {
+			continue
+		}
+		if end := sessionEnd(ctx, abort); end != nil {
+			return end
+		}
+		// The hold ended: a failure that raced with it still counts.
+		if err := cfg.slot.exitFailure(); err != nil {
+			return sharedServerFailure(err)
+		}
+		return nil
+	}
 }
 
 func attachOnce(ctx context.Context, cfg Config, abort <-chan struct{}) (*attachment, error) {
@@ -77,6 +121,9 @@ func attachOnce(ctx context.Context, cfg Config, abort <-chan struct{}) (*attach
 	if err != nil {
 		_ = conn.Close()
 		return nil, endedOr(ctx, abort, err)
+	}
+	if cfg.slot != nil {
+		cfg.slot.attached()
 	}
 	logAttached(cfg.Logger, ready)
 	return &attachment{conn: conn, fromServer: fromServer}, nil

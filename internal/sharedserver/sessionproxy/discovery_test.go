@@ -113,6 +113,9 @@ func (s *dialScript) grantAtTheTimer(c *eventClock, d time.Duration) bool {
 	}
 	c.now = c.now.Add(d)
 	s.last.Grant()
+	// A candidate that loses the lock exits cleanly, which lets the next
+	// one start.
+	s.last.Retire(Retirement{Reason: RetiredAfterGrant})
 	return true
 }
 
@@ -187,6 +190,113 @@ func TestDiscoveryConnect_SpawnFailureEndsDiscovery(t *testing.T) {
 
 	require.ErrorIs(t, err, spawnErr)
 	assert.Equal(t, 1, script.dials)
+}
+
+func TestDiscoveryConnect_GrantedCandidateExit(t *testing.T) {
+	exitErr := errors.New("exit status 1")
+	tests := []struct {
+		name string
+		// seenGranted retires the candidate only after discovery saw the
+		// grant, on the next dial; otherwise it is granted and retired at once.
+		seenGranted bool
+		exitErr     error
+	}{
+		{name: "failure before the grant is seen ends discovery", exitErr: exitErr},
+		{name: "failure after the grant is seen ends discovery", seenGranted: true, exitErr: exitErr},
+		{name: "clean exit before the grant is seen keeps discovering"},
+		{name: "clean exit after the grant is seen keeps discovering", seenGranted: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// A failure is seen on a failed dial; a clean exit lets the next
+			// dial reach the shared server that won the lock.
+			script := &dialScript{failures: 1}
+			if tt.exitErr != nil {
+				script.failures = 2
+			}
+			d := discoveryFor(script, &stalledClock{now: time.Unix(0, 0)}, time.Second)
+			retirement := Retirement{Reason: RetiredAfterGrant, Err: tt.exitErr}
+			d.spawn = func(grantBy time.Time) Attempt {
+				a := script.spawn(grantBy).(*FakeAttempt)
+				a.Grant()
+				if !tt.seenGranted {
+					a.Retire(retirement)
+				}
+				return a
+			}
+			d.dial = func(ctx context.Context) (net.Conn, error) {
+				if script.last != nil {
+					script.last.Retire(retirement)
+				}
+				return script.dial(ctx)
+			}
+
+			conn, err := d.connect(context.Background(), nil)
+
+			assert.Equal(t, 1, script.spawns, "no candidate replaces the granted one")
+			if tt.exitErr == nil {
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = conn.Close() })
+				return
+			}
+			require.ErrorIs(t, err, exitErr)
+			var setupErr *connectionSetupError
+			require.ErrorAs(t, err, &setupErr)
+			assert.Equal(t, causeSharedServerFailed, setupErr.cause)
+		})
+	}
+}
+
+func TestDiscoveryConnect_AnEarlierGrantedCandidateFailingIsReportedAfterALaterOneExitsCleanly(t *testing.T) {
+	exitErr := errors.New("exit status 1")
+	script := &dialScript{failures: 1 << 30}
+	d := discoveryFor(script, &eventClock{t: t, now: time.Unix(0, 0)}, 5*time.Second)
+	var first *FakeAttempt
+	d.spawn = func(grantBy time.Time) Attempt {
+		a := script.spawn(grantBy).(*FakeAttempt)
+		a.Grant()
+		if first == nil {
+			first = a
+		}
+		return a
+	}
+	d.dial = func(ctx context.Context) (net.Conn, error) {
+		if script.spawns == 2 {
+			// Both grants were seen. The later candidate loses the lock to
+			// the earlier one, which then fails its build.
+			script.last.Retire(Retirement{Reason: RetiredAfterGrant})
+			first.Retire(Retirement{Reason: RetiredAfterGrant, Err: exitErr})
+		}
+		return script.dial(ctx)
+	}
+
+	_, err := d.connect(context.Background(), nil)
+
+	require.ErrorIs(t, err, exitErr)
+	var setupErr *connectionSetupError
+	require.ErrorAs(t, err, &setupErr)
+	assert.Equal(t, causeSharedServerFailed, setupErr.cause)
+	assert.Equal(t, 2, script.spawns)
+}
+
+func TestDiscoveryConnect_HoldsSpawningWhileAFreshlyGrantedCandidateRuns(t *testing.T) {
+	script := &dialScript{failures: 1 << 30}
+	c := &eventClock{t: t, now: time.Unix(0, 0)}
+	d := discoveryFor(script, c, 3*time.Second)
+	var spawnedAt []time.Duration
+	d.spawn = func(grantBy time.Time) Attempt {
+		spawnedAt = append(spawnedAt, c.now.Sub(time.Unix(0, 0)))
+		a := script.spawn(grantBy).(*FakeAttempt)
+		a.Grant()
+		return a
+	}
+
+	_, err := d.connect(context.Background(), nil)
+
+	require.ErrorIs(t, err, ErrConnectWaitExpired)
+	require.Len(t, spawnedAt, 2, "a granted candidate that neither binds nor exits holds the next spawn for the grant budget")
+	assert.GreaterOrEqual(t, spawnedAt[1]-spawnedAt[0], initialGrantBudget)
+	assert.Greater(t, script.dials, 3, "dialing goes on during the hold")
 }
 
 func TestDiscoveryConnect_CancellationEndsTheBackOff(t *testing.T) {
