@@ -16,7 +16,7 @@ import (
 
 // SearchToolArgument represents arguments for search tool
 type SearchToolArgument struct {
-	Query string `json:"query" jsonschema:"The search query. Use natural language or keywords. Text between double quotes is matched as an exact phrase, and every result contains each exact phrase."`
+	Query string `json:"query" jsonschema:"The search query. Use natural language or keywords. Text between double quotes is matched as an exact phrase, and every result contains each exact phrase. A query longer than 16384 bytes is rejected."`
 }
 
 // ReadToolArgument represents arguments for read tool

@@ -191,3 +191,31 @@ func getTextContent(t *testing.T, result *mcp.CallToolResult) string {
 	t.Fatal("no text content found in result")
 	return ""
 }
+
+// TestSearchTool_QueryOverSizeLimitReturnsToolError verifies that a query over
+// 16,384 bytes is rejected as a tool error naming the limit, and that a query
+// of exactly that size is searched.
+func TestSearchTool_QueryOverSizeLimitReturnsToolError(t *testing.T) {
+	client := testkit.NewStdioTestClient(t, &testkit.ContentDirOptions{
+		Resources: map[string]string{
+			"guide.md": "---\nname: Guide\ndescription: A guide\n---\nGuide content.",
+		},
+	})
+	defer client.Close()
+	ctx := context.Background()
+
+	result, err := client.CallTool(ctx, "search", map[string]any{"query": strings.Repeat("z", 16385)})
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.True(t, result.IsError, "an oversized query should produce a tool error")
+	text := getTextContent(t, result)
+	assert.Contains(t, text, "16384")
+	assert.Contains(t, text, "byte")
+
+	atLimit := "guide " + strings.Repeat("検", (16384-6)/3) + strings.Repeat("x", (16384-6)%3)
+	require.Len(t, atLimit, 16384)
+	result, err = client.CallTool(ctx, "search", map[string]any{"query": atLimit})
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.False(t, result.IsError, "a query of exactly the limit is searched: %s", getTextContent(t, result))
+}

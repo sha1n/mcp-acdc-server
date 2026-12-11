@@ -126,8 +126,12 @@ Repeating a word or a phrase in a query raises its weight, up to a point: a sear
 8 clauses per distinct analysed term and 8 per identical exact phrase. Occurrences are counted
 after analysis, so `token`, `Tokens` and `TOKEN` are one term, and `"Token Rotation"` and
 `“token rotation”` are one phrase. Repeating a word or a phrase beyond that neither changes the
-results nor adds search work, and the query is never rejected for it. Nothing else about a query
-is bounded: its whole text is still parsed and analysed, and every distinct term adds work.
+results nor adds search work, and the query is never rejected for it. Every distinct term still
+adds work, so a query's size is bounded instead: a query longer than 16,384 bytes (16 KiB) is
+rejected before it is parsed or analysed, never truncated, because truncation could split a quoted
+phrase. The limit applies to the MCP `search` tool, which returns an error naming it, and to the
+Web UI search API, which responds with HTTP 400. It is fixed and cannot be configured. 16 KiB holds
+about 2,500 English words or 5,400 Chinese or Japanese characters.
 
 ### Where the index lives
 

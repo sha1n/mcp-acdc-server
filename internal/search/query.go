@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"unicode"
@@ -12,7 +13,17 @@ import (
 	"github.com/blevesearch/bleve/v2/search/query"
 )
 
-// ValidateQuery returns the context's error when ctx is done, else reports
+// MaxQueryBytes is the largest query, in bytes, that a search accepts.
+// Repetition is clamped, but every distinct term still adds a searcher per
+// field, so only a size cap bounds a query's cost.
+const MaxQueryBytes = 16384
+
+// ErrQueryTooLong rejects a query longer than MaxQueryBytes. A query is
+// rejected rather than truncated because truncation can split a quoted phrase.
+var ErrQueryTooLong = fmt.Errorf("query exceeds the %d-byte limit", MaxQueryBytes)
+
+// ValidateQuery returns the context's error when ctx is done, or
+// ErrQueryTooLong when raw is longer than MaxQueryBytes, else reports
 // whether raw is blank: it has nothing to search for. A query is blank when it
 // is empty or whitespace, or it holds quotes and neither its exact phrases nor
 // the text around them has a letter or digit. A quote-free query is blank only
@@ -26,10 +37,14 @@ func ValidateQuery(ctx context.Context, raw string) (blank bool, err error) {
 	return parsed.blank(), nil
 }
 
-// validateAndParseQuery checks the context, then parses the query once.
+// validateAndParseQuery checks the context and the query's size, then parses
+// the query once.
 func validateAndParseQuery(ctx context.Context, raw string) (parsedQuery, error) {
 	if err := ctx.Err(); err != nil {
 		return parsedQuery{}, err
+	}
+	if len(raw) > MaxQueryBytes {
+		return parsedQuery{}, ErrQueryTooLong
 	}
 	return parseQuery(raw), nil
 }

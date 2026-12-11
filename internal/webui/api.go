@@ -29,6 +29,7 @@ var (
 	errNotFound         = apiError{http.StatusNotFound, "not found"}
 	errMethodNotAllowed = apiError{http.StatusMethodNotAllowed, "method not allowed"}
 	errURIRequired      = apiError{http.StatusBadRequest, "uri is required"}
+	errQueryTooLong     = apiError{http.StatusBadRequest, search.ErrQueryTooLong.Error()}
 	errDocumentNotFound = apiError{http.StatusNotFound, "document not found"}
 	errInternal         = apiError{http.StatusInternalServerError, "internal server error"}
 )
@@ -149,8 +150,14 @@ func (h *apiHandler) search(r *http.Request) (any, error) {
 	if err = search.ContextErrOr(r.Context(), err); err != nil {
 		return nil, err
 	}
+	// The raw query is validated before trimming so that the Web UI rejects
+	// exactly the queries the MCP search tool rejects.
+	rawQuery := query.Get("q")
+	if _, err = search.ValidateQuery(r.Context(), rawQuery); err != nil {
+		return nil, err
+	}
 	response := searchResponse{
-		Query:   strings.TrimSpace(query.Get("q")),
+		Query:   strings.TrimSpace(rawQuery),
 		Labels:  domain.Labels(query["label"], nil),
 		Limit:   limit,
 		Results: []searchResult{},
@@ -279,6 +286,9 @@ func (h *apiHandler) toAPIError(r *http.Request, err error) apiError {
 	}
 	if errors.Is(err, ErrDocumentNotFound) {
 		return errDocumentNotFound
+	}
+	if errors.Is(err, search.ErrQueryTooLong) {
+		return errQueryTooLong
 	}
 	if r.Context().Err() != nil {
 		h.logger.Info("Web UI API request cancelled", "path", r.URL.Path, "error", err)
