@@ -708,47 +708,135 @@ func TestLeakGuard_DecidesATimeoutOnTheLockAndTheReleaseAlike(t *testing.T) {
 	}
 }
 
+// pausedGuard is a guard running in the background, paused at its first
+// deadline until resume is called; ended closes when it returns.
+type pausedGuard struct {
+	resume func()
+	ended  <-chan struct{}
+}
+
+// runGuardToDeadline runs g in the background and returns once g reached its
+// first deadline, so the test arranges what the guard then observes on its
+// own goroutine, where it may fail. Cleanup resumes the guard, then calls
+// unpin, which must release whatever a hook of g blocks on, before it awaits
+// the guard's return.
+func runGuardToDeadline(t *testing.T, deadline time.Time, r LeakReporter, g leakGuard, unpin func()) pausedGuard {
+	t.Helper()
+	reached, proceed, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(proceed) })
+	g.onDeadline = sync.OnceFunc(func() {
+		close(reached)
+		<-proceed
+	})
+	go func() {
+		defer close(ended)
+		checkSharedServerLeaks(r, g, guardTestWatchdog)
+	}()
+	t.Cleanup(func() {
+		resume()
+		unpin()
+		<-ended
+	})
+	select {
+	case <-reached:
+	case <-ended:
+		t.Fatal("the leak guard returned before reaching a deadline")
+	case <-time.After(time.Until(deadline)):
+		t.Fatal("the leak guard reached no deadline")
+	}
+	return pausedGuard{resume: resume, ended: ended}
+}
+
+// requireReturnedWhilePinned proves the guard returned within promptReturn of
+// resuming, while a hook still pins its waiter: a guard that awaited its own
+// waiter would miss the bound.
+func (p pausedGuard) requireReturnedWhilePinned(t *testing.T) {
+	t.Helper()
+	p.resume()
+	select {
+	case <-p.ended:
+	case <-time.After(promptReturn):
+		t.Fatal("the leak guard did not return while its own waiter was pinned")
+	}
+}
+
+// pinned is a hook body that blocks its caller until unpin is called.
+type pinned struct {
+	reached chan struct{}
+	release chan struct{}
+	unpin   func()
+}
+
+func newPinned() *pinned {
+	p := &pinned{reached: make(chan struct{}), release: make(chan struct{})}
+	p.unpin = sync.OnceFunc(func() { close(p.release) })
+	return p
+}
+
+func (p *pinned) hook() {
+	close(p.reached)
+	<-p.release
+}
+
+func (p *pinned) requireReached(t *testing.T, deadline time.Time, what string) {
+	t.Helper()
+	select {
+	case <-p.reached:
+	case <-time.After(time.Until(deadline)):
+		t.Fatal(what)
+	}
+}
+
 // The guard's own blocking take may win the lock its holder released before
 // the guard tries the lock at the holder's deadline: that is the guard's own
-// descriptor, not a holder, so nothing is reported.
+// descriptor, not a holder, so nothing is reported, and the guard returns
+// without waiting for its waiter to let go.
 func TestLeakGuard_ReportsNothingWhenItsOwnWaiterHoldsTheReleasedLock(t *testing.T) {
 	deadline := time.Now().Add(guardTestBudget)
 	d := newGuardDirs(t)
 	holder := startFakeSharedServer(t, deadline, d.lockPath, sharedServerArgs(fakeIdentity)...)
 	d.writeLog(t, startupEntry(holder.pid, time.Now().Add(-time.Minute)))
-	reporter := &recordingReporter{}
+	reporter := newFirstFailureReporter()
 	g := d.guard(time.Second)
-	taken, returned := make(chan struct{}), make(chan struct{})
-	g.onReleaseTaken = func() {
-		close(taken)
-		// Bounded, so that a guard that waits for its own waiter to let go
-		// still returns.
-		select {
-		case <-returned:
-		case <-time.After(promptReturn):
-		}
-	}
-	reached := false
-	g.onDeadline = func() {
-		if reached {
-			return
-		}
-		reached = true
-		holder.requireEndedUnsignalled(t, deadline)
-		select {
-		case <-taken:
-		case <-time.After(time.Until(deadline)):
-			t.Fatal("the leak guard's waiter did not take the released lock")
-		}
-	}
+	taken := newPinned()
+	g.onReleaseTaken = taken.hook
+	before := treeOf(t, d.logDir, d.endpointDir)
 
-	d.checkUnchanged(t, func() { checkSharedServerLeaks(reporter, g, guardTestWatchdog) })
-	close(returned)
+	guard := runGuardToDeadline(t, deadline, reporter, g, taken.unpin)
+	holder.requireEndedUnsignalled(t, deadline)
+	taken.requireReached(t, deadline, "the leak guard's waiter did not take the released lock")
+	guard.requireReturnedWhilePinned(t)
+	taken.unpin()
 
-	require.True(t, reached, "the leak guard reached no deadline")
-	assert.Empty(t, reporter.failures)
+	assert.Equal(t, before, treeOf(t, d.logDir, d.endpointDir), "the leak guard changed a directory it inspects")
+	assert.Empty(t, reporter.recorded())
 	require.Eventually(t, func() bool { held, err := lockHeld(d.lockPath); return err == nil && !held }, promptReturn, 10*time.Millisecond,
 		"the leak guard kept the lock its waiter took")
+}
+
+// The guard's waiter that took the released lock and closed its descriptor
+// has seen the holder depart, even when a successor locked the path before
+// the guard tries it at the holder's deadline: the guard reports nothing, and
+// leaves the successor running.
+func TestLeakGuard_ReportsNothingWhenASuccessorLocksAfterItsWaiterLetGo(t *testing.T) {
+	deadline := time.Now().Add(guardTestBudget)
+	d := newGuardDirs(t)
+	holder := startFakeSharedServer(t, deadline, d.lockPath, sharedServerArgs(fakeIdentity)...)
+	d.writeLog(t, startupEntry(holder.pid, time.Now().Add(-time.Minute)))
+	reporter := newFirstFailureReporter()
+	g := d.guard(time.Second)
+	closed := newPinned()
+	g.onReleaseClosed = closed.hook
+
+	guard := runGuardToDeadline(t, deadline, reporter, g, closed.unpin)
+	holder.requireEndedUnsignalled(t, deadline)
+	closed.requireReached(t, deadline, "the leak guard's waiter did not let go of the released lock")
+	successor := startFakeSharedServer(t, deadline, d.lockPath, "--successor")
+	guard.requireReturnedWhilePinned(t)
+	closed.unpin()
+
+	assert.Empty(t, reporter.recorded())
+	successor.requireAlive(t, deadline)
 }
 
 // A held lock is a live server: a logged pid that cannot be proven to be it
