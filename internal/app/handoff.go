@@ -12,17 +12,10 @@ import (
 )
 
 const (
-	// handoffProtocolVersion is the only value of the handoff flag a
-	// candidate accepts.
-	handoffProtocolVersion = "1"
-	// handoffClaim is the byte a handed-off candidate sends to its spawner
-	// before it tries the lock.
-	handoffClaim byte = 'C'
-	// handoffGrant is the byte with which the spawner lets the candidate try
-	// the lock.
-	handoffGrant byte = 'G'
-	// handoffExchangeCap bounds the whole claim and grant exchange.
-	handoffExchangeCap = 500 * time.Millisecond
+	handoffProtocolVersion      = "1"
+	handoffClaim           byte = 'C'
+	handoffGrant           byte = 'G'
+	handoffExchangeCap          = 500 * time.Millisecond
 )
 
 var errHandoffDenied = errors.New("shared server handoff denied")
@@ -44,17 +37,25 @@ func openHandoff(flags *pflag.FlagSet) (net.Conn, error) {
 	return adoptHandoff(handoffFD)
 }
 
-// handoffGate returns the gate of a handed-off candidate: it sends the claim
-// and succeeds only if the spawner answers with the grant within exchangeCap.
-// The gate closes conn on every return.
+// handoffGate's gate closes conn on every return, and no cancellation
+// callback outlives it.
 func handoffGate(conn net.Conn, exchangeCap time.Duration) func(context.Context) error {
 	return func(ctx context.Context) error {
 		defer func() { _ = conn.Close() }()
 		if err := conn.SetDeadline(time.Now().Add(exchangeCap)); err != nil {
 			return err
 		}
-		stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-		defer stop()
+		cancelled := make(chan struct{})
+		stop := context.AfterFunc(ctx, func() {
+			_ = conn.Close()
+			close(cancelled)
+		})
+		// stop does not wait for a callback that has already started.
+		defer func() {
+			if !stop() {
+				<-cancelled
+			}
+		}()
 		// AfterFunc closes conn on another goroutine, so a context cancelled
 		// already could otherwise still let the claim through.
 		if err := ctx.Err(); err != nil {

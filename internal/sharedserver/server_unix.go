@@ -69,8 +69,8 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	return sessions.serve(server, cfg.Revalidate, logPath)
 }
 
-// checkBeforeLock validates cfg, opens the endpoint directory and runs the
-// gate: everything a candidate does before it may try the lock.
+// checkBeforeLock runs the gate last, so a candidate claims its grant only
+// once nothing else can stop it from trying the lock.
 func checkBeforeLock(ctx context.Context, cfg Config) (endpoint.Endpoint, error) {
 	if !endpoint.ValidIdentity(cfg.Identity) {
 		return endpoint.Endpoint{}, fmt.Errorf("invalid shared server identity %q", cfg.Identity)

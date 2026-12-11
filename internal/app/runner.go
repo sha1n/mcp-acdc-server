@@ -114,8 +114,6 @@ func RunWithDeps(ctx context.Context, params RunParams, flags *pflag.FlagSet, bi
 	return runSSE(ctx, logger, params, settings, binary.Version)
 }
 
-// runSharedServerCandidate runs a shared server, gated on its spawner's grant
-// when it was handed off.
 func runSharedServerCandidate(ctx context.Context, params RunParams, settings *config.Settings, serverIdentity string, binary identity.Binary, handoff net.Conn) error {
 	if err := params.ValidSettings(withoutAuth(settings)); err != nil {
 		return fmt.Errorf("invalid configuration: %w", err)
