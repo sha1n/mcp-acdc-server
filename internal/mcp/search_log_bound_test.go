@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,13 +15,13 @@ import (
 	"github.com/sha1n/mcp-acdc-server/internal/search"
 )
 
-func runSearchWithJSONLogs(t *testing.T, query string, searcher search.Searcher) (map[string]map[string]any, *SearchToolOutput) {
+func runSearchWithJSONLogs(t *testing.T, ctx context.Context, query string, searcher search.Searcher) (map[string]map[string]any, *SearchToolOutput) {
 	t.Helper()
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	handler := NewSearchToolHandler(logger, searcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 
-	_, structured, _ := handler(context.Background(), nil, SearchToolArgument{Query: query})
+	_, structured, _ := handler(ctx, nil, SearchToolArgument{Query: query})
 
 	records := map[string]map[string]any{}
 	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
@@ -34,43 +32,62 @@ func runSearchWithJSONLogs(t *testing.T, query string, searcher search.Searcher)
 	return records, structured
 }
 
-func TestSearchToolHandler_LongQueryIsLoggedBounded(t *testing.T) {
-	// "é" is two bytes, so an odd prefix length would split a rune.
-	query := "a" + strings.Repeat("é", search.MaxQueryBytes/2-1)
-	require.LessOrEqual(t, len(query), search.MaxQueryBytes)
-
-	records, structured := runSearchWithJSONLogs(t, query, &contextSearcher{})
-
-	record, ok := records["Search request"]
-	require.True(t, ok, "Search request is logged")
-	logged, _ := record["query"].(string)
-	assert.LessOrEqual(t, len(logged), maxLoggedQueryBytes)
-	assert.True(t, strings.HasPrefix(query, logged), "the logged query is a prefix of the query")
-	assert.True(t, utf8.ValidString(logged), "the logged query is cut on a rune boundary")
+// requireQueryRecord asserts that the msg record logs exactly wantQuery and
+// the full length of query.
+func requireQueryRecord(t *testing.T, records map[string]map[string]any, msg, query, wantQuery string) {
+	t.Helper()
+	record, ok := records[msg]
+	require.True(t, ok, "%s is logged", msg)
+	logged, isString := record["query"].(string)
+	require.True(t, isString, "%s carries a query attribute", msg)
+	require.Equal(t, len(wantQuery), len(logged), "logged query length")
+	require.Equal(t, wantQuery, logged)
 	assert.EqualValues(t, len(query), record["query_bytes"])
-	assert.Equal(t, true, record["query_truncated"])
-	require.NotNil(t, structured)
-	assert.Equal(t, query, structured.Query, "the structured result still echoes the whole query")
+	assert.Equal(t, len(wantQuery) < len(query), record["query_truncated"])
 }
 
-func TestSearchToolHandler_ShortQueryIsLoggedWhole(t *testing.T) {
-	records, _ := runSearchWithJSONLogs(t, "kafka retry", &contextSearcher{})
+func TestSearchToolHandler_SearchRequestLogsBoundedQuery(t *testing.T) {
+	// "é" is two bytes starting at odd offsets after "a", so byte 256 falls
+	// inside a rune and the cut backs off to 255.
+	runeSplit := "a" + strings.Repeat("é", search.MaxQueryBytes/2-1)
+	ascii257 := strings.Repeat("q", maxLoggedQueryBytes+1)
+	tests := []struct {
+		name      string
+		query     string
+		wantQuery string
+	}{
+		{name: "short", query: "kafka retry", wantQuery: "kafka retry"},
+		{name: "exactly the bound", query: strings.Repeat("q", maxLoggedQueryBytes), wantQuery: strings.Repeat("q", maxLoggedQueryBytes)},
+		{name: "one byte over the bound", query: ascii257, wantQuery: ascii257[:maxLoggedQueryBytes]},
+		{name: "bound inside a rune", query: runeSplit, wantQuery: runeSplit[:maxLoggedQueryBytes-1]},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.LessOrEqual(t, len(tt.query), search.MaxQueryBytes)
 
-	record := records["Search request"]
-	assert.Equal(t, "kafka retry", record["query"])
-	assert.EqualValues(t, len("kafka retry"), record["query_bytes"])
-	assert.Equal(t, false, record["query_truncated"])
+			records, structured := runSearchWithJSONLogs(t, context.Background(), tt.query, &contextSearcher{})
+
+			requireQueryRecord(t, records, "Search request", tt.query, tt.wantQuery)
+			require.NotNil(t, structured)
+			assert.Equal(t, tt.query, structured.Query, "the structured result still echoes the whole query")
+		})
+	}
 }
 
 func TestSearchToolHandler_FailedLongQueryIsLoggedBounded(t *testing.T) {
 	query := strings.Repeat("q", search.MaxQueryBytes)
 
-	records, _ := runSearchWithJSONLogs(t, query, &contextSearcher{err: errors.New("index unavailable")})
+	records, _ := runSearchWithJSONLogs(t, context.Background(), query, &contextSearcher{err: errIndexUnavailable})
 
-	record, ok := records["Search failed"]
-	require.True(t, ok, "Search failed is logged")
-	logged, _ := record["query"].(string)
-	assert.Equal(t, maxLoggedQueryBytes, len(logged))
-	assert.EqualValues(t, len(query), record["query_bytes"])
-	assert.Equal(t, true, record["query_truncated"])
+	requireQueryRecord(t, records, "Search failed", query, query[:maxLoggedQueryBytes])
+}
+
+func TestSearchToolHandler_CancelledLongQueryIsLoggedBounded(t *testing.T) {
+	query := strings.Repeat("q", search.MaxQueryBytes)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	records, _ := runSearchWithJSONLogs(t, ctx, query, newCancelThenFailSearcher(cancel, 1))
+
+	requireQueryRecord(t, records, "Search cancelled", query, query[:maxLoggedQueryBytes])
 }
