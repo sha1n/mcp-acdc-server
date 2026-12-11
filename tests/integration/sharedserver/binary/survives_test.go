@@ -17,6 +17,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// reuseLinger outlasts the gap between the first session's detach and the
+// second launch's attach: a launch, a dial and a hello.
+const reuseLinger = "15s"
+
 // guardLinger is short enough that the leak guard's wait for the server to
 // expire on its own stays within the test's budget.
 const guardLinger = "3s"
@@ -40,7 +44,7 @@ func awaitServerRun(t *testing.T, logPath, entry string, deadline time.Time) tes
 func TestBinary_SharedServerSurvivesTheLaunchingSessionAndASecondLaunchAttaches(t *testing.T) {
 	deadline := time.Now().Add(binaryTestBudget)
 	env := testkit.NewBinaryEnv(t, acdcBinary)
-	args := sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", "10m")
+	args := sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", reuseLinger)
 
 	first := env.Start(t, args...)
 	handshake(t, first, deadline)

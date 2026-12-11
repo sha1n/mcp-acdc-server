@@ -68,7 +68,7 @@ func TestBinary_ALaterSessionsLingerIsIgnoredByTheRunningSharedServer(t *testing
 	handshake(t, first, deadline)
 	firstSession, firstLog := awaitIsolatedAttach(t, env, first, deadline)
 
-	second := env.Start(t, sharedLaunchArgs(contentDir, "--shared-server-linger", "10m")...)
+	second := env.Start(t, sharedLaunchArgs(contentDir, "--shared-server-linger", "2s")...)
 	handshake(t, second, deadline)
 	secondSession, secondLog := awaitIsolatedAttach(t, env, second, deadline)
 	require.Equal(t, firstLog, secondLog)

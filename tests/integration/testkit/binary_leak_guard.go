@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/endpoint"
@@ -117,25 +116,23 @@ type LeakReporter interface {
 	Errorf(format string, args ...any)
 }
 
-const (
-	// leakGuardWatchdog bounds one invocation of the guard, every log and
-	// every wait for a lock included. It is the only real-time budget that
-	// decides an outcome.
-	leakGuardWatchdog = 10 * time.Second
-	// logRereadTick paces rereading the log while a held lock waits for its
-	// holder's startup entry: the lock's release is a kernel event, a log
-	// that grew is none without a new dependency, so the log is reread as a
-	// positive condition, and only the release or the watchdog ends the wait.
-	logRereadTick = 20 * time.Millisecond
-)
+// logRereadTick paces rereading the log while a lock is held: the lock's
+// release is a kernel event, a log that grew (a startup or detach entry) is
+// none without a new dependency, so the log is reread as a positive
+// condition, and only the release, the holder's linger deadline or the
+// watchdog ends the wait.
+const logRereadTick = 20 * time.Millisecond
 
-// CheckSharedServerLeaks kills every shared server of this environment that
-// is still alive and reports one that outlived its linger deadline: the
-// latest of its startup and last detach entries plus its linger plus grace.
-// A run's linger is the one of its expiry entry, and for a run without one
-// the largest any launch of this environment was started with.
+// CheckSharedServerLeaks waits for every shared server of this environment
+// that still holds its lock to release it by its linger deadline, and reports
+// one that is still alive at that deadline or that it cannot attribute; it
+// never signals a process. A run's linger deadline is the latest of its
+// startup and last detach entries plus its linger plus grace, its linger
+// being the one of its expiry entry, and for a run without one the largest
+// any launch of this environment was started with. That largest linger plus
+// grace also bounds the whole check.
 func (e *BinaryEnv) CheckSharedServerLeaks(r LeakReporter) {
-	checkSharedServerLeaks(r, leakGuard{logDir: e.LogDir(), endpointDir: e.EndpointDir(), maxLinger: e.maxLinger(), grace: LeakGuardGrace}, leakGuardWatchdog)
+	checkSharedServerLeaks(r, leakGuard{logDir: e.LogDir(), endpointDir: e.EndpointDir(), maxLinger: e.maxLinger(), grace: LeakGuardGrace}, e.maxLinger()+LeakGuardGrace)
 }
 
 type leakGuard struct {
@@ -144,6 +141,9 @@ type leakGuard struct {
 	// onUnattributed, when set, is called whenever the guard starts waiting
 	// on a held lock it has no live run to attribute to.
 	onUnattributed func()
+	// onAwaitingHolder, when set, is called once whenever the guard starts
+	// waiting on a holder it attributed to a live run.
+	onAwaitingHolder func()
 }
 
 func checkSharedServerLeaks(r LeakReporter, g leakGuard, watchdog time.Duration) {
@@ -219,7 +219,6 @@ func (g leakGuard) checkIdentity(ctx context.Context, r LeakReporter, identity s
 	}
 	g.reportLateExpiries(r, o.logPath, o.runs)
 	if o.held {
-		o.foundAt = time.Now()
 		g.checkHeldLock(ctx, r, o.heldLock, o.runs)
 	}
 }
@@ -273,37 +272,97 @@ func (g leakGuard) reportLateExpiries(r LeakReporter, logPath string, runs []Ser
 
 type heldLock struct {
 	logPath, identity, lockPath string
-	foundAt                     time.Time
 }
 
-// checkHeldLock either kills the holder, proven to be the logged pid of the
-// log's last run, or, as long as the lock stays held, waits under the
-// watchdog for a run it can attribute, reporting the holder once the
-// watchdog expires: a held lock is a live server either way.
+// checkHeldLock waits, as long as the lock stays held, for its holder to
+// release it. A holder attributed to the log's live run is waited for until
+// its linger deadline, which every reread of the log recomputes, and reported
+// and left running once that passes; any other holder is waited for under
+// the watchdog. It never signals a process.
 func (g leakGuard) checkHeldLock(ctx context.Context, r LeakReporter, h heldLock, runs []ServerRun) {
-	release := awaitRelease(h.lockPath)
+	w := &heldLockWatch{g: g, h: h, release: awaitRelease(h.lockPath), unattributed: "no run of the log is live"}
 	ticker := time.NewTicker(logRereadTick)
 	defer ticker.Stop()
-	var tried runKey
-	unattributed := "no run of the log is live"
 	for {
-		if run, ok, err := h.attribute(runs, tried); ok {
-			tried = keyOf(run)
-			g.reportOverdue(r, h, run)
-			if err == nil {
-				killHolder(ctx, r, h, run, release)
-				return
-			}
-			unattributed = fmt.Sprintf("its logged pid %d, left unsignalled: %v", run.PID, err)
-		}
-		if g.onUnattributed != nil {
-			g.onUnattributed()
+		w.update(runs)
+		if w.reportOverdue(r) {
+			return
 		}
 		var done bool
-		if runs, done = awaitProgress(ctx, r, h, release, ticker.C, unattributed); done {
+		if runs, done = w.awaitProgress(ctx, r, ticker.C); done {
 			return
 		}
 	}
+}
+
+// heldLockWatch is what checkHeldLock knows of a held lock's holder.
+type heldLockWatch struct {
+	g       leakGuard
+	h       heldLock
+	release *lockRelease
+	// tried is the last run attribution was decided on, proven or not.
+	tried      runKey
+	holder     ServerRun
+	attributed bool
+	// unattributed is why the holder is not attributed, for the watchdog's
+	// report.
+	unattributed string
+}
+
+// update attributes the holder from the runs of the latest read, keeping an
+// attributed holder's latest run so a later detach entry moves its deadline.
+func (w *heldLockWatch) update(runs []ServerRun) {
+	if run, ok := liveRun(runs); w.attributed && ok && keyOf(run) == keyOf(w.holder) {
+		w.holder = run
+		return
+	}
+	w.attributed = false
+	if run, ok, err := w.h.attribute(runs, w.tried); ok {
+		w.tried = keyOf(run)
+		if err == nil {
+			w.holder, w.attributed = run, true
+			callHook(w.g.onAwaitingHolder)
+			return
+		}
+		w.unattributed = fmt.Sprintf("its logged pid %d, left unsignalled: %v", run.PID, err)
+	}
+	callHook(w.g.onUnattributed)
+}
+
+func callHook(hook func()) {
+	if hook != nil {
+		hook()
+	}
+}
+
+// reportOverdue reports an attributed holder that still holds the lock at its
+// linger deadline, and whether it did.
+func (w *heldLockWatch) reportOverdue(r LeakReporter) bool {
+	if !w.attributed {
+		return false
+	}
+	deadline := w.g.lingerDeadline(w.holder)
+	if time.Now().Before(deadline) {
+		return false
+	}
+	select {
+	case <-w.release.done:
+		return false
+	default:
+	}
+	r.Errorf("leak guard: shared server %d of %s was alive after its linger deadline %s; left running", w.holder.PID, w.h.logPath, deadline.Format(time.StampMilli))
+	return true
+}
+
+// lingerDeadline is the latest a run may hold its lock: the linger of its
+// expiry entry, or for a run without one the largest launch linger, plus
+// grace, from the latest of its startup and last detach entries.
+func (g leakGuard) lingerDeadline(run ServerRun) time.Time {
+	linger := g.maxLinger
+	if !run.LingerExpired.IsZero() {
+		linger = run.Linger
+	}
+	return run.lingerStart().Add(linger + g.grace)
 }
 
 type runKey struct {
@@ -315,19 +374,19 @@ func keyOf(run ServerRun) runKey { return runKey{pid: run.PID, started: run.Star
 
 // awaitProgress waits for the next of the holder's departure, the watchdog's
 // expiry and a tick, after which it rereads the log.
-func awaitProgress(ctx context.Context, r LeakReporter, h heldLock, release *lockRelease, tick <-chan time.Time, unattributed string) ([]ServerRun, bool) {
+func (w *heldLockWatch) awaitProgress(ctx context.Context, r LeakReporter, tick <-chan time.Time) ([]ServerRun, bool) {
 	select {
-	case <-release.done:
-		if release.err != nil {
-			r.Errorf("leak guard: the lock of %s is held by a shared server the leak guard could not await: %v", h.logPath, release.err)
+	case <-w.release.done:
+		if w.release.err != nil {
+			r.Errorf("leak guard: the lock of %s is held by a shared server the leak guard could not await: %v", w.h.logPath, w.release.err)
 		}
 		return nil, true
 	case <-ctx.Done():
-		r.Errorf("leak guard: the lock of %s is held by a shared server that could not be attributed within the leak guard's watchdog: %s", h.logPath, unattributed)
+		w.reportWatchdog(r)
 		return nil, true
 	case <-tick:
 	}
-	runs, err := readRuns(h.logPath)
+	runs, err := readRuns(w.h.logPath)
 	if err != nil {
 		r.Errorf("leak guard: %v", err)
 		return nil, true
@@ -335,19 +394,12 @@ func awaitProgress(ctx context.Context, r LeakReporter, h heldLock, release *loc
 	return runs, false
 }
 
-func killHolder(ctx context.Context, r LeakReporter, h heldLock, run ServerRun, release *lockRelease) {
-	if err := syscall.Kill(run.PID, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-		r.Errorf("leak guard: shared server %d of %s: kill: %v", run.PID, h.logPath, err)
+func (w *heldLockWatch) reportWatchdog(r LeakReporter) {
+	if w.attributed {
+		r.Errorf("leak guard: shared server %d of %s still held its lock when the leak guard's watchdog expired; left running", w.holder.PID, w.h.logPath)
 		return
 	}
-	select {
-	case <-release.done:
-		if release.err != nil {
-			r.Errorf("leak guard: shared server %d of %s: could not take its lock after SIGKILL: %v", run.PID, h.logPath, release.err)
-		}
-	case <-ctx.Done():
-		r.Errorf("leak guard: shared server %d of %s did not release its lock within the leak guard's watchdog after SIGKILL: %v", run.PID, h.logPath, ctx.Err())
-	}
+	r.Errorf("leak guard: the lock of %s is held by a shared server that could not be attributed within the leak guard's watchdog: %s", w.h.logPath, w.unattributed)
 }
 
 // attribute decides which process holds h's lock: the log's last run, unless
@@ -369,16 +421,6 @@ func liveRun(runs []ServerRun) (ServerRun, bool) {
 		return ServerRun{}, false
 	}
 	return runs[len(runs)-1], true
-}
-
-func (g leakGuard) reportOverdue(r LeakReporter, h heldLock, run ServerRun) {
-	linger := g.maxLinger
-	if !run.LingerExpired.IsZero() {
-		linger = run.Linger
-	}
-	if deadline := run.lingerStart().Add(linger + g.grace); h.foundAt.After(deadline) {
-		r.Errorf("leak guard: shared server %d of %s was alive after its linger deadline %s", run.PID, h.logPath, deadline.Format(time.StampMilli))
-	}
 }
 
 func verifyServer(pid int, identity string) error {
