@@ -7,12 +7,10 @@ import (
 	"errors"
 	"os"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/sha1n/mcp-acdc-server/internal/content"
-	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/identity"
 	"github.com/sha1n/mcp-acdc-server/internal/testutil/slogtext"
 	"github.com/sha1n/mcp-acdc-server/tests/integration/testkit"
 	"github.com/stretchr/testify/assert"
@@ -65,23 +63,16 @@ func TestBinary_AFailedRecoveryAnswersTheHeldRequestBeforeWritingItsErrorLine(t 
 // stdout line after the handshake.
 func failRecoveryWithAHeldRequest(t *testing.T, deadline time.Time, start func(*testkit.BinaryEnv, testing.TB, ...string) *testkit.BinaryLaunch) (*testkit.BinaryLaunch, string) {
 	t.Helper()
-	env := testkit.NewBinaryEnv(t, acdcBinary)
-	contentDir := testkit.CreateTestContentDir(t, nil)
-	args := sharedLaunchArgs(contentDir, "--shared-server-linger", attachedLinger)
-	endpoints := env.EndpointHarness(t)
-	endpoints.Binary = identity.Binary{Version: "dev", Build: "unknown", Executable: env.Binary}
-	oldID := endpoints.Identity(args)
-	launch := start(env, t, args...)
-	handshake(t, launch, deadline)
-	session, logPath := awaitIsolatedAttach(t, env, launch, deadline)
-	server := awaitServerRun(t, logPath, "attached:"+session, deadline)
+	s := startAttachedSessionWith(t, deadline, start)
+	launch := s.launch
+	oldID := s.endpoints.Identity(s.args)
 
-	appendToFile(t, content.NewContentProvider(contentDir).ConfigFile, "\n# edited\n")
-	newID := endpoints.Identity(args)
+	appendToFile(t, content.NewContentProvider(s.contentDir).ConfigFile, "\n# edited\n")
+	newID := s.endpoints.Identity(s.args)
 	require.NotEqual(t, oldID, newID, "the edit does not change the identity")
-	endpoints.HoldLock(newID)
-	accepted := endpoints.BreakBeforeReady(newID, 0, testkit.CloseConnection)
-	require.NoError(t, syscall.Kill(server.PID, syscall.SIGKILL))
+	s.endpoints.HoldLock(newID)
+	accepted := s.endpoints.BreakBeforeReady(newID, 0, testkit.CloseConnection)
+	require.NoError(t, s.owned.HardKill())
 	_, err := launch.AwaitStderrRecord(slogtext.Record{"level": "WARN", "msg": "Shared server connection lost, recovering"}, deadline)
 	require.NoError(t, err)
 	require.NoError(t, launch.Send(`{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}`))

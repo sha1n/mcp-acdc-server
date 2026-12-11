@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -135,19 +134,24 @@ func TestBinary_BrowseClosesItsPipesWhileADescendantOfTheOpenerRuns(t *testing.T
 	env := testkit.NewBinaryEnv(t, acdcBinary)
 	dir := filepath.Join(env.Root, "openers")
 	require.NoError(t, os.Mkdir(dir, 0o700))
-	pidFile := filepath.Join(dir, "pid")
+	opened, release, released := filepath.Join(dir, "opened"), filepath.Join(dir, "release"), filepath.Join(dir, "released")
 	// The opener leaves a long-lived descendant with the fds it inherited,
-	// as a browser started by xdg-open does, and exits.
-	script := "#!/bin/sh\nsleep 60 &\necho $! > '" + pidFile + "'\n"
+	// as a browser started by xdg-open does, and exits. The descendant ends
+	// once the test creates the release file, so the test never signals it,
+	// and after about a minute on its own if the release never comes. The
+	// opener publishes opened only once the descendant is forked.
+	script := "#!/bin/sh\n" +
+		"( i=0; while [ ! -e '" + release + "' ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; touch '" + released + "' ) &\n" +
+		"touch '" + opened + "'\n"
 	for _, name := range []string{"open", "xdg-open"} {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700))
 	}
 	env.Setenv("PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"))
 	t.Cleanup(func() {
-		if data, err := os.ReadFile(pidFile); err == nil {
-			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
-			}
+		require.NoError(t, os.WriteFile(release, nil, 0o600))
+		if _, err := os.Stat(opened); err == nil {
+			require.Eventually(t, func() bool { _, err := os.Stat(released); return err == nil },
+				10*time.Second, 20*time.Millisecond, "the opener's descendant did not end on its release")
 		}
 	})
 	args := sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", "1s")
@@ -156,7 +160,7 @@ func TestBinary_BrowseClosesItsPipesWhileADescendantOfTheOpenerRuns(t *testing.T
 	// once both captured pipes reach EOF.
 	runBrowseCommand(t, env, time.Now().Add(min(10*time.Second, time.Until(deadline))), args...)
 
-	require.FileExists(t, pidFile, "the opener ran")
+	require.FileExists(t, opened, "the opener ran")
 }
 
 func TestBinary_BrowseInSessionModeServesTheWebUIUntilInterrupted(t *testing.T) {

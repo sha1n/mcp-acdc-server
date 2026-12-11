@@ -17,13 +17,17 @@ const handoffFlagArg = "--shared-server-handoff=1"
 // handoff flag right after the identity flag and its value.
 func TestBinary_ColdAttachThroughTheHandoff(t *testing.T) {
 	deadline := time.Now().Add(binaryTestBudget)
-	s := startAttachedSession(t, deadline)
+	env := testkit.NewBinaryEnv(t, acdcBinary)
+	launch := env.Start(t, sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", attachedLinger)...)
+	handshake(t, launch, deadline)
+	session, logPath := awaitIsolatedAttach(t, env, launch, deadline)
+	server := awaitServerRun(t, logPath, "attached:"+session, deadline)
 
-	args, err := testkit.ProcessArgs(s.server.PID)
+	args, err := testkit.ProcessArgs(server.PID)
 	require.NoError(t, err)
-	require.Greater(t, len(args), 3, "argv of the shared server %d: %q", s.server.PID, args)
-	assert.Equal(t, handoffFlagArg, args[3], "argv of the shared server %d: %q", s.server.PID, args)
-	endSession(t, s.launch, deadline)
+	require.Greater(t, len(args), 3, "argv of the shared server %d: %q", server.PID, args)
+	assert.Equal(t, handoffFlagArg, args[3], "argv of the shared server %d: %q", server.PID, args)
+	endSession(t, launch, deadline)
 }
 
 // A granted candidate is no longer its spawner's to kill: a SIGKILL of the

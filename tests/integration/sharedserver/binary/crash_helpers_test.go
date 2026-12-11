@@ -3,45 +3,95 @@
 package binary
 
 import (
-	"syscall"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/identity"
 	"github.com/sha1n/mcp-acdc-server/internal/testutil/slogtext"
 	"github.com/sha1n/mcp-acdc-server/tests/integration/testkit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// attachedLinger bounds only the window from a run's bind to its first
-// session's hello, and the leak guard's wait at cleanup: every run the test
-// observes has a session attached from that hello, which attaches before
-// the build, to the test's end, so no run expires or is replaced except by
-// the test's own signal.
+// attachedLinger is the linger of a session's launch, so of every run the
+// session spawns: a cold-attach run or a recovery run. Each such run has the
+// session attached from its first hello to the test's end, so the linger
+// bounds only the window from its bind to that hello, and its exit once the
+// session ends; no such run expires or is replaced except by the test's own
+// signal.
 const attachedLinger = "5s"
 
-// attachedSession is a handshaken session and the run serving it.
+// ownedServerLinger outlasts the window from the owned server's bind to the
+// session's attach, which spans the start of a second process; the linger is
+// not part of the identity, and the test stops the owned server itself. As
+// the largest launch linger of its environment it also sets the leak guard's
+// bound: the guard waits that long plus its grace for a run that has logged
+// no linger expiry.
+const ownedServerLinger = "1m"
+
+// attachedSession is a handshaken session and the run serving it. The run is
+// owned, a child the test started as the shared server, so the test signals
+// it through its own handle only.
 type attachedSession struct {
-	env     *testkit.BinaryEnv
-	launch  *testkit.BinaryLaunch
-	session string
-	logPath string
-	server  testkit.ServerRun
+	env        *testkit.BinaryEnv
+	endpoints  *testkit.SharedServerHarness
+	contentDir string
+	args       []string
+	owned      *testkit.BinaryLaunch
+	launch     *testkit.BinaryLaunch
+	session    string
+	logPath    string
+	server     testkit.ServerRun
 }
 
 func startAttachedSession(t *testing.T, deadline time.Time) attachedSession {
 	t.Helper()
-	env := testkit.NewBinaryEnv(t, acdcBinary)
-	launch := env.Start(t, sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", attachedLinger)...)
-	handshake(t, launch, deadline)
-	session, logPath := awaitIsolatedAttach(t, env, launch, deadline)
-	return attachedSession{env: env, launch: launch, session: session, logPath: logPath,
-		server: awaitServerRun(t, logPath, "attached:"+session, deadline)}
+	return startAttachedSessionWith(t, deadline, (*testkit.BinaryEnv).Start)
 }
 
-func (s attachedSession) signalServer(t *testing.T, sig syscall.Signal) {
+// startAttachedSessionWith starts the owned shared server of the session's
+// arguments, then the session with start, and requires that the session
+// attached to the owned server rather than to a candidate it spawned.
+func startAttachedSessionWith(t *testing.T, deadline time.Time, start func(*testkit.BinaryEnv, testing.TB, ...string) *testkit.BinaryLaunch) attachedSession {
 	t.Helper()
-	require.NoError(t, s.env.SignalSharedServer(s.logPath, s.server, sig))
+	s := attachedSession{env: testkit.NewBinaryEnv(t, acdcBinary), contentDir: testkit.CreateTestContentDir(t, nil)}
+	s.args = sharedLaunchArgs(s.contentDir, "--shared-server-linger", attachedLinger)
+	s.endpoints = s.env.EndpointHarness(t)
+	s.endpoints.Binary = identity.Binary{Version: "dev", Build: "unknown", Executable: s.env.Binary}
+	s.owned = startOwnedServer(t, s.env, s.endpoints, s.args, deadline)
+
+	s.launch = start(s.env, t, s.args...)
+	handshake(t, s.launch, deadline)
+	s.session, s.logPath = awaitIsolatedAttach(t, s.env, s.launch, deadline)
+	s.server = awaitServerRun(t, s.logPath, "attached:"+s.session, deadline)
+	require.Equal(t, s.owned.PID(), s.server.PID, "the session attached to a shared server the test does not own")
+	return s
+}
+
+// startOwnedServer runs the binary as the shared server of args with no
+// handoff, and returns once its socket exists, so a session started after it
+// dials it instead of spawning a candidate.
+func startOwnedServer(t *testing.T, env *testkit.BinaryEnv, endpoints *testkit.SharedServerHarness, args []string, deadline time.Time) *testkit.BinaryLaunch {
+	t.Helper()
+	id := endpoints.Identity(args)
+	socket, err := endpoints.Endpoint().SocketPath(id)
+	require.NoError(t, err)
+	owned := env.Start(t, slices.Concat([]string{"--shared-server-identity", id}, args, []string{"--shared-server-linger", ownedServerLinger})...)
+	for {
+		_, err := os.Stat(socket)
+		if err == nil {
+			return owned
+		}
+		require.True(t, errors.Is(err, os.ErrNotExist), "stat %s: %v", socket, err)
+		_, exited := owned.Wait(time.Now())
+		require.Error(t, exited, "the owned shared server exited before binding; stderr:\n%s", owned.Stderr())
+		require.True(t, time.Now().Before(deadline), "the owned shared server did not bind %s before the deadline", filepath.Base(socket))
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // requireNextRequestRecovers sends a request only after the proxy has

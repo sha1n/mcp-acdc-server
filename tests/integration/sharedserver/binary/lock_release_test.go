@@ -5,7 +5,6 @@ package binary
 import (
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -20,9 +19,9 @@ func TestBinary_AfterASIGKILLTheSharedServersLockIsAcquirable(t *testing.T) {
 	deadline := time.Now().Add(binaryTestBudget)
 	s := startAttachedSession(t, deadline)
 	endSession(t, s.launch, deadline)
-	lingering := awaitServerRun(t, s.logPath, "detached:"+s.session, deadline)
+	awaitServerRun(t, s.logPath, "detached:"+s.session, deadline)
 
-	require.NoError(t, s.env.SignalSharedServer(s.logPath, lingering, syscall.SIGKILL))
+	require.NoError(t, s.owned.HardKill())
 
 	ep, err := endpoint.OpenEndpoint(s.env.EndpointDir())
 	require.NoError(t, err)
