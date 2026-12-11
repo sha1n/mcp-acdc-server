@@ -25,9 +25,9 @@ type cancelThenSucceedBackend struct {
 	counts  []search.LabelCount
 }
 
-func (b *cancelThenSucceedBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, error) {
+func (b *cancelThenSucceedBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
 	b.cancel()
-	return b.results, nil
+	return b.results, nil, nil
 }
 
 func (b *cancelThenSucceedBackend) Labels(context.Context, string, int) ([]search.LabelCount, error) {
@@ -131,7 +131,7 @@ func TestAPI_CancelledWhilePresentingSearchHitsIsNotA200(t *testing.T) {
 			reader := &cancellingSnapshotReader{fakeReader: newFakeReader(), cancel: cancel, onDocument: onDocument}
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/search?q=widget", nil).WithContext(ctx)
 
-			rec, records := serveLoggedWithReader(t, hitsBackend{contextBackend: backend}, reader, req)
+			rec, records := serveLoggedWithReader(t, hitsBackend{contextBackend: backend, reader: reader}, reader, req)
 
 			require.Equal(t, 1, reader.snapshots, "precondition: the hits reached presentation")
 			requireCancelledAPIResponse(t, rec, records)
@@ -139,16 +139,18 @@ func TestAPI_CancelledWhilePresentingSearchHitsIsNotA200(t *testing.T) {
 	}
 }
 
-// hitsBackend returns one hit while the request context is live.
+// hitsBackend returns one hit, paired with a snapshot from reader, while the
+// request context is live.
 type hitsBackend struct {
 	*contextBackend
+	reader webui.DocumentReader
 }
 
-func (b hitsBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, error) {
-	if _, err := b.contextBackend.LabelledSearch(ctx, query, labels, limit); err != nil {
-		return nil, err
+func (b hitsBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
+	if _, _, err := b.contextBackend.LabelledSearch(ctx, query, labels, limit); err != nil {
+		return nil, nil, err
 	}
-	return []search.LabelledResult{widgetHit}, nil
+	return []search.LabelledResult{widgetHit}, b.reader.Snapshot(ctx), nil
 }
 
 // cancelThenFailBackend cancels the request context and then fails with err.
@@ -160,9 +162,9 @@ type cancelThenFailBackend struct {
 
 var errIndexUnavailable = errors.New("index unavailable")
 
-func (b *cancelThenFailBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, error) {
+func (b *cancelThenFailBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
 	b.cancel()
-	return nil, b.err
+	return nil, nil, b.err
 }
 
 func (b *cancelThenFailBackend) Labels(context.Context, string, int) ([]search.LabelCount, error) {
@@ -252,7 +254,7 @@ func TestAPI_CancelledWhilePresentingSearchHitsWithFailingReadIsLoggedAsCancelle
 			reader := &failingCancellingReader{fakeReader: newFakeReader(), cancel: cancel, err: readErr}
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/search?q=widget", nil).WithContext(ctx)
 
-			rec, records := serveLoggedWithReader(t, hitsBackend{contextBackend: &contextBackend{}}, reader, req)
+			rec, records := serveLoggedWithReader(t, hitsBackend{contextBackend: &contextBackend{}, reader: reader}, reader, req)
 
 			require.Equal(t, 1, reader.snapshots, "precondition: the hits reached presentation")
 			requireCancelledAPIResponse(t, rec, records)

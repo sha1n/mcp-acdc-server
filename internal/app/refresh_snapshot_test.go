@@ -49,6 +49,11 @@ type hookedSearcher struct {
 	// inSearch runs inside the next search while it reads the published
 	// index, so that index stays in use until inSearch returns.
 	inSearch atomic.Pointer[func()]
+	// beforeLabelledSearch and afterLabelledSearch run around the next Web
+	// UI search, outside the index read lock, so a refresh can publish while
+	// either blocks.
+	beforeLabelledSearch atomic.Pointer[func()]
+	afterLabelledSearch  atomic.Pointer[func()]
 }
 
 func (s *hookedSearcher) Index(ctx context.Context, chunks <-chan domain.Chunk) error {
@@ -147,8 +152,15 @@ type contentClient struct {
 
 func newGenerationContent(t *testing.T) *generationContent {
 	t.Helper()
+	return newGenerationContentWith(t, writeGeneration)
+}
+
+// newGenerationContentWith is newGenerationContent with write laying out each
+// generation's content.
+func newGenerationContentWith(t *testing.T, write func(*testing.T, string, int)) *generationContent {
+	t.Helper()
 	g := &generationContent{t: t, contentDir: t.TempDir()}
-	writeGeneration(t, g.contentDir, 0)
+	write(t, g.contentDir, 0)
 
 	deps := defaultFactoryDeps()
 	deps.discover = func(ctx context.Context, logger *slog.Logger, _ *content.ContentProvider, index *domain.ManifestIndex, scheme string, opts ...resources.DiscoverOption) (resources.DiscoveryResult, error) {
@@ -158,7 +170,7 @@ func newGenerationContent(t *testing.T) *generationContent {
 			}
 		}
 		dir := t.TempDir()
-		writeGeneration(t, dir, int(g.generation.Load()))
+		write(t, dir, int(g.generation.Load()))
 		return resources.Discover(ctx, logger, content.NewContentProvider(dir), index, scheme, opts...)
 	}
 	deps.newSearch = func(settings config.SearchSettings) uiSearcher {

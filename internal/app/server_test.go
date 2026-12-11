@@ -133,8 +133,8 @@ func TestStartSSEServer_PortCollision(t *testing.T) {
 
 type stubUIBackend struct{}
 
-func (stubUIBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, error) {
-	return nil, nil
+func (stubUIBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
+	return nil, nil, nil
 }
 
 func (stubUIBackend) Labels(context.Context, string, int) ([]search.LabelCount, error) {
