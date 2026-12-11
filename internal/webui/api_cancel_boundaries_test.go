@@ -260,3 +260,18 @@ func TestAPI_CancelledWhilePresentingSearchHitsWithFailingReadIsLoggedAsCancelle
 		})
 	}
 }
+
+func TestAPI_CancelledRequestWithInvalidLimitIsLoggedAsCancelled(t *testing.T) {
+	for _, target := range []string{"/api/v1/search?q=widget&limit=bad", "/api/v1/labels?limit=bad"} {
+		t.Run(target, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			req := httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx)
+
+			rec, records := serveLogged(t, &contextBackend{}, req)
+
+			requireCancelledAPIResponse(t, rec, records)
+			requireCancellationCause(t, records, "limit must be")
+		})
+	}
+}
