@@ -9,8 +9,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sha1n/mcp-acdc-server/internal/app"
+	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/sessionproxy"
 	"github.com/sha1n/mcp-acdc-server/tests/integration/testkit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -55,7 +57,9 @@ func TestSessionProxyFallback_PerSessionServerAnswersHeldRequestsInOrderForEvery
 			name:  "spawn seam returning an error",
 			cause: "spawn",
 			arrange: func(_ *testing.T, _ *testkit.SharedServerHarness, _ []string, params *app.RunParams) {
-				params.SpawnSharedServer = func(string) error { return errors.New("spawn refused by the test") }
+				params.SpawnSharedServer = func(string, time.Time) sessionproxy.Attempt {
+					return sessionproxy.FailedAttempt(errors.New("spawn refused by the test"))
+				}
 			},
 		},
 		{
@@ -75,9 +79,9 @@ func TestSessionProxyFallback_PerSessionServerAnswersHeldRequestsInOrderForEvery
 			var spawns atomic.Int32
 			tt.arrange(t, h, args, &params)
 			spawn := params.SpawnSharedServer
-			params.SpawnSharedServer = func(id string) error {
+			params.SpawnSharedServer = func(id string, grantBy time.Time) sessionproxy.Attempt {
 				spawns.Add(1)
-				return spawn(id)
+				return spawn(id, grantBy)
 			}
 
 			l, gate := testkit.StartHeldLaunch(t, params, h.Binary, args...)

@@ -17,22 +17,24 @@ type BrowseConfig struct {
 	EndpointDir func() (string, error)
 	Identity    func() (string, error)
 	ConnectWait time.Duration
-	// Spawn starts a candidate shared server for the identity without
-	// waiting for it.
-	Spawn func(identity string) error
+	// Spawn starts a candidate for the identity and returns its attempt at
+	// once; the attempt kills the candidate unless it claims its grant before
+	// grantBy.
+	Spawn func(identity string, grantBy time.Time) Attempt
 	// UIMaxResults is the requester's ui.max_results; it applies only when
 	// this request starts the Web UI.
 	UIMaxResults int
 	Logger       *slog.Logger
 }
 
-func (c BrowseConfig) discoveryConfig() Config {
+func (c BrowseConfig) discoveryConfig(slot *candidateSlot) Config {
 	return Config{
 		EndpointDir: c.EndpointDir,
 		Identity:    c.Identity,
 		ConnectWait: c.ConnectWait,
 		Spawn:       c.Spawn,
 		Logger:      c.Logger,
+		slot:        slot,
 	}
 }
 
@@ -48,20 +50,23 @@ func Browse(ctx context.Context, cfg BrowseConfig) (sharedserver.ReadyLine, erro
 	if err != nil {
 		return sharedserver.ReadyLine{}, err
 	}
-	ready, err := browseOnce(ctx, cfg, hello)
+	// Both attempts share one slot, so the second waits for a candidate the
+	// first one still owns.
+	discoveryCfg := cfg.discoveryConfig(&candidateSlot{})
+	ready, err := browseOnce(ctx, discoveryCfg, hello)
 	if !errors.Is(err, errBrokeBeforeReady) {
 		return ready, err
 	}
 	cfg.Logger.Debug("Discovering the shared server again", "error", err)
-	ready, err = browseOnce(ctx, cfg, hello)
+	ready, err = browseOnce(ctx, discoveryCfg, hello)
 	if errors.Is(err, errBrokeBeforeReady) {
 		return ready, fmt.Errorf("the shared server closed the connection without returning the Web UI URL; its index build may have failed: %w", err)
 	}
 	return ready, err
 }
 
-func browseOnce(ctx context.Context, cfg BrowseConfig, hello []byte) (sharedserver.ReadyLine, error) {
-	conn, err := discover(ctx, cfg.discoveryConfig(), nil)
+func browseOnce(ctx context.Context, cfg Config, hello []byte) (sharedserver.ReadyLine, error) {
+	conn, err := discover(ctx, cfg, nil)
 	if err != nil {
 		return sharedserver.ReadyLine{}, err
 	}

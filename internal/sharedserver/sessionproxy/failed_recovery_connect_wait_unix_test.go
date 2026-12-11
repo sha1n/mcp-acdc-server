@@ -29,7 +29,7 @@ func TestRecover_ConnectWaitExpiryFailsTheRecoveryAndAnswersEveryHeldRequest(t *
 			EndpointDir: func() (string, error) { return endpointDir, nil },
 			Identity:    func() (string, error) { return "0123456789abcdef0123456789abcdef", nil },
 			ConnectWait: 300 * time.Millisecond,
-			Spawn:       func(string) error { return nil },
+			Spawn:       attemptOf(func(string) error { return nil }),
 			Logger:      slog.New(slog.DiscardHandler),
 			Stdout:      &stdout,
 		},

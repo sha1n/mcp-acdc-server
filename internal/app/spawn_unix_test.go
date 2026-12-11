@@ -20,7 +20,7 @@ func TestSharedServerCommand_ReExecsTheSameLaunchDetached(t *testing.T) {
 	cmd := sharedServerCommand("/opt/acdc/acdc-mcp", args, spawnTestIdentity)
 
 	assert.Equal(t, "/opt/acdc/acdc-mcp", cmd.Path)
-	assert.Equal(t, []string{"/opt/acdc/acdc-mcp", "--shared-server-identity", spawnTestIdentity, "--content-dir", "/content", "--shared-server-linger", "5s"}, cmd.Args)
+	assert.Equal(t, []string{"/opt/acdc/acdc-mcp", "--shared-server-identity", spawnTestIdentity, "--shared-server-handoff=1", "--content-dir", "/content", "--shared-server-linger", "5s"}, cmd.Args)
 	assert.Nil(t, cmd.Env, "the environment is inherited unscrubbed")
 	assert.Empty(t, cmd.Dir, "the working directory is inherited")
 	assert.Nil(t, cmd.Stdin)
@@ -29,6 +29,13 @@ func TestSharedServerCommand_ReExecsTheSameLaunchDetached(t *testing.T) {
 	require.NotNil(t, cmd.SysProcAttr)
 	assert.True(t, cmd.SysProcAttr.Setsid)
 	assert.Equal(t, []string{"--content-dir", "/content", "--shared-server-linger", "5s"}, args, "the launch arguments are not modified")
+}
+
+func TestSharedServerCommand_PutsTheHandoffFlagAfterTheIdentity(t *testing.T) {
+	cmd := sharedServerCommand("/opt/acdc/acdc-mcp", []string{"--content-dir", "/content"}, spawnTestIdentity)
+
+	require.GreaterOrEqual(t, len(cmd.Args), 4)
+	assert.Equal(t, []string{"--shared-server-identity", spawnTestIdentity, "--shared-server-handoff=1"}, cmd.Args[1:4])
 }
 
 func TestSharedServerCommand_TheIdentityFlagParsesForEveryLaunchShape(t *testing.T) {

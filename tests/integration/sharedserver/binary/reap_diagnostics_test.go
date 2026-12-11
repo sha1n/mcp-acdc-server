@@ -16,19 +16,17 @@ import (
 )
 
 // reportReapDiagnosticsOnFailure registers a cleanup that, when the test has
-// failed, logs what a timeout alone does not tell: the recorded spawns with
-// their process state, the proxy's stderr and the endpoint and log
-// directories. Register it after the launch, so it runs before the launch is
-// killed.
-func reportReapDiagnosticsOnFailure(t *testing.T, env *testkit.BinaryEnv, launch *testkit.BinaryLaunch, spawnsFile string) {
+// failed, logs what a timeout alone does not tell: the proxy's child
+// processes, its stderr and the endpoint and log directories. Register it
+// after the launch, so it runs before the launch is stopped.
+func reportReapDiagnosticsOnFailure(t *testing.T, env *testkit.BinaryEnv, launch *testkit.BinaryLaunch) {
 	t.Helper()
 	t.Cleanup(func() {
 		if !t.Failed() {
 			return
 		}
 		var b strings.Builder
-		data, _ := os.ReadFile(spawnsFile)
-		fmt.Fprintf(&b, "reap diagnostics\n--- recorded spawns (pid ppid) and ps state\n%s", describeSpawns(parseSpawns(data)))
+		fmt.Fprintf(&b, "reap diagnostics\n--- child processes of the proxy %d (pid ppid stat command)\n%s", launch.PID(), describeChildren(launch.PID()))
 		fmt.Fprintf(&b, "--- proxy stderr\n%s\n", launch.Stderr())
 		fmt.Fprintf(&b, "--- endpoint directory %s\n%s", env.EndpointDir(), describeDir(env.EndpointDir(), false))
 		fmt.Fprintf(&b, "--- log directory %s\n%s", env.LogDir(), describeDir(env.LogDir(), true))
@@ -36,18 +34,19 @@ func reportReapDiagnosticsOnFailure(t *testing.T, env *testkit.BinaryEnv, launch
 	})
 }
 
-func describeSpawns(spawns []recordedSpawn) string {
-	if len(spawns) == 0 {
-		return "(none)\n"
+func describeChildren(pid int) string {
+	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,stat=,command=").Output()
+	if err != nil {
+		return fmt.Sprintf("ps: %v\n", err)
 	}
 	var b strings.Builder
-	for _, s := range spawns {
-		out, err := exec.Command("ps", "-o", "pid=,ppid=,stat=,etime=,command=", "-p", strconv.Itoa(s.pid)).Output()
-		state := strings.TrimSpace(string(out))
-		if err != nil && state == "" {
-			state = "gone"
+	for _, line := range strings.Split(string(out), "\n") {
+		if fields := strings.Fields(line); len(fields) >= 3 && fields[1] == strconv.Itoa(pid) {
+			fmt.Fprintf(&b, "%s\n", strings.TrimSpace(line))
 		}
-		fmt.Fprintf(&b, "%d %d: %s\n", s.pid, s.parent, state)
+	}
+	if b.Len() == 0 {
+		return "(none)\n"
 	}
 	return b.String()
 }

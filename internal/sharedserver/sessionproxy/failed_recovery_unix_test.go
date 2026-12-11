@@ -82,7 +82,7 @@ func startOutage(t *testing.T, configure func(*sessionproxy.Config)) *outageFixt
 			return result.identity, result.err
 		},
 		ConnectWait: proxyTestDeadline,
-		Spawn:       func(string) error { return nil },
+		Spawn:       sessionproxy.AttemptOf(func(string) error { return nil }),
 		Fallback:    unexpectedFallback(t),
 		Logger:      slog.New(o.logs),
 		Stdin:       stdinReader,
@@ -247,7 +247,7 @@ func TestRun_FailedRecoveryAnswersEachHeldRequestForEveryCause(t *testing.T) {
 		}},
 		{name: "socket path unusable", cause: "socket_path", identity: "not-an-identity"},
 		{name: "spawn failure", cause: "spawn", wraps: spawnErr, configure: func(cfg *sessionproxy.Config) {
-			cfg.Spawn = func(string) error { return spawnErr }
+			cfg.Spawn = sessionproxy.AttemptOf(func(string) error { return spawnErr })
 		}},
 		{name: "replacement drops before its ready line twice", cause: "dropped_twice", replace: func(o *outageFixture) {
 			droppingListener(o.t, o.socketPath, "")
@@ -488,13 +488,13 @@ func TestRun_StdinEOFDuringTheConnectWaitOfARecoveryEndsTheSessionWithoutWaiting
 	spawning := make(chan struct{}, 1)
 	o := startOutage(t, func(cfg *sessionproxy.Config) {
 		cfg.ConnectWait = time.Hour
-		cfg.Spawn = func(string) error {
+		cfg.Spawn = sessionproxy.AttemptOf(func(string) error {
 			select {
 			case spawning <- struct{}{}:
 			default:
 			}
 			return nil
-		}
+		})
 	})
 	o.crash()
 	o.hold(request("1"))

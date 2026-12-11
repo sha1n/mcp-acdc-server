@@ -185,10 +185,10 @@ func TestRunBrowse_SessionModeNeverUsesTheSharedServerMachinery(t *testing.T) {
 		t.Error("the endpoint directory must not be used")
 		return "", errors.New("unexpected endpoint dir")
 	}
-	params.SpawnSharedServer = func(string) error {
+	params.SpawnSharedServer = attemptOf(func(string) error {
 		t.Error("a shared server must not be spawned")
 		return errors.New("unexpected spawn")
-	}
+	})
 
 	run := startBrowseSession(t, params, "--no-open")
 	requireBrowseSessionUIServed(t, strings.TrimSuffix(run.awaitURL(t), "\n"))

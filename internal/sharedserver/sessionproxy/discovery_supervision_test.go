@@ -14,8 +14,9 @@ import (
 
 const supervisionTestDeadline = 10 * time.Second
 
-// heldOperation blocks a dial or spawn until the test releases it, so the
-// test controls exactly when the operation is in progress.
+// heldOperation blocks a dial until the test releases it, or starts a
+// candidate whose start never completes, so the test controls exactly when
+// the operation is in progress.
 type heldOperation struct {
 	entered chan struct{}
 	release chan struct{}
@@ -28,10 +29,9 @@ func newHeldOperation(t *testing.T) *heldOperation {
 	return op
 }
 
-func (op *heldOperation) spawn() error {
+func (op *heldOperation) spawn(time.Time) Attempt {
 	op.start()
-	<-op.release
-	return errors.New("late spawn result")
+	return NewFakeAttempt()
 }
 
 func (op *heldOperation) dial(ctx context.Context) (net.Conn, error) {
@@ -116,7 +116,7 @@ func awaitConnect(t *testing.T, result <-chan error) error {
 	}
 }
 
-func failingDialDiscovery(spawn func() error, c clock, wait time.Duration) discovery {
+func failingDialDiscovery(spawn func(time.Time) Attempt, c clock, wait time.Duration) discovery {
 	d := discoveryFor(&dialScript{failures: 1 << 30}, c, wait)
 	d.spawn = spawn
 	return d

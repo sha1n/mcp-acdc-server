@@ -7,29 +7,35 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
+
+	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/sessionproxy"
 )
 
-// spawnSharedServer re-executes this launch as a detached shared server.
-func spawnSharedServer(identity string) error {
-	return spawnSharedServerWith(os.Args[1:])(identity)
+// spawnSharedServer re-executes this launch as a detached candidate.
+func spawnSharedServer(identity string, grantBy time.Time) sessionproxy.Attempt {
+	return spawnSharedServerWith(os.Args[1:])(identity, grantBy)
 }
 
 // spawnSharedServerWith starts this executable with args as a detached
-// shared server.
-func spawnSharedServerWith(args []string) func(identity string) error {
-	return func(identity string) error {
+// candidate, owned by the returned attempt until it is granted.
+func spawnSharedServerWith(args []string) func(identity string, grantBy time.Time) sessionproxy.Attempt {
+	return func(identity string, grantBy time.Time) sessionproxy.Attempt {
 		executable, err := os.Executable()
 		if err != nil {
-			return fmt.Errorf("failed to resolve the executable: %w", err)
+			return sessionproxy.FailedAttempt(fmt.Errorf("failed to resolve the executable: %w", err))
 		}
-		return startDetached(sharedServerCommand(executable, args, identity))
+		return startCandidate(executable, args, identity, grantBy)
 	}
 }
 
-// sharedServerCommand prepends the identity flag so that an argument
-// terminator in the launch cannot turn it into a positional argument.
+// sharedServerCommand prepends the identity and handoff flags so that an
+// argument terminator in the launch cannot turn them into positional
+// arguments. The handoff flag is one token right after the identity value, so
+// the identity stays at $2.
 func sharedServerCommand(executable string, args []string, identity string) *exec.Cmd {
-	return detachedCommand(executable, append([]string{"--" + sharedServerIdentityFlag, identity}, args...)...)
+	prefix := []string{"--" + sharedServerIdentityFlag, identity, "--" + sharedServerHandoffFlag + "=" + handoffProtocolVersion}
+	return detachedCommand(executable, append(prefix, args...)...)
 }
 
 // detachedCommand runs in a session of its own, so the host's terminal and
@@ -38,16 +44,4 @@ func detachedCommand(name string, args ...string) *exec.Cmd {
 	cmd := exec.Command(name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return cmd
-}
-
-// startDetached does not wait for the started process, because its outcome is
-// observed only through the endpoint. The background wait exists solely to reap
-// candidates that exit, such as those losing the identity lock, so they do not
-// linger as zombies for the lifetime of the launching process.
-func startDetached(cmd *exec.Cmd) error {
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
 }

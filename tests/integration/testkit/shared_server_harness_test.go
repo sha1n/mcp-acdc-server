@@ -25,12 +25,12 @@ func TestSharedServerHarness_CleanupAwaitsItsCandidatesAndRefusesLaterSpawns(t *
 	args := SharedLaunchArgs(CreateTestContentDir(t, nil))
 	id := h.Identity(args)
 	spawn := h.SpawnSharedServer(args)
-	require.NoError(t, spawn(id))
+	require.NoError(t, AttemptStartError(spawn(id, time.Time{})))
 
 	tb.runCleanups()
 
 	assert.Len(t, h.SharedServerExits(), 1, "the cleanup returned only once its running candidate had ended")
-	assert.ErrorIs(t, spawn(id), errHarnessStopped)
+	assert.ErrorIs(t, AttemptStartError(spawn(id, time.Time{})), errHarnessStopped)
 	assert.Empty(t, tb.errors())
 }
 
@@ -42,12 +42,12 @@ func TestSharedServerHarness_BuiltExitsLeaveOutCandidatesThatLostTheLock(t *test
 	id := h.Identity(args)
 	spawn := h.SpawnSharedServer(args)
 	release := h.HoldLock(id)
-	require.NoError(t, spawn(id))
+	require.NoError(t, AttemptStartError(spawn(id, time.Time{})))
 	h.Eventually(func() bool { return len(h.SharedServerExits()) == 1 }, "the candidate that lost the lock does not exit")
 	assert.Empty(t, h.BuiltExits())
 	release()
 
-	require.NoError(t, spawn(id))
+	require.NoError(t, AttemptStartError(spawn(id, time.Time{})))
 
 	h.Eventually(func() bool { return len(h.BuiltExits()) == 1 }, "the built candidate does not linger out")
 	assert.Equal(t, []SharedServerExit{{Built: true, Err: nil}}, h.BuiltExits())

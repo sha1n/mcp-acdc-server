@@ -3,6 +3,7 @@
 package sessionproxy_test
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"log/slog"
@@ -135,7 +136,7 @@ func TestBrowse_FailsWhenNoSharedServerIsReachableWithinTheConnectWait(t *testin
 	dir := proxyTestEndpointDir(t)
 	cfg := sessionproxy.BrowseConfig{
 		EndpointDir:  fixedEndpointDir(dir),
-		Spawn:        func(string) error { return nil },
+		Spawn:        sessionproxy.AttemptOf(func(string) error { return nil }),
 		UIMaxResults: 7,
 		ConnectWait:  200 * time.Millisecond,
 	}
@@ -149,7 +150,7 @@ func TestBrowse_FailsWhenTheIdentityCannotBeComputed(t *testing.T) {
 	cfg := sessionproxy.BrowseConfig{
 		EndpointDir:  fixedEndpointDir(proxyTestEndpointDir(t)),
 		Identity:     func() (string, error) { return "", errors.New("walk failed") },
-		Spawn:        func(string) error { return nil },
+		Spawn:        sessionproxy.AttemptOf(func(string) error { return nil }),
 		UIMaxResults: 7,
 	}
 
@@ -162,10 +163,104 @@ func TestBrowse_FailsWhenTheIdentityCannotBeComputed(t *testing.T) {
 func TestBrowse_RejectsANonPositiveUIMaxResults(t *testing.T) {
 	cfg := sessionproxy.BrowseConfig{
 		EndpointDir: fixedEndpointDir(proxyTestEndpointDir(t)),
-		Spawn:       func(string) error { return nil },
+		Spawn:       sessionproxy.AttemptOf(func(string) error { return nil }),
 	}
 
 	r := awaitBrowse(t, startBrowse(t, cfg))
 
 	require.Error(t, r.err)
+}
+
+func attemptResolved(a *sessionproxy.FakeAttempt) bool {
+	select {
+	case <-a.Granted():
+		return true
+	case <-a.Retired():
+		return true
+	default:
+		return false
+	}
+}
+
+// requireOneAtATime fails the test when a spawn happens while an earlier
+// attempt is still neither granted nor retired.
+func requireOneAtATime(t *testing.T, rec *sessionproxy.SpawnRecorder, then func(n int)) {
+	rec.OnSpawn(func(n int) {
+		records := rec.Records()
+		for _, r := range records[:len(records)-1] {
+			assert.True(t, attemptResolved(r.Attempt), "spawn %d started while an earlier attempt was in the slot", n)
+		}
+		if then != nil {
+			then(n)
+		}
+	})
+}
+
+func sendBrowseReady(t *testing.T, conn *fakeSharedConn, url string) {
+	t.Helper()
+	line, err := sharedserver.EncodeBrowseReadyLine(url, "/var/log/acdc.log")
+	require.NoError(t, err)
+	conn.write(string(line))
+}
+
+func nextBrowseConn(t *testing.T, server *spawnedListener) *fakeSharedConn {
+	t.Helper()
+	select {
+	case conn := <-server.accepted:
+		c := &fakeSharedConn{t: t, conn: conn, lines: bufio.NewReader(conn)}
+		c.requireBrowseHello()
+		return c
+	case <-time.After(proxyTestDeadline):
+		t.Fatal("browse never connected")
+		return nil
+	}
+}
+
+func TestBrowse_FrozenFirstCandidateThenTheSecondReturnsTheURL(t *testing.T) {
+	dir := proxyTestEndpointDir(t)
+	server := newSpawnedListener(t, dir)
+	rec := sessionproxy.NewSpawnRecorder(time.Now, func(n int) *sessionproxy.FakeAttempt {
+		a := sessionproxy.NewFakeAttempt()
+		if n == 2 {
+			a.Grant()
+		}
+		return a
+	})
+	requireOneAtATime(t, rec, func(n int) {
+		if n == 2 {
+			server.listen(n)
+		}
+	})
+	done := startBrowse(t, sessionproxy.BrowseConfig{EndpointDir: fixedEndpointDir(dir), Spawn: rec.Spawn, UIMaxResults: 7})
+	frozen := awaitSpawned(t, rec)
+	frozen.Retire(sessionproxy.Retirement{Reason: sessionproxy.RetiredGrantExpired})
+
+	sendBrowseReady(t, nextBrowseConn(t, server), "http://127.0.0.1:1234/ui/")
+
+	r := awaitBrowse(t, done)
+	require.NoError(t, r.err)
+	assert.Equal(t, "http://127.0.0.1:1234/ui/", r.ready.UIURL)
+	assert.Equal(t, 2, rec.Count())
+}
+
+func TestBrowse_BothAttemptsShareOneSlot(t *testing.T) {
+	dir := proxyTestEndpointDir(t)
+	server := newSpawnedListener(t, dir)
+	rec := sessionproxy.NewSpawnRecorder(time.Now, nil)
+	requireOneAtATime(t, rec, server.listen)
+	done := startBrowse(t, sessionproxy.BrowseConfig{EndpointDir: fixedEndpointDir(dir), Spawn: rec.Spawn, UIMaxResults: 7})
+	first := nextBrowseConn(t, server)
+	pending := awaitSpawned(t, rec)
+	server.stop()
+
+	first.crash()
+
+	assert.Never(t, func() bool { return rec.Count() > 1 }, noRecoverySpawn, 10*time.Millisecond,
+		"the second discovery spawns nothing while the first one's candidate holds the slot")
+	pending.Retire(sessionproxy.Retirement{Reason: sessionproxy.RetiredAbandoned})
+	sendBrowseReady(t, nextBrowseConn(t, server), "http://127.0.0.1:1/ui/")
+	r := awaitBrowse(t, done)
+	require.NoError(t, r.err)
+	assert.Equal(t, "http://127.0.0.1:1/ui/", r.ready.UIURL)
+	assert.Equal(t, 2, rec.Count())
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/sha1n/mcp-acdc-server/internal/config"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/endpoint"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/identity"
+	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/sessionproxy"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
 )
@@ -174,13 +175,53 @@ func (h *SharedServerHarness) HoldLock(id string) (release func()) {
 
 // SpawnSharedServer returns the spawn seam of a launch with args: like the
 // production re-exec it starts the same launch plus the hidden identity flag,
-// here as a goroutine running the runner.
-func (h *SharedServerHarness) SpawnSharedServer(args []string) func(string) error {
+// here as a goroutine running the runner. The candidate gets no handoff, so
+// its attempt is granted at once and the grant deadline does not apply.
+func (h *SharedServerHarness) SpawnSharedServer(args []string) func(string, time.Time) sessionproxy.Attempt {
 	spawn := h.spawnCandidate(args)
-	return func(id string) error {
-		_, err := spawn(id)
-		return err
+	return func(id string, _ time.Time) sessionproxy.Attempt {
+		end, err := spawn(id)
+		if err != nil {
+			return sessionproxy.FailedAttempt(err)
+		}
+		return harnessAttempt{end: end}
 	}
+}
+
+// grantedAtStart is closed: an in-process candidate is granted at once.
+var grantedAtStart = func() chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}()
+
+// harnessAttempt is an in-process candidate; it retires when its goroutine
+// has ended.
+type harnessAttempt struct {
+	end *candidateEnd
+}
+
+func (harnessAttempt) Granted() <-chan struct{} { return grantedAtStart }
+
+func (a harnessAttempt) Retired() <-chan struct{} { return a.end.ended }
+
+func (a harnessAttempt) Retirement() sessionproxy.Retirement {
+	return sessionproxy.Retirement{Reason: sessionproxy.RetiredAfterGrant, Err: a.end.exit.Err}
+}
+
+func (harnessAttempt) Abandon() {}
+
+// AttemptStartError returns the start error of an attempt that failed to
+// start, and nil for one that started.
+func AttemptStartError(a sessionproxy.Attempt) error {
+	select {
+	case <-a.Retired():
+		if r := a.Retirement(); r.Reason == sessionproxy.RetiredStartFailed {
+			return r.Err
+		}
+	default:
+	}
+	return nil
 }
 
 // candidateEnd is how the one candidate it was returned for ended, once ended

@@ -107,6 +107,40 @@ func TestRunBrowse_PrintsOnlyTheURLOnStdout(t *testing.T) {
 	assert.Equal(t, 13, hello.UIMaxResults)
 }
 
+func TestRunBrowse_RunsSharedDiscoveryUnderTheSharedBrowseSignals(t *testing.T) {
+	server := newBrowseTestServer(t, browseReadyReply(t))
+	var stdout, stderr bytes.Buffer
+	params := server.params(t, browseTestSettings(t), &stdout, &stderr)
+	var finishedBeforePrinting []bool
+	params.SharedBrowseSignals = func(ctx context.Context) (context.Context, func()) {
+		return ctx, func() { finishedBeforePrinting = append(finishedBeforePrinting, stdout.Len() == 0) }
+	}
+
+	err := RunBrowse(context.Background(), params, nil, sessionProxyTestBinary)
+
+	require.NoError(t, err)
+	assert.Equal(t, browseTestURL+"\n", stdout.String())
+	assert.Equal(t, []bool{true}, finishedBeforePrinting, "finish runs once, before the URL is printed")
+}
+
+func TestRunBrowse_SharedDiscoveryEndsWithTheSharedBrowseSignalsContext(t *testing.T) {
+	server := newBrowseTestServer(t, browseReadyReply(t))
+	var stdout, stderr bytes.Buffer
+	params := server.params(t, browseTestSettings(t), &stdout, &stderr)
+	finished := 0
+	params.SharedBrowseSignals = func(ctx context.Context) (context.Context, func()) {
+		signalled, cancel := context.WithCancel(ctx)
+		cancel()
+		return signalled, func() { finished++ }
+	}
+
+	err := RunBrowse(context.Background(), params, nil, sessionProxyTestBinary)
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 1, finished)
+	assert.Empty(t, stdout.String())
+}
+
 func browseTestFlags(t *testing.T, args ...string) *pflag.FlagSet {
 	t.Helper()
 	flags := pflag.NewFlagSet("browse", pflag.ContinueOnError)
@@ -225,7 +259,7 @@ func TestRunBrowse_Fails(t *testing.T) {
 			}
 			params := server.params(t, settings, &bytes.Buffer{}, &bytes.Buffer{})
 			if tt.reply == nil {
-				params.SpawnSharedServer = func(string) error { return nil }
+				params.SpawnSharedServer = attemptOf(func(string) error { return nil })
 			}
 			var stdout bytes.Buffer
 			params.Stdout = &stdout

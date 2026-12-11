@@ -129,7 +129,7 @@ func endpointEntries(t *testing.T, dir string) []string {
 func TestRun_AttachesWithOnlyTheSocketPresentAndCreatesNoOtherFile(t *testing.T) {
 	dir := proxyTestEndpointDir(t)
 	server := newFakeSharedServer(t, dir)
-	require.NoError(t, server.spawn(proxyTestIdentity))
+	require.NoError(t, server.start(proxyTestIdentity))
 	require.Equal(t, []string{filepath.Base(server.socketPath)}, endpointEntries(t, dir))
 
 	host := startProxy(t, sessionproxy.Config{EndpointDir: fixedEndpointDir(dir), Spawn: server.spawn})
@@ -150,7 +150,7 @@ func TestRun_AttachesAlongsideAnUnreadableLockFile(t *testing.T) {
 	lockPath, err := ep.LockPath(proxyTestIdentity)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(lockPath, nil, 0o000))
-	require.NoError(t, server.spawn(proxyTestIdentity))
+	require.NoError(t, server.start(proxyTestIdentity))
 
 	host := startProxy(t, sessionproxy.Config{EndpointDir: fixedEndpointDir(dir), Spawn: server.spawn})
 	conn := server.nextConn()

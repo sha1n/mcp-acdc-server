@@ -67,7 +67,11 @@ func newFakeSharedServer(t *testing.T, endpointDir string) *fakeSharedServer {
 	return &fakeSharedServer{t: t, socketPath: socketPath, accepted: make(chan net.Conn, 4)}
 }
 
-func (s *fakeSharedServer) spawn(identity string) error {
+func (s *fakeSharedServer) spawn(identity string, grantBy time.Time) sessionproxy.Attempt {
+	return sessionproxy.AttemptOf(s.start)(identity, grantBy)
+}
+
+func (s *fakeSharedServer) start(identity string) error {
 	s.spawns.Add(1)
 	if identity != proxyTestIdentity {
 		return errors.New("unexpected identity " + identity)
@@ -318,9 +322,9 @@ func TestRun_KeepsSpawningUntilACandidateListens(t *testing.T) {
 			server.spawns.Add(1)
 			return nil
 		}
-		return server.spawn(identity)
+		return server.start(identity)
 	}
-	startProxy(t, sessionproxy.Config{EndpointDir: fixedEndpointDir(dir), Spawn: spawn})
+	startProxy(t, sessionproxy.Config{EndpointDir: fixedEndpointDir(dir), Spawn: sessionproxy.AttemptOf(spawn)})
 
 	server.nextConn()
 	assert.Equal(t, int32(4), server.spawns.Load())
@@ -344,11 +348,11 @@ func TestRun_StdinEOFEndsTheSession(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := proxyTestEndpointDir(t)
 			server := newFakeSharedServer(t, dir)
-			spawn := server.spawn
+			spawn := server.start
 			if tt.name == "during discovery" {
 				spawn = func(string) error { return nil }
 			}
-			host := startProxy(t, sessionproxy.Config{EndpointDir: fixedEndpointDir(dir), Spawn: spawn})
+			host := startProxy(t, sessionproxy.Config{EndpointDir: fixedEndpointDir(dir), Spawn: sessionproxy.AttemptOf(spawn)})
 			conn := tt.reach(server)
 			if tt.name == "after attach" {
 				// Linux resets a socket closed with unread data, so the proxy
@@ -379,11 +383,11 @@ func TestRun_CancellationEndsTheSessionWellInside500ms(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := proxyTestEndpointDir(t)
 			server := newFakeSharedServer(t, dir)
-			spawn := server.spawn
+			spawn := server.start
 			if tt.name == "during discovery" {
 				spawn = func(string) error { return nil }
 			}
-			host := startProxy(t, sessionproxy.Config{EndpointDir: fixedEndpointDir(dir), Spawn: spawn})
+			host := startProxy(t, sessionproxy.Config{EndpointDir: fixedEndpointDir(dir), Spawn: sessionproxy.AttemptOf(spawn)})
 			tt.reach(server)
 
 			cancelled := time.Now()

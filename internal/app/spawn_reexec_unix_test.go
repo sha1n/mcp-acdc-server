@@ -5,6 +5,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"flag"
 	"io"
 	"net"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/sessionproxy"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
@@ -20,9 +22,6 @@ import (
 const (
 	spawnRendezvousEnv = "ACDC_APP_TEST_SPAWN_RENDEZVOUS"
 	spawnMarkerEnv     = "ACDC_APP_TEST_SPAWN_MARKER"
-	// detachedTestChildArg makes this test binary a spawned child without the
-	// shared server flag, for tests that start it through startDetached.
-	detachedTestChildArg = "-acdc-detached-test-child"
 	// spawnChildWatchdog bounds every wait of the test and of its child, so
 	// the child ends by itself even when the test never releases it.
 	spawnChildWatchdog = 30 * time.Second
@@ -39,18 +38,40 @@ type spawnRecord struct {
 
 // TestMain turns a re-execution of this test binary into a harmless child: it
 // exits before the testing package runs, so it writes no test output and no
-// coverage profile.
+// coverage profile of its own.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && (os.Args[1] == "--"+sharedServerIdentityFlag || os.Args[1] == detachedTestChildArg) {
+	// A candidate fixture is started with the identity flag first, as every
+	// candidate is, so only its environment can select it.
+	if mode := os.Getenv(candidateModeEnv); mode != "" {
+		os.Exit(runCandidateFixture(mode))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--"+sharedServerIdentityFlag {
 		os.Exit(runAsSpawnedChild())
 	}
 	if len(os.Args) > 1 && os.Args[1] == shutdownSignalsTestChildArg {
 		os.Exit(runShutdownSignalsChild(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == browseSignalsTestChildArg {
+		os.Exit(runBrowseSignalsChild(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == handoffCandidateChildArg {
 		os.Exit(runHandoffCandidateChild(os.Args[2:]))
 	}
 	os.Exit(m.Run())
+}
+
+// shareCoverDir points the children t starts at this binary's coverage
+// directory. A child under -cover is a coverage-instrumented copy of this
+// binary and writes its counters there at exit, so go test merges the code it
+// runs into the profile; without -cover it clears the variable, as a child
+// then has nothing to write.
+func shareCoverDir(t *testing.T) {
+	t.Helper()
+	dir := ""
+	if f := flag.Lookup("test.gocoverdir"); f != nil {
+		dir = f.Value.String()
+	}
+	t.Setenv("GOCOVERDIR", dir)
 }
 
 // runAsSpawnedChild meets its test at the rendezvous socket, waits there for
@@ -126,9 +147,7 @@ func newSpawnRendezvous(t *testing.T) *spawnRendezvous {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 	t.Setenv(spawnRendezvousEnv, socket)
-	// A child under -cover is a coverage-instrumented copy of this binary;
-	// without a coverage dir it emits nothing at exit.
-	t.Setenv("GOCOVERDIR", "")
+	shareCoverDir(t)
 	return &spawnRendezvous{listener: listener}
 }
 
@@ -144,6 +163,19 @@ func requireReturnsBeforeRelease(t *testing.T, deadline time.Time, start func() 
 	case <-time.After(time.Until(deadline)):
 		require.FailNow(t, "the start waited for a child that runs until the test releases it")
 	}
+}
+
+// startError is the start error of an attempt that failed to start, and nil
+// for one that started.
+func startError(a sessionproxy.Attempt) error {
+	select {
+	case <-a.Retired():
+		if r := a.Retirement(); r.Reason == sessionproxy.RetiredStartFailed {
+			return r.Err
+		}
+	default:
+	}
+	return nil
 }
 
 // release lets the child go and returns its record. It requires the launching
@@ -177,10 +209,12 @@ func TestSpawnSharedServer_ReExecutesThisLaunchDetachedWithoutWaiting(t *testing
 	workingDir, err := os.Getwd()
 	require.NoError(t, err)
 
-	requireReturnsBeforeRelease(t, deadline, func() error { return spawnSharedServer(spawnTestIdentity) })
+	requireReturnsBeforeRelease(t, deadline, func() error {
+		return startError(spawnSharedServer(spawnTestIdentity, time.Now().Add(time.Hour)))
+	})
 
 	record := rendezvous.release(t, deadline)
-	assert.Equal(t, append([]string{executable, "--" + sharedServerIdentityFlag, spawnTestIdentity}, os.Args[1:]...), record.Args)
+	assert.Equal(t, append([]string{executable, "--" + sharedServerIdentityFlag, spawnTestIdentity, "--" + sharedServerHandoffFlag + "=" + handoffProtocolVersion}, os.Args[1:]...), record.Args)
 	assert.Equal(t, executable, record.Executable)
 	assert.Equal(t, workingDir, record.Dir)
 	assert.Equal(t, "inherited", record.Marker, "the environment is inherited")

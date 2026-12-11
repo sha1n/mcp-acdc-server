@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/sha1n/mcp-acdc-server/internal/config"
+	"github.com/sha1n/mcp-acdc-server/internal/sharedserver"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/identity"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/sessionproxy"
 	"github.com/spf13/pflag"
@@ -86,7 +87,7 @@ func RunBrowse(ctx context.Context, params RunParams, flags *pflag.FlagSet, bina
 		return errors.New("browse requires an endpoint directory and a shared server spawn")
 	}
 
-	ready, err := sessionproxy.Browse(ctx, sessionproxy.BrowseConfig{
+	ready, err := browseShared(ctx, params, sessionproxy.BrowseConfig{
 		EndpointDir:  params.EndpointDir,
 		Identity:     func() (string, error) { return identity.Compute(settings, binary) },
 		ConnectWait:  settings.SharedServer.ConnectWait,
@@ -108,6 +109,18 @@ func RunBrowse(ctx context.Context, params RunParams, flags *pflag.FlagSet, bina
 		openBrowser(logger, params.OpenBrowser, ready.UIURL)
 	}
 	return nil
+}
+
+// browseShared runs sessionproxy.Browse under params.SharedBrowseSignals when
+// it is set, and calls its finish before anything is printed.
+func browseShared(ctx context.Context, params RunParams, cfg sessionproxy.BrowseConfig) (sharedserver.ReadyLine, error) {
+	if params.SharedBrowseSignals == nil {
+		return sessionproxy.Browse(ctx, cfg)
+	}
+	signalCtx, finish := params.SharedBrowseSignals(ctx)
+	ready, err := sessionproxy.Browse(signalCtx, cfg)
+	finish()
+	return ready, err
 }
 
 // noOpen reports whether --no-open is set on flags.

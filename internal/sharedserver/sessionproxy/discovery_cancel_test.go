@@ -13,9 +13,9 @@ func TestDiscoveryConnect_CancellationDuringTheBackOffEndsDiscovery(t *testing.T
 	script := &dialScript{failures: 1 << 30}
 	ctx, cancel := context.WithCancel(context.Background())
 	d := discoveryFor(script, &stalledClock{now: time.Unix(0, 0)}, time.Second)
-	d.spawn = func() error {
+	d.spawn = func(time.Time) Attempt {
 		cancel()
-		return nil
+		return NewFakeAttempt()
 	}
 
 	_, err := d.connect(ctx, nil)
