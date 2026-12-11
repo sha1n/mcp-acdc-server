@@ -35,12 +35,15 @@ func runQueuedBrowseSignals(mode string, args []string, bound time.Duration) int
 		}
 		sigs = append(sigs, sig)
 	}
+	if len(sigs) < 2 {
+		return browseSignalsChildFailed
+	}
 	// The handler's queue holds two signals, so a third would block the hook.
 	queued := sigs
 	if mode == browseSignalsModeCaptured {
 		queued = sigs[1:]
 	}
-	if len(sigs) < 2 || len(queued) > 2 {
+	if len(queued) > 2 {
 		return browseSignalsChildFailed
 	}
 	first := sigs[0].(syscall.Signal)
