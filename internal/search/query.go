@@ -160,9 +160,7 @@ func (s *Service) requiredPhraseQueries(parsed parsedQuery) []query.Query {
 func (s *Service) boostedPhraseQueries(terms []string) []query.Query {
 	queries := make([]query.Query, 0, len(exactFields))
 	for _, f := range s.boostedFields() {
-		phraseQuery := bleve.NewPhraseQuery(terms, exactFields[f.name])
-		phraseQuery.SetBoost(f.boost)
-		queries = append(queries, phraseQuery)
+		queries = append(queries, &adjacentPhraseQuery{terms: terms, field: exactFields[f.name], boost: f.boost})
 	}
 	return queries
 }

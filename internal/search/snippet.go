@@ -55,12 +55,6 @@ func snippetSpans(locations search.FieldTermLocationMap, phrases [][]string, mar
 	return formatSnippet(plain, hits)
 }
 
-type termPosition struct {
-	term  string
-	array string
-	pos   uint64
-}
-
 func arrayKey(arrayPositions search.ArrayPositions) string {
 	if len(arrayPositions) == 0 {
 		return ""
@@ -78,38 +72,17 @@ func arrayKey(arrayPositions search.ArrayPositions) string {
 // of one field value. Occurrences may overlap, and unlike term hits they are
 // kept inside a prose URL, since the phrase is marked wherever it occurs.
 func phraseOccurrences(plain content.PlainText, terms search.TermLocationMap, phrases [][]string) []textRange {
-	if len(phrases) == 0 {
-		return nil
-	}
-	byPosition := make(map[termPosition]*search.Location)
-	for term, locations := range terms {
-		for _, location := range locations {
-			byPosition[termPosition{term, arrayKey(location.ArrayPositions), location.Pos}] = location
-		}
-	}
 	var occurrences []textRange
 	for _, words := range phrases {
-		for _, first := range terms[words[0]] {
-			last := phraseEnd(byPosition, words, first)
-			if last != nil && inText(plain, int(first.Start), int(last.End)) {
+		tokens, ends := phraseEnds(words, terms)
+		for _, end := range ends {
+			first, last := tokens[end-len(words)+1].loc, tokens[end].loc
+			if inText(plain, int(first.Start), int(last.End)) {
 				occurrences = append(occurrences, textRange{start: int(first.Start), end: int(last.End), phrase: true})
 			}
 		}
 	}
 	return occurrences
-}
-
-// phraseEnd returns nil when the phrase's words do not follow first in order.
-func phraseEnd(byPosition map[termPosition]*search.Location, words []string, first *search.Location) *search.Location {
-	array := arrayKey(first.ArrayPositions)
-	last := first
-	for i, word := range words[1:] {
-		last = byPosition[termPosition{word, array, first.Pos + uint64(i+1)}]
-		if last == nil {
-			return nil
-		}
-	}
-	return last
 }
 
 func termHits(terms search.TermLocationMap) []textRange {
