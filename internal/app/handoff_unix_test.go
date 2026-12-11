@@ -138,6 +138,7 @@ func TestHandoffGate_DeniesOnEOFAWrongByteOrTheCap(t *testing.T) {
 			name:        "spawner closes after the claim",
 			exchangeCap: handoffPeerWait,
 			spawner:     func(spawner net.Conn) { _ = spawner.Close() },
+			wantErr:     io.EOF,
 		},
 		{
 			name:        "spawner answers another byte",
@@ -149,6 +150,7 @@ func TestHandoffGate_DeniesOnEOFAWrongByteOrTheCap(t *testing.T) {
 			name:        "spawner stays silent past the cap",
 			exchangeCap: 100 * time.Millisecond,
 			spawner:     func(net.Conn) {},
+			wantErr:     os.ErrDeadlineExceeded,
 			minElapsed:  100 * time.Millisecond,
 		},
 	}
@@ -166,10 +168,7 @@ func TestHandoffGate_DeniesOnEOFAWrongByteOrTheCap(t *testing.T) {
 			err := handoffGate(candidate, tt.exchangeCap)(context.Background())
 			elapsed := time.Since(start)
 
-			require.Error(t, err)
-			if tt.wantErr != nil {
-				assert.ErrorIs(t, err, tt.wantErr)
-			}
+			require.ErrorIs(t, err, tt.wantErr)
 			assert.GreaterOrEqual(t, elapsed, tt.minElapsed)
 			assert.Less(t, elapsed, 2*time.Second)
 		})
@@ -202,7 +201,10 @@ func TestHandoffGate_ContextCancellationEndsTheExchange(t *testing.T) {
 		err := handoffGate(candidate, 10*time.Second)(ctx)
 
 		require.Error(t, err)
-		assert.NotEqual(t, handoffClaim, readClaim(spawner), "a cancelled candidate must not claim")
+		require.NoError(t, spawner.SetReadDeadline(time.Now().Add(handoffPeerWait)))
+		n, err := spawner.Read(make([]byte, 1))
+		assert.Zero(t, n, "a cancelled candidate must not claim")
+		assert.ErrorIs(t, err, io.EOF, "a cancelled candidate must close its end without writing")
 	})
 }
 
@@ -270,9 +272,18 @@ func TestHandoffGate_SetsTheDeadlineBeforeTheClaim(t *testing.T) {
 	assert.Equal(t, 1, writes, "the claim must be written once")
 }
 
-func fdIsOpen(fd int) bool {
-	_, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
-	return err == nil
+type fileIdentity struct {
+	dev uint64
+	ino uint64
+}
+
+// identityOfFD returns the object fd refers to, and false if fd is closed.
+func identityOfFD(fd int) (fileIdentity, bool) {
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		return fileIdentity{}, false
+	}
+	return fileIdentity{dev: uint64(stat.Dev), ino: stat.Ino}, true
 }
 
 func TestAdoptHandoff_RejectsAnFdThatIsNotAConnectedUnixStreamSocket(t *testing.T) {
@@ -320,13 +331,28 @@ func TestAdoptHandoff_RejectsAnFdThatIsNotAConnectedUnixStreamSocket(t *testing.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fd := tt.fd(t)
-			t.Cleanup(func() { _ = unix.Close(fd) })
+			// The witness keeps the object alive, so its identity cannot be
+			// reused if adoptHandoff wrongly closes fd and the number is
+			// handed out again; the test then closes only what it still owns.
+			witness, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, 0)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = unix.Close(witness) })
+			want, ok := identityOfFD(witness)
+			require.True(t, ok)
 
 			conn, err := adoptHandoff(fd)
+			if conn != nil {
+				t.Cleanup(func() { _ = conn.Close() })
+			}
+			got, open := identityOfFD(fd)
+			stillOurs := open && got == want
+			if stillOurs {
+				t.Cleanup(func() { _ = unix.Close(fd) })
+			}
 
 			require.Error(t, err)
 			assert.Nil(t, conn)
-			assert.True(t, fdIsOpen(fd), "an fd that failed validation must be left open")
+			assert.True(t, stillOurs, "an fd that failed validation must be left open")
 		})
 	}
 }
@@ -336,9 +362,23 @@ func TestAdoptHandoff_ClosesTheOriginalAndReturnsACloseOnExecConn(t *testing.T) 
 	spawner := connOfFD(t, spawnerFD)
 
 	conn, err := adoptHandoff(candidateFD)
+	if conn != nil {
+		t.Cleanup(func() { _ = conn.Close() })
+	}
 
 	require.NoError(t, err)
 	require.NotNil(t, conn)
+	syscallConn, ok := conn.(syscall.Conn)
+	require.True(t, ok)
+	raw, err := syscallConn.SyscallConn()
+	require.NoError(t, err)
+	var adopted fileIdentity
+	var adoptedOpen bool
+	require.NoError(t, raw.Control(func(fd uintptr) { adopted, adoptedOpen = identityOfFD(int(fd)) }))
+	require.True(t, adoptedOpen)
+	if original, open := identityOfFD(candidateFD); open {
+		assert.NotEqual(t, adopted, original, "the original descriptor must be closed once the conn is adopted")
+	}
 	require.NoError(t, conn.SetDeadline(time.Now().Add(handoffPeerWait)))
 	require.NoError(t, spawner.SetDeadline(time.Now().Add(handoffPeerWait)))
 	_, err = conn.Write([]byte{handoffClaim})
@@ -351,10 +391,6 @@ func TestAdoptHandoff_ClosesTheOriginalAndReturnsACloseOnExecConn(t *testing.T) 
 	require.NoError(t, err)
 	assert.Equal(t, handoffGrant, reply[0])
 
-	syscallConn, ok := conn.(syscall.Conn)
-	require.True(t, ok)
-	raw, err := syscallConn.SyscallConn()
-	require.NoError(t, err)
 	var fdFlags int
 	var fcntlErr error
 	require.NoError(t, raw.Control(func(fd uintptr) { fdFlags, fcntlErr = unix.FcntlInt(fd, unix.F_GETFD, 0) }))

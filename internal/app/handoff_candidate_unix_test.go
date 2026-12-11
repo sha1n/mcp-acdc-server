@@ -30,6 +30,10 @@ const (
 	handoffSettingsMarkerEnv = "ACDC_APP_TEST_SETTINGS_MARKER"
 	handoffEndpointDirEnv    = "ACDC_APP_TEST_ENDPOINT_DIR"
 	handoffLogDirEnv         = "ACDC_APP_TEST_LOG_DIR"
+	// handoffGateCapEnv, if set, gives the candidate this gate deadline
+	// instead of handoffExchangeCap, so a test can tell an exit caused by a
+	// signal from one caused by the deadline.
+	handoffGateCapEnv = "ACDC_APP_TEST_GATE_CAP"
 	// handoffCandidateWatchdog ends a candidate that nothing else ended, so
 	// the test can reap it with a plain Wait and never signals it
 	// concurrently with that Wait.
@@ -60,11 +64,40 @@ func runHandoffCandidateChild(args []string) int {
 		LogDir:        func() (string, error) { return os.Getenv(handoffLogDirEnv), nil },
 		Stderr:        os.Stderr,
 	}
-	if err := RunWithDeps(context.Background(), params, flags, identity.Binary{Version: "test"}); err != nil {
+	run := RunWithDeps
+	if exchangeCap, set := os.LookupEnv(handoffGateCapEnv); set {
+		run = runHandoffCandidateWithCap(exchangeCap)
+	}
+	if err := run(context.Background(), params, flags, identity.Binary{Version: "test"}); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	return 0
+}
+
+// runHandoffCandidateWithCap follows the shared server path of RunWithDeps,
+// but builds the production gate with exchangeCap.
+func runHandoffCandidateWithCap(exchangeCap string) func(context.Context, RunParams, *pflag.FlagSet, identity.Binary) error {
+	return func(ctx context.Context, params RunParams, flags *pflag.FlagSet, binary identity.Binary) error {
+		gateCap, err := time.ParseDuration(exchangeCap)
+		if err != nil {
+			return err
+		}
+		handoff, err := openHandoff(flags)
+		if err != nil {
+			return err
+		}
+		if handoff == nil {
+			return errors.New("the candidate was not handed off")
+		}
+		defer func() { _ = handoff.Close() }()
+		settings, err := params.LoadSettings(flags)
+		if err != nil {
+			return err
+		}
+		serverIdentity, _ := sharedServerIdentity(flags)
+		return runSharedServer(ctx, params, settings, serverIdentity, binary, handoffGate(handoff, gateCap))
+	}
 }
 
 // candidateEnv is the content, directories and identity of one candidate.
@@ -112,38 +145,53 @@ func (env candidateEnv) lockFile() string   { return filepath.Join(env.endpointD
 func (env candidateEnv) socketFile() string { return filepath.Join(env.endpointDir, env.id+".sock") }
 func (env candidateEnv) logFile() string    { return filepath.Join(env.logDir, env.id+".log") }
 
-// candidateProcess is a started candidate and its captured stderr.
+// candidateProcess is a started candidate and its captured output.
 type candidateProcess struct {
 	cmd    *exec.Cmd
+	stdout *bytes.Buffer
 	stderr *bytes.Buffer
+	reaped bool
 }
 
 // startCandidate starts the candidate with fd3, if any, as its fd 3 and
-// closes the test's copy of fd3 once the candidate has it.
-func startCandidate(t *testing.T, env candidateEnv, args []string, fd3 *os.File) candidateProcess {
+// closes the test's copy of fd3 once the candidate has it. extraEnv is added
+// to the candidate's environment.
+func startCandidate(t *testing.T, env candidateEnv, args []string, fd3 *os.File, extraEnv ...string) *candidateProcess {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], append([]string{handoffCandidateChildArg}, args...)...)
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(append(os.Environ(),
 		handoffSettingsMarkerEnv+"="+env.marker,
 		handoffEndpointDirEnv+"="+env.endpointDir,
 		handoffLogDirEnv+"="+env.logDir,
-	)
-	stderr := &bytes.Buffer{}
-	cmd.Stderr = stderr
+	), extraEnv...)
+	p := &candidateProcess{cmd: cmd, stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
+	cmd.Stdout = p.stdout
+	cmd.Stderr = p.stderr
 	if fd3 != nil {
 		cmd.ExtraFiles = []*os.File{fd3}
 	}
 	err := cmd.Start()
+	if err == nil {
+		// A failing assertion skips wait, so the candidate is killed here
+		// through its handle before the only Wait.
+		t.Cleanup(func() {
+			if !p.reaped {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+			}
+		})
+	}
 	if fd3 != nil {
 		require.NoError(t, fd3.Close())
 	}
 	require.NoError(t, err)
-	return candidateProcess{cmd: cmd, stderr: stderr}
+	return p
 }
 
 // wait reaps the candidate and returns its exit status.
-func (p candidateProcess) wait(t *testing.T) int {
+func (p *candidateProcess) wait(t *testing.T) int {
 	t.Helper()
+	p.reaped = true
 	err := p.cmd.Wait()
 	var exitErr *exec.ExitError
 	if err != nil && !errors.As(err, &exitErr) {
@@ -163,74 +211,107 @@ func handoffSpawnerEnd(t *testing.T) (*os.File, net.Conn) {
 	return os.NewFile(uintptr(candidateFD), "handoff"), connOfFD(t, spawnerFD)
 }
 
+// signalGateCap is far beyond any exit a SIGTERM causes, so a candidate that
+// exits only at its gate deadline fails the signal case.
+const (
+	signalGateCap      = 20 * time.Second
+	signalExitDeadline = 5 * time.Second
+)
+
 func TestSharedServerCandidate_ExitsSilentlyOnEOFCapOrSignalBeforeGrant(t *testing.T) {
 	tests := []struct {
-		name    string
-		spawner func(t *testing.T, p candidateProcess, spawner net.Conn)
+		name string
+		// gateCap, if set, replaces handoffExchangeCap in the candidate.
+		gateCap time.Duration
+		spawner func(t *testing.T, p *candidateProcess, spawner net.Conn)
+		// minLifetime is the shortest time from start to exit the case allows.
+		minLifetime time.Duration
+		// maxExitDelay bounds the time from the spawner's action to the exit.
+		maxExitDelay time.Duration
 	}{
-		{name: "spawner closes after the claim", spawner: func(t *testing.T, _ candidateProcess, spawner net.Conn) {
+		{name: "spawner closes after the claim", spawner: func(t *testing.T, _ *candidateProcess, spawner net.Conn) {
 			require.NoError(t, spawner.Close())
 		}},
-		{name: "spawner answers another byte", spawner: func(t *testing.T, _ candidateProcess, spawner net.Conn) {
+		{name: "spawner answers another byte", spawner: func(t *testing.T, _ *candidateProcess, spawner net.Conn) {
 			_, err := spawner.Write([]byte{'X'})
 			require.NoError(t, err)
 		}},
-		{name: "spawner stays silent past the cap", spawner: func(*testing.T, candidateProcess, net.Conn) {}},
-		{name: "SIGTERM before the grant", spawner: func(t *testing.T, p candidateProcess, _ net.Conn) {
-			require.NoError(t, p.cmd.Process.Signal(syscall.SIGTERM))
-		}},
+		{
+			name:        "spawner stays silent past the cap",
+			spawner:     func(*testing.T, *candidateProcess, net.Conn) {},
+			minLifetime: handoffExchangeCap,
+		},
+		{
+			name:    "SIGTERM before the grant",
+			gateCap: signalGateCap,
+			spawner: func(t *testing.T, p *candidateProcess, _ net.Conn) {
+				require.NoError(t, p.cmd.Process.Signal(syscall.SIGTERM))
+			},
+			maxExitDelay: signalExitDeadline,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			env := newCandidateEnv(t)
 			fd3, spawner := handoffSpawnerEnd(t)
-			p := startCandidate(t, env, env.args(handoffProtocolVersion), fd3)
-
-			claim := readClaim(spawner)
-			if claim == handoffClaim {
-				tt.spawner(t, p, spawner)
+			var extraEnv []string
+			if tt.gateCap != 0 {
+				extraEnv = append(extraEnv, handoffGateCapEnv+"="+tt.gateCap.String())
 			}
-			status := p.wait(t)
+			started := time.Now()
+			p := startCandidate(t, env, env.args(handoffProtocolVersion), fd3, extraEnv...)
 
-			require.Equal(t, handoffClaim, claim, "the candidate must claim\nstderr:\n%s", p.stderr)
+			require.Equal(t, handoffClaim, readClaim(spawner), "the candidate must claim\nstderr:\n%s", p.stderr)
+			acted := time.Now()
+			tt.spawner(t, p, spawner)
+			status := p.wait(t)
+			exited := time.Now()
+
 			assert.Equal(t, 0, status, "stderr:\n%s", p.stderr)
+			assert.Empty(t, p.stdout.String(), "a denied candidate must write nothing")
 			assert.Empty(t, p.stderr.String(), "a denied candidate must write nothing")
 			assert.NoFileExists(t, env.lockFile())
 			assert.NoFileExists(t, env.logFile())
 			assert.NoFileExists(t, env.socketFile())
+			assert.GreaterOrEqual(t, exited.Sub(started), tt.minLifetime)
+			if tt.maxExitDelay != 0 {
+				assert.Less(t, exited.Sub(acted), tt.maxExitDelay, "the signal, not the gate deadline, must end the candidate")
+			}
 		})
 	}
 }
 
 func TestSharedServerCandidate_RejectsABadVersionOrFdBeforeLoadingSettings(t *testing.T) {
+	const fdDiagnostic = "shared server handoff fd 3"
 	tests := []struct {
 		name string
 		// launch returns the arguments and fd 3 of the candidate.
-		launch func(t *testing.T, env candidateEnv) ([]string, *os.File)
+		launch     func(t *testing.T, env candidateEnv) ([]string, *os.File)
+		diagnostic string
 	}{
 		{name: "version 2 with a valid socket", launch: func(t *testing.T, env candidateEnv) ([]string, *os.File) {
 			fd3, _ := handoffSpawnerEnd(t)
 			return env.args("2"), fd3
-		}},
+		}, diagnostic: `unsupported shared server handoff version "2"`},
 		{name: "no fd 3", launch: func(_ *testing.T, env candidateEnv) ([]string, *os.File) {
 			return env.args(handoffProtocolVersion), nil
-		}},
+		}, diagnostic: fdDiagnostic},
 		{name: "fd 3 a pipe", launch: func(t *testing.T, env candidateEnv) ([]string, *os.File) {
 			r, w, err := os.Pipe()
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = w.Close() })
 			return env.args(handoffProtocolVersion), r
-		}},
+		}, diagnostic: fdDiagnostic},
 		{name: "fd 3 a datagram socketpair end", launch: func(t *testing.T, env candidateEnv) ([]string, *os.File) {
 			a, b := socketpairOfType(t, unix.SOCK_DGRAM)
 			t.Cleanup(func() { _ = unix.Close(b) })
 			return env.args(handoffProtocolVersion), os.NewFile(uintptr(a), "datagram")
-		}},
+		}, diagnostic: fdDiagnostic},
 		{name: "flag without identity", launch: func(t *testing.T, env candidateEnv) ([]string, *os.File) {
 			fd3, _ := handoffSpawnerEnd(t)
 			return []string{"--content-dir", env.contentDir, "--" + sharedServerHandoffFlag + "=" + handoffProtocolVersion}, fd3
-		}},
+		}, diagnostic: "--shared-server-handoff requires --shared-server-identity"},
 	}
 
 	for _, tt := range tests {
@@ -242,6 +323,7 @@ func TestSharedServerCandidate_RejectsABadVersionOrFdBeforeLoadingSettings(t *te
 			status := p.wait(t)
 
 			assert.Equal(t, 1, status, "stderr:\n%s", p.stderr)
+			assert.Contains(t, p.stderr.String(), tt.diagnostic)
 			assert.NoFileExists(t, env.marker, "settings must not be loaded")
 			assert.NoFileExists(t, env.lockFile())
 			assert.NoFileExists(t, env.logFile())
@@ -251,7 +333,7 @@ func TestSharedServerCandidate_RejectsABadVersionOrFdBeforeLoadingSettings(t *te
 
 // awaitServingThenTerminate waits for the candidate to serve, checks its log
 // and ends it with SIGTERM before it is reaped.
-func awaitServingThenTerminate(t *testing.T, env candidateEnv, p candidateProcess) int {
+func awaitServingThenTerminate(t *testing.T, env candidateEnv, p *candidateProcess) int {
 	t.Helper()
 	awaitSharedServerSocket(t, env.socketFile())
 	logData, readErr := os.ReadFile(env.logFile())
@@ -267,15 +349,9 @@ func TestSharedServerCandidate_ServesOnceGranted(t *testing.T) {
 	fd3, spawner := handoffSpawnerEnd(t)
 	p := startCandidate(t, env, env.args(handoffProtocolVersion), fd3)
 
-	claim := readClaim(spawner)
-	if claim == handoffClaim {
-		_, err := spawner.Write([]byte{handoffGrant})
-		require.NoError(t, err)
-	} else {
-		require.NoError(t, p.cmd.Process.Signal(syscall.SIGTERM))
-		p.wait(t)
-		t.Fatalf("the candidate did not claim\nstderr:\n%s", p.stderr)
-	}
+	require.Equal(t, handoffClaim, readClaim(spawner), "the candidate must claim\nstderr:\n%s", p.stderr)
+	_, err := spawner.Write([]byte{handoffGrant})
+	require.NoError(t, err)
 
 	status := awaitServingThenTerminate(t, env, p)
 

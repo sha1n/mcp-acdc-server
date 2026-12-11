@@ -74,17 +74,32 @@ func TestRun_GateRunsAfterTheEndpointChecksAndBeforeTheLock(t *testing.T) {
 
 	t.Run("a granted candidate holds the lock while it serves", func(t *testing.T) {
 		dir := shortTempDir(t)
+		logDir := t.TempDir()
 		gateCalls := make(chan struct{}, 1)
 		build, built := buildSpy(nil)
 
 		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
 		done := make(chan error, 1)
+		joined := false
+		// Registered after the directories, so it runs before their removal
+		// even when an assertion below ends the test early.
+		t.Cleanup(func() {
+			cancel()
+			if joined {
+				return
+			}
+			select {
+			case err := <-done:
+				assert.NoError(t, err)
+			case <-time.After(10 * time.Second):
+				t.Error("Run did not return after cancellation")
+			}
+		})
 		go func() {
 			done <- Run(ctx, Config{
 				Identity:        testIdentity,
 				EndpointDir:     dir,
-				LogDir:          t.TempDir(),
+				LogDir:          logDir,
 				CurrentIdentity: currentIsTestIdentity,
 				Build:           build,
 				Linger:          time.Hour,
@@ -108,6 +123,7 @@ func TestRun_GateRunsAfterTheEndpointChecksAndBeforeTheLock(t *testing.T) {
 		cancel()
 		select {
 		case err := <-done:
+			joined = true
 			require.NoError(t, err)
 		case <-time.After(10 * time.Second):
 			t.Fatal("Run did not return after cancellation")
