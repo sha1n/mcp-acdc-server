@@ -149,6 +149,10 @@ type leakGuard struct {
 	// own goroutine once the take succeeded, while it still holds the lock and
 	// before the guard can see the release.
 	onReleaseTaken func()
+	// onReleaseClosed, when set, is called by a blocking take of a lock on
+	// its own goroutine once it closed its descriptor and published its
+	// completion, before that goroutine ends.
+	onReleaseClosed func()
 	// onDeadline, when set, is called whenever a holder's linger deadline or
 	// the watchdog is reached, before the guard decides whether to report.
 	onDeadline func()
@@ -235,7 +239,7 @@ func (g leakGuard) checkIdentity(r LeakReporter, identity string) *heldLockWatch
 	if !o.held {
 		return nil
 	}
-	w := &heldLockWatch{g: g, h: o.heldLock, release: awaitRelease(o.lockPath, g.onReleaseTaken), unattributed: "no run of the log is live"}
+	w := &heldLockWatch{g: g, h: o.heldLock, release: awaitRelease(o.lockPath, g.onReleaseTaken, g.onReleaseClosed), unattributed: "no run of the log is live"}
 	w.update(o.runs)
 	return w
 }
@@ -473,7 +477,11 @@ func (w *heldLockWatch) holderRemains(r LeakReporter) bool {
 	if w.departed(r) || !w.reread(r) {
 		return false
 	}
-	held, err := w.release.lockHeld(w.h.lockPath)
+	held, released, err := w.release.lockHeld(w.h.lockPath)
+	if released {
+		w.departed(r)
+		return false
+	}
 	if err != nil {
 		r.Errorf("leak guard: %v", err)
 		return false
@@ -595,7 +603,9 @@ func tryLock(fd int, path string) (bool, error) {
 type lockRelease struct {
 	done chan struct{}
 	err  error
-	// mu guards file, the waiter's descriptor until the waiter closes it.
+	// mu guards file, the waiter's descriptor until the waiter closes it. The
+	// waiter sets err, clears file and closes done under mu together, so a
+	// probe never sees the descriptor gone before the release is complete.
 	mu   sync.Mutex
 	file *os.File
 }
@@ -605,8 +615,8 @@ type lockRelease struct {
 // descriptor from another goroutine blocks on macOS. A wait the guard stops
 // waiting for therefore ends with the holder, and the lock it is then
 // granted is released at once. onTaken is called once the take succeeded,
-// before the descriptor is closed.
-func awaitRelease(path string, onTaken func()) *lockRelease {
+// before the descriptor is closed; onClosed once the release is complete.
+func awaitRelease(path string, onTaken, onClosed func()) *lockRelease {
 	l := &lockRelease{done: make(chan struct{})}
 	f, err := os.Open(path)
 	if err != nil {
@@ -617,15 +627,17 @@ func awaitRelease(path string, onTaken func()) *lockRelease {
 	l.file = f
 	fd := int(f.Fd())
 	go func() {
-		defer close(l.done)
-		l.err = flockRetryingEINTR(fd)
-		if l.err == nil {
+		err := flockRetryingEINTR(fd)
+		if err == nil {
 			callHook(onTaken)
 		}
 		l.mu.Lock()
-		defer l.mu.Unlock()
 		_ = f.Close()
 		l.file = nil
+		l.err = err
+		close(l.done)
+		l.mu.Unlock()
+		callHook(onClosed)
 	}()
 	return l
 }
@@ -633,30 +645,50 @@ func awaitRelease(path string, onTaken func()) *lockRelease {
 // lockHeld tries the lock through a duplicate of the waiter's descriptor
 // while the waiter keeps it: flock belongs to the open file, so a lock the
 // waiter took is not seen as held, where a descriptor of the guard's own
-// opening would see it as another holder's. Once the waiter let go, there is
-// no lock of the guard's left to mistake, and the path is tried afresh.
-func (l *lockRelease) lockHeld(path string) (bool, error) {
-	fd, ok, err := l.dupFile()
-	if err != nil {
-		return false, fmt.Errorf("could not try the lock %s: %w", path, err)
-	}
-	if !ok {
-		return lockHeld(path)
+// opening would see it as another holder's. Once the release is complete,
+// released reports it and the path is not tried: the holder departed, and a
+// lock found there now would be a successor's. A pending release without a
+// descriptor tries the path afresh.
+func (l *lockRelease) lockHeld(path string) (held, released bool, err error) {
+	fd, state, err := l.dupFile()
+	switch {
+	case state == releaseComplete:
+		return false, true, nil
+	case err != nil:
+		return false, false, fmt.Errorf("could not try the lock %s: %w", path, err)
+	case state == releaseUnheld:
+		held, err = lockHeld(path)
+		return held, false, err
 	}
 	defer func() { _ = unix.Close(fd) }()
-	return tryLock(fd, path)
+	held, err = tryLock(fd, path)
+	return held, false, err
 }
 
+type releaseState int
+
+const (
+	releaseDuplicated releaseState = iota
+	releaseUnheld
+	releaseComplete
+)
+
 // dupFile duplicates the waiter's descriptor close-on-exec, so no child
-// started meanwhile inherits the open file and its lock.
-func (l *lockRelease) dupFile() (fd int, ok bool, err error) {
+// started meanwhile inherits the open file and its lock, unless the release
+// is complete or the waiter holds no descriptor.
+func (l *lockRelease) dupFile() (fd int, state releaseState, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	select {
+	case <-l.done:
+		return 0, releaseComplete, nil
+	default:
+	}
 	if l.file == nil {
-		return 0, false, nil
+		return 0, releaseUnheld, nil
 	}
 	fd, err = unix.FcntlInt(l.file.Fd(), unix.F_DUPFD_CLOEXEC, 0)
-	return fd, err == nil, err
+	return fd, releaseDuplicated, err
 }
 
 func flockRetryingEINTR(fd int) error {
