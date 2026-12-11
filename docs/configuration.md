@@ -84,8 +84,8 @@ and `authorization` do not match each other.
 There is no typo tolerance. The server's clients are AI agents, which rarely mistype, and matching
 within an edit distance dominated the cost of a query: on 2,870 chunks it made a seven-word query
 about five times slower, and a long query about twenty-five times slower and heavier. It also
-retrieved documents on words they do not contain. A query has no size limit; a long query is
-searched like any other.
+retrieved documents on words they do not contain. A long query is searched like any other, up
+to the size limit in [How much of a query has to match](#how-much-of-a-query-has-to-match).
 
 Exact phrases are stricter still — words between double quotes, such as `"double quotes"`.
 A phrase is matched word for word, without stemming, so `"double quotes"` does
