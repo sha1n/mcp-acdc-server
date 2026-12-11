@@ -4,7 +4,7 @@ This guide explains how to create and structure Markdown documents for the ACDC 
 
 ## Zero-Config Defaults (No Manifest)
 
-`.acdc/config.yaml` is optional. Point `--content-dir` at any repository that has no manifest and the server starts anyway, indexing `README.md` and `docs/**/*.md` with a built-in server name, version, and instructions naming the repository. Because the manifest is missing (not merely lacking an `index` block), this reuses the same discovery mechanism as a [selection](#selection-index) — frontmatter is optional — but tolerates an empty selection, which would otherwise fail startup: it is logged as a warning and the server starts with an empty catalog. A file that cannot be read or parsed is skipped with a warning, as under any selection. See [Content Directory Structure](SPECIFICATIONS.md#content-directory-structure) in the specification for the exact activation rule, default patterns, and derived server info.
+`.acdc/config.yaml` is optional. Point `--content-dir` at any repository that has no manifest and the server starts anyway, indexing `README.md` and `docs/**/*.md` with a built-in server name, version, and instructions naming the repository. Because the manifest is missing (not merely lacking an `index` block), this reuses the same discovery mechanism as a [selection](#selection-index) — frontmatter is optional — but tolerates an empty selection, which would otherwise fail startup: it is logged as a warning and the server starts with an empty catalog. A file that cannot be read or parsed is skipped with a warning, as under any selection.
 
 Add a `.acdc/config.yaml` file to override any of this: give the server a custom name, version, and instructions, restrict or expand which files are indexed, or opt into the resources directory described below. The rest of this guide assumes a manifest is present.
 
@@ -206,7 +206,7 @@ When `index` is absent from `.acdc/config.yaml`, discovery reads the resources d
 
 ### Not Yet Supported
 
-Persistence across restarts is not part of this release: the catalog and search index are rebuilt fully at startup, in memory or a temporary directory, with no watcher process behind it. Content changes are still picked up without a restart, though — a `search` call, a `read` call, or a resource read re-checks the content directory (debounced to at most once every 2 seconds) and, only when something actually changed, re-assembles the catalog and rebuilds the index in place. See [Content Refresh](SPECIFICATIONS.md#content-refresh) for the trigger, the debounce, and how its error handling deliberately differs from the strict startup rules above.
+Persistence across restarts is not part of this release: the catalog and search index are rebuilt fully at startup, in memory or a temporary directory, with no watcher process behind it. Content changes are still picked up without a restart, though — a `search` call, a `read` call, or a resource read re-checks the content directory (debounced to at most once every 2 seconds) and, only when something actually changed, re-assembles the catalog and rebuilds the index in place. See [Also on a per-session server](configuration.md#also-on-a-per-session-server) for what a failed refresh does.
 
 See [Configuration Reference](configuration.md) for the `--search-result-mode` flag that controls how much chunk detail the `search` tool returns, and the [Repository Docs example](../examples/repository-docs/) for a runnable selection setup.
 

@@ -37,7 +37,7 @@ The design targets four costs that an agent pays when it reads documentation:
 - **Retrieval instead of file walking.** An agent that has no index either reads whole files or greps for a literal string. `search` matches stemmed terms across five fields — title, path labels, heading path, content, and keywords — with an edit distance of 1 in every field except path labels, where the analyzed query terms must match without typo tolerance, so a query does not have to repeat the document's wording.
 - **Chunk-level results instead of whole documents.** A search result is one chunk, not the file that contains it: a preamble, a section, or one part of a long one. A section ends at the next heading outside lists and quotes and is soft-split into parts at 4,000 code points, so a result costs a chunk rather than a document. `read` on a section URI returns the whole section, and on the document URI the full document, when the agent decides it needs more.
 - **Citable URIs.** Every result carries a stable `<scheme>://path#fragment` URI and a line range. The agent can quote the document and fetch it again later; an edit to the document can change its text or fragments.
-- **No restart after an edit.** `search`, `read`, resource reads, and Web UI searches, label requests and document loads trigger debounced checks of the content directory, at most one every 2 seconds; a successful refresh makes detected edits visible without restarting (see [Content Refresh](docs/SPECIFICATIONS.md#content-refresh)).
+- **No restart after an edit.** `search`, `read`, resource reads, and Web UI searches, label requests and document loads trigger debounced checks of the content directory, at most one every 2 seconds; a successful refresh makes detected edits visible without restarting.
 
 The server does not persist an index across restarts, and it does not fetch remote content. It serves what was in the content directory at its latest refresh.
 
@@ -140,7 +140,7 @@ Add `.acdc/config.yaml` to override the defaults. It sets the server info and in
 - With an `index` block, the selection applies: any Markdown matching the `include` globs is indexed. Frontmatter is optional; a missing `name` falls back to the first H1 heading and a missing `description` to the first paragraph.
 - Without an `index` block, the server reads the resources directory, `.acdc/resources/`, and requires `name` and `description` frontmatter on every file.
 
-Both modes chunk documents the same way. See the [Authoring Resources Guide](docs/authoring-resources.md) for frontmatter, glob syntax, and keyword boosting, and the [specification](docs/SPECIFICATIONS.md) for exact behavior.
+Both modes chunk documents the same way. See the [Authoring Resources Guide](docs/authoring-resources.md) for frontmatter, glob syntax, and keyword boosting.
 
 ## Configuration
 
