@@ -136,10 +136,10 @@ type candidateProcess struct {
 	reaped bool
 }
 
-// startCandidate starts the candidate with fd3, if any, as its fd 3 and
+// startHandoffCandidate starts the candidate with fd3, if any, as its fd 3 and
 // closes the test's copy of fd3 once the candidate has it. extraEnv is added
 // to the candidate's environment.
-func startCandidate(t *testing.T, env candidateEnv, args []string, fd3 *os.File, extraEnv ...string) *candidateProcess {
+func startHandoffCandidate(t *testing.T, env candidateEnv, args []string, fd3 *os.File, extraEnv ...string) *candidateProcess {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], append([]string{handoffCandidateChildArg}, args...)...)
 	cmd.Env = append(append(environWithout(handoffGateCapEnv),
@@ -268,7 +268,7 @@ func TestSharedServerCandidate_ExitsSilentlyOnEOFCapOrSignalBeforeGrant(t *testi
 				extraEnv = append(extraEnv, handoffGateCapEnv+"="+tt.gateCap.String())
 			}
 			started := time.Now()
-			p := startCandidate(t, env, env.args(handoffProtocolVersion), fd3, extraEnv...)
+			p := startHandoffCandidate(t, env, env.args(handoffProtocolVersion), fd3, extraEnv...)
 
 			p.requireClaim(t, spawner)
 			acted := time.Now()
@@ -326,7 +326,7 @@ func TestSharedServerCandidate_RejectsABadVersionOrFdBeforeLoadingSettings(t *te
 		t.Run(tt.name, func(t *testing.T) {
 			env := newCandidateEnv(t)
 			args, fd3 := tt.launch(t, env)
-			p := startCandidate(t, env, args, fd3)
+			p := startHandoffCandidate(t, env, args, fd3)
 
 			status := p.wait(t)
 
@@ -355,7 +355,7 @@ func awaitServingThenTerminate(t *testing.T, env candidateEnv, p *candidateProce
 func TestSharedServerCandidate_ServesOnceGranted(t *testing.T) {
 	env := newCandidateEnv(t)
 	fd3, spawner := handoffSpawnerEnd(t)
-	p := startCandidate(t, env, env.args(handoffProtocolVersion), fd3)
+	p := startHandoffCandidate(t, env, env.args(handoffProtocolVersion), fd3)
 
 	p.requireClaim(t, spawner)
 	_, err := spawner.Write([]byte{handoffGrant})
@@ -368,7 +368,7 @@ func TestSharedServerCandidate_ServesOnceGranted(t *testing.T) {
 
 func TestSharedServerCandidate_LegacyLaunchWithoutTheHandoffServes(t *testing.T) {
 	env := newCandidateEnv(t)
-	p := startCandidate(t, env, []string{"--content-dir", env.contentDir, "--shared-server-identity", env.id}, nil)
+	p := startHandoffCandidate(t, env, []string{"--content-dir", env.contentDir, "--shared-server-identity", env.id}, nil)
 
 	status := awaitServingThenTerminate(t, env, p)
 

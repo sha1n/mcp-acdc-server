@@ -21,9 +21,6 @@ import (
 const (
 	spawnRendezvousEnv = "ACDC_APP_TEST_SPAWN_RENDEZVOUS"
 	spawnMarkerEnv     = "ACDC_APP_TEST_SPAWN_MARKER"
-	// detachedTestChildArg makes this test binary a spawned child without the
-	// shared server flag, for tests that start it through startDetached.
-	detachedTestChildArg = "-acdc-detached-test-child"
 	// spawnChildWatchdog bounds every wait of the test and of its child, so
 	// the child ends by itself even when the test never releases it.
 	spawnChildWatchdog = 30 * time.Second
@@ -42,7 +39,12 @@ type spawnRecord struct {
 // exits before the testing package runs, so it writes no test output and no
 // coverage profile.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && (os.Args[1] == "--"+sharedServerIdentityFlag || os.Args[1] == detachedTestChildArg) {
+	// A candidate fixture is started with the identity flag first, as every
+	// candidate is, so only its environment can select it.
+	if mode := os.Getenv(candidateModeEnv); mode != "" {
+		os.Exit(runCandidateFixture(mode))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--"+sharedServerIdentityFlag {
 		os.Exit(runAsSpawnedChild())
 	}
 	if len(os.Args) > 1 && os.Args[1] == shutdownSignalsTestChildArg {
@@ -196,7 +198,7 @@ func TestSpawnSharedServer_ReExecutesThisLaunchDetachedWithoutWaiting(t *testing
 	})
 
 	record := rendezvous.release(t, deadline)
-	assert.Equal(t, append([]string{executable, "--" + sharedServerIdentityFlag, spawnTestIdentity}, os.Args[1:]...), record.Args)
+	assert.Equal(t, append([]string{executable, "--" + sharedServerIdentityFlag, spawnTestIdentity, "--" + sharedServerHandoffFlag + "=" + handoffProtocolVersion}, os.Args[1:]...), record.Args)
 	assert.Equal(t, executable, record.Executable)
 	assert.Equal(t, workingDir, record.Dir)
 	assert.Equal(t, "inherited", record.Marker, "the environment is inherited")
