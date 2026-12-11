@@ -63,17 +63,21 @@ func (d discovery) connect(ctx context.Context, abort <-chan struct{}) (net.Conn
 	p := &discoveryPhase{d: d, phase: phase, deadline: deadline, schedule: newBackoff()}
 	defer p.abandonOwned()
 	for {
-		if err := d.expired(phase, deadline); err != nil {
+		if err := p.endedAt(d.clock.Now()); err != nil {
 			return nil, err
 		}
 		conn, err := d.dial(phase)
 		if err == nil {
 			return conn, nil
 		}
-		if err := d.expired(phase, deadline); err != nil {
+		if err := p.endedAt(d.clock.Now()); err != nil {
 			return nil, err
 		}
-		if err := p.await(p.spawnIfDue(err)); err != nil {
+		wait, err := p.spawnIfDue(err)
+		if err != nil {
+			return nil, err
+		}
+		if err := p.await(wait); err != nil {
 			return nil, err
 		}
 	}
@@ -95,25 +99,44 @@ type discoveryPhase struct {
 }
 
 // spawnIfDue starts a candidate when the slot is free and the schedule
-// allows it, and returns how long to wait before the next dial.
-func (p *discoveryPhase) spawnIfDue(dialErr error) time.Duration {
+// allows it, and returns how long to wait before the next dial. It fails
+// when the phase has ended by the time it would launch.
+func (p *discoveryPhase) spawnIfDue(dialErr error) (time.Duration, error) {
 	slot := p.d.slot
 	now := p.d.clock.Now()
 	if slot.current != nil {
-		return p.schedule.next()
+		return p.schedule.next(), nil
 	}
 	if now.Before(slot.nextSpawnAt) {
-		return slot.nextSpawnAt.Sub(now)
+		return slot.nextSpawnAt.Sub(now), nil
+	}
+	// The phase can end between the last expiry check and this clock read;
+	// grantBy is derived from now, so it is checked at now.
+	if err := p.endedAt(now); err != nil {
+		return 0, err
 	}
 	wait := p.schedule.next()
 	slot.nextSpawnAt = now.Add(wait)
 	grantBy := now.Add(min(grantBudget(p.expiries), p.deadline.Sub(now)))
-	p.d.logger.Debug("Shared server not reachable, spawning a candidate", "error", dialErr)
 	a := p.d.spawn(grantBy)
 	slot.current = a
 	p.owned = a
+	// Registered before logging so a blocking log handler cannot delay the
+	// abandon of a candidate whose phase ends meanwhile.
 	p.stopAbandon = context.AfterFunc(p.phase, a.Abandon)
-	return wait
+	p.d.logger.Debug("Shared server not reachable, spawning a candidate", "error", dialErr)
+	return wait, nil
+}
+
+// endedAt reports why the phase has ended at now, or nil while it runs.
+func (p *discoveryPhase) endedAt(now time.Time) error {
+	if p.phase.Err() != nil {
+		return context.Cause(p.phase)
+	}
+	if !now.Before(p.deadline) {
+		return ErrConnectWaitExpired
+	}
+	return nil
 }
 
 // await wakes after wait, bounded by the deadline, or as soon as the attempt
@@ -175,16 +198,6 @@ func (p *discoveryPhase) abandonOwned() {
 	}
 	p.stopAbandon()
 	p.owned.Abandon()
-}
-
-func (d discovery) expired(phase context.Context, deadline time.Time) error {
-	if phase.Err() != nil {
-		return context.Cause(phase)
-	}
-	if !d.clock.Now().Before(deadline) {
-		return ErrConnectWaitExpired
-	}
-	return nil
 }
 
 func (d discovery) spawnFailure(phase context.Context, err error) error {

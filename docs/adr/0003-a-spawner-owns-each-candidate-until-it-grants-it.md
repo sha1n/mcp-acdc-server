@@ -16,8 +16,8 @@ A session proxy, or `browse` in shared mode, starts a candidate shared server wh
 
 ## Consequences
 
-- The candidate runs in its own session (`Setsid`), so the host's terminal and process-group signals do not reach it. That was always the intent of the detach, and only its spawner's kill, before the grant, can end it early.
+- The candidate runs in its own session (`Setsid`), so the host's terminal and process-group signals do not reach it. That was always the intent of the detach. Before the grant, the spawner's kill is the only signal the spawner sends it; the candidate can still end early on its own, denying itself when it reads end of file, or be killed by something else.
 - A binary at the spawn path that predates the flag exits at once and never serves. A downgrade or rebuild with equal stamps, or an unstamped binary replaced on disk, now leads to a fallback, a failed recovery or a `browse` error where it used to attach.
-- A spawner that is SIGKILLed, or that exits while a `Start` has not returned, can leave one candidate that never reached the exchange. A `Start` that never returns stops that spawner from starting more.
+- A spawner that is SIGKILLed, or that exits while a `Start` has not returned, can leave one candidate that never reached the exchange. A `Start` that never returns, a kill that fails, or a reap that fails or is delayed keeps the candidate in that spawner's slot, so the spawner starts no other until the slot frees, and the discovery ends by expiry. A shared-mode `browse` forced to exit by a signal while a `Start` is outstanding is such a spawner exit.
 - With a connect wait under 2 s, a frozen first candidate is not retried.
-- `browse` in shared mode handles SIGINT and SIGTERM. It kills its ungranted candidate, then ends by the same signal, waiting at most 500 ms.
+- `browse` in shared mode handles SIGINT and SIGTERM. It issues the kill of its ungranted candidate, waiting at most 500 ms for that, then ends by the same signal; init reaps the candidate. Started with SIGINT ignored, or as PID 1, it exits `130` or `143` instead. Go keeps an inherited ignore only for SIGHUP and SIGINT, so an inherited SIGTERM ignore is invisible to it and SIGTERM still ends it by that signal.

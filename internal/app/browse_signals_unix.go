@@ -38,17 +38,33 @@ type sharedBrowseSignals struct {
 	first   os.Signal
 	stop    chan struct{}
 	stopped chan struct{}
+	hooks   sharedBrowseSignalHooks
+}
+
+// sharedBrowseSignalHooks lets tests act at points no signal delivery can
+// reach deterministically. Production uses the zero value.
+type sharedBrowseSignalHooks struct {
+	// beforeDrain runs in finish once notification has stopped and the
+	// watcher has ended, so nothing but the drain receives what it queues.
+	beforeDrain func(queue chan<- os.Signal)
 }
 
 func handleSharedBrowseSignals(ctx context.Context, bound time.Duration) (context.Context, func()) {
+	return handleSharedBrowseSignalsWith(ctx, bound, sharedBrowseSignalHooks{})
+}
+
+func handleSharedBrowseSignalsWith(ctx context.Context, bound time.Duration, hooks sharedBrowseSignalHooks) (context.Context, func()) {
 	h := &sharedBrowseSignals{
 		ch: make(chan os.Signal, 2),
-		// Notify un-ignores a signal, so an inherited ignore must be read first.
+		// Notify un-ignores a signal, so an inherited ignore must be read
+		// first. Go keeps an inherited ignore only for SIGHUP and SIGINT; an
+		// inherited SIGTERM ignore is replaced before main and reads false.
 		ignored: map[os.Signal]bool{
 			syscall.SIGINT:  signal.Ignored(syscall.SIGINT),
 			syscall.SIGTERM: signal.Ignored(syscall.SIGTERM),
 		},
 		bound:   bound,
+		hooks:   hooks,
 		stop:    make(chan struct{}),
 		stopped: make(chan struct{}),
 	}
@@ -86,10 +102,11 @@ func (h *sharedBrowseSignals) finish() {
 	close(h.stop)
 	// The watcher may hold a received signal that it has not recorded yet.
 	<-h.stopped
-	select {
-	case sig := <-h.ch:
-		h.receive(sig)
-	default:
+	if h.hooks.beforeDrain != nil {
+		h.hooks.beforeDrain(h.ch)
+	}
+	if last := h.drain(); last != nil {
+		h.exitBySignal(last)
 	}
 	if h.first != nil {
 		h.exitBySignal(h.first)
@@ -97,9 +114,24 @@ func (h *sharedBrowseSignals) finish() {
 	h.cancel()
 }
 
+// drain empties the stopped channel and returns the last signal it held, which
+// takes precedence over any earlier one as the second signal would.
+func (h *sharedBrowseSignals) drain() os.Signal {
+	var last os.Signal
+	for {
+		select {
+		case sig := <-h.ch:
+			last = sig
+		default:
+			return last
+		}
+	}
+}
+
 // exitBySignal ends the process killed by sig, or with 128+signo where a
 // re-raised signal cannot do that: as PID 1, which the kernel shields from
-// signals it does not handle, and for a signal ignored at start.
+// signals it does not handle, and for a signal ignored at start. Only SIGINT
+// can be seen as ignored at start; see handleSharedBrowseSignalsWith.
 func (h *sharedBrowseSignals) exitBySignal(sig os.Signal) {
 	signo := int(sig.(syscall.Signal))
 	if os.Getpid() == 1 || h.ignored[sig] {
