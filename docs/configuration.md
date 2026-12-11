@@ -97,7 +97,8 @@ table row boundary. The path labels field reads the whole source path
 without its extension, so a phrase may span path segments: `"docs rate limiting"` matches
 `docs/rate-limiting.md`. Phrases are scored with the same per-field boosts as other terms, and a field
 whose boost is `0` is skipped for phrases too. Straight (`"`) and curly (`“` `”`) double quotes
-are both recognised; no other character has a special meaning in a query.
+are both recognised; apart from a query consisting only of `*`, which matches every chunk, no
+other character has a special meaning in a query.
 
 ### How much of a query has to match
 
