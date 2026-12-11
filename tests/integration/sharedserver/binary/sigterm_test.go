@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The terminated run stops while its session is still attached and long
@@ -18,7 +19,7 @@ func TestBinary_ASIGTERMedSharedServerExitsAtOnceAndTheSessionRecovers(t *testin
 	deadline := time.Now().Add(binaryTestBudget)
 	s := startAttachedSession(t, deadline)
 
-	s.signalServer(t, syscall.SIGTERM)
+	require.NoError(t, s.owned.Signal(syscall.SIGTERM))
 
 	terminated, _ := s.requireNextRequestRecovers(t, deadline)
 	assert.False(t, terminated.Stopped.IsZero(), "a SIGTERMed shared server writes its stopped entry")
