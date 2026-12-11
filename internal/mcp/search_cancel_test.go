@@ -258,3 +258,65 @@ func TestSearchToolHandler_CancelledLongQueryReturnsContextError(t *testing.T) {
 		})
 	}
 }
+
+// cancelThenFailSearcher succeeds with a full single-source window, so the page
+// widens, until retrieval cancelOn, which cancels the request context and then
+// fails with an unrelated error. Cancellation must win over that failure.
+type cancelThenFailSearcher struct {
+	cancelOnRetrievalSearcher
+}
+
+var errIndexUnavailable = errors.New("index unavailable")
+
+func (s *cancelThenFailSearcher) Search(ctx context.Context, query string, window int) ([]search.SearchResult, error) {
+	if s.calls+1 == s.cancelOn {
+		s.calls++
+		s.cancel()
+		return nil, errIndexUnavailable
+	}
+	return s.cancelOnRetrievalSearcher.Search(ctx, query, window)
+}
+
+func cancelThenFailCases() map[string]int {
+	return map[string]int{
+		"first retrieval":         1,
+		"widened retrieval":       2,
+		"final widened retrieval": maxCandidateRetrievals,
+	}
+}
+
+func newCancelThenFailSearcher(cancel context.CancelFunc, cancelOn int) *cancelThenFailSearcher {
+	return &cancelThenFailSearcher{cancelOnRetrievalSearcher{cancel: cancel, cancelOn: cancelOn, size: fullWindow, oneSource: true}}
+}
+
+func TestFillSearchPage_CancelledDuringFailingRetrievalReturnsContextError(t *testing.T) {
+	for name, cancelOn := range cancelThenFailCases() {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			searcher := newCancelThenFailSearcher(cancel, cancelOn)
+
+			selected, err := fillSearchPage(ctx, searcher, "widget", config.SearchResultModeReferences, 3)
+
+			require.ErrorIs(t, err, context.Canceled, "cancellation must win over a concurrent backend failure; got %v", err)
+			require.Nil(t, selected)
+			require.Equal(t, cancelOn, searcher.calls, "no retrieval may start after the context is cancelled")
+		})
+	}
+}
+
+func TestSearchToolHandler_CancelledDuringFailingSearchReturnsContextError(t *testing.T) {
+	for name, cancelOn := range cancelThenFailCases() {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			searcher := newCancelThenFailSearcher(cancel, cancelOn)
+
+			records, err := runLoggedSearch(t, ctx, searcher)
+
+			require.ErrorIs(t, err, context.Canceled, "cancellation must win over a concurrent backend failure; got %v", err)
+			require.Equal(t, cancelOn, searcher.calls, "no retrieval may start after the context is cancelled")
+			require.Empty(t, slogtext.Filter(records, slogtext.Record{"level": "ERROR"}))
+		})
+	}
+}

@@ -101,6 +101,44 @@ func TestSearch_SnippetShowsExactPhraseWiderThanWindow(t *testing.T) {
 	require.Equal(t, []string{occurrence}, spanTexts(spans, true), "snippet %q", joinedSpans(spans))
 }
 
+// The oversized-hit exception belongs to a required whole phrase only: the
+// same 300-rune word unquoted is an ordinary hit, which keeps the 200-rune
+// window and stays unmarked as it did before exact phrases.
+func TestSearch_SnippetBoundsOversizedHitUnlessQuoted(t *testing.T) {
+	word := strings.Repeat("a", 300)
+	content := "introduction " + word + " end"
+
+	t.Run("unquoted", func(t *testing.T) {
+		service := snippetService(t, snippetChunk("one", "One", content))
+		for name, spans := range map[string][]SnippetSpan{
+			"search":          onlySearchSnippet(t, service, word),
+			"labelled search": onlySnippet(t, service, word, nil),
+		} {
+			require.Equal(t, []SnippetSpan{{Text: "introduction…"}}, spans, "%s snippet %q", name, joinedSpans(spans))
+		}
+	})
+
+	t.Run("quoted", func(t *testing.T) {
+		service := snippetService(t, snippetChunk("one", "One", content))
+		query := `"` + word + `"`
+		for name, spans := range map[string][]SnippetSpan{
+			"search":          onlySearchSnippet(t, service, query),
+			"labelled search": onlySnippet(t, service, query, nil),
+		} {
+			requireCanonicalSpans(t, spans)
+			require.Equal(t, []string{word}, spanTexts(spans, true), "%s snippet %q", name, joinedSpans(spans))
+		}
+	})
+}
+
+func onlySearchSnippet(t *testing.T, service *Service, query string) []SnippetSpan {
+	t.Helper()
+	results, err := service.Search(context.Background(), query, 10)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	return results[0].Snippet
+}
+
 // Overlapping occurrences of a repeated phrase whose union is wider than the
 // window still yield a marked snippet.
 func TestSearch_SnippetMarksRepeatedOverlappingExactPhrase(t *testing.T) {

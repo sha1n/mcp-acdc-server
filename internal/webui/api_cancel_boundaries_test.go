@@ -3,6 +3,7 @@ package webui_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -148,4 +149,42 @@ func (b hitsBackend) LabelledSearch(ctx context.Context, query string, labels []
 		return nil, err
 	}
 	return []search.LabelledResult{widgetHit}, nil
+}
+
+// cancelThenFailBackend cancels the request context and then fails with an
+// unrelated error. Cancellation must win over that failure.
+type cancelThenFailBackend struct {
+	cancel context.CancelFunc
+}
+
+var errIndexUnavailable = errors.New("index unavailable")
+
+func (b *cancelThenFailBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, error) {
+	b.cancel()
+	return nil, errIndexUnavailable
+}
+
+func (b *cancelThenFailBackend) Labels(context.Context, string, int) ([]search.LabelCount, error) {
+	b.cancel()
+	return nil, errIndexUnavailable
+}
+
+func TestAPI_CancelledDuringFailingBackendCallIsLoggedAsCancelled(t *testing.T) {
+	targets := []string{
+		"/api/v1/search?q=widget",
+		"/api/v1/search?label=docs",
+		"/api/v1/labels",
+		"/api/v1/labels?q=do",
+	}
+	for _, target := range targets {
+		t.Run(target, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			req := httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx)
+
+			rec, records := serveLogged(t, &cancelThenFailBackend{cancel: cancel}, req)
+
+			requireCancelledAPIResponse(t, rec, records)
+		})
+	}
 }

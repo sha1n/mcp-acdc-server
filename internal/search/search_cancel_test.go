@@ -284,3 +284,73 @@ func awaitCancelTest(t *testing.T, ch <-chan error) error {
 		return errors.New("unreachable")
 	}
 }
+
+// failingAfterCancelIndex cancels the caller's context and then fails with an
+// unrelated error, as a backend may when cancellation races an independent
+// failure. Cancellation must still win.
+type failingAfterCancelIndex struct {
+	searchIndex
+	cancel context.CancelFunc
+}
+
+var errIndexUnavailable = errors.New("index unavailable")
+
+func (i *failingAfterCancelIndex) SearchInContext(context.Context, *bleve.SearchRequest) (*bleve.SearchResult, error) {
+	i.cancel()
+	return nil, errIndexUnavailable
+}
+
+func cancelThenFailService(t *testing.T) (*Service, context.Context) {
+	t.Helper()
+	service := NewService(testSettings())
+	t.Cleanup(service.Close)
+	indexChunks(t, service, cancelTestChunks())
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	service.index = &failingAfterCancelIndex{searchIndex: service.index, cancel: cancel}
+	return service, ctx
+}
+
+func TestSearch_CancelledDuringFailingIndexSearchReturnsContextError(t *testing.T) {
+	service, ctx := cancelThenFailService(t)
+
+	results, err := service.Search(ctx, "widget", 10)
+
+	require.ErrorIs(t, err, context.Canceled, "cancellation must win over a concurrent backend failure; got %v", err)
+	require.Nil(t, results)
+}
+
+func TestLabelledSearch_CancelledDuringFailingIndexSearchReturnsContextError(t *testing.T) {
+	requests := []struct {
+		name   string
+		query  string
+		labels []string
+	}{
+		{name: "text", query: "widget"},
+		{name: "text and labels", query: "widget", labels: []string{"docs"}},
+		{name: "labels only", labels: []string{"docs"}},
+	}
+	for _, request := range requests {
+		t.Run(request.name, func(t *testing.T) {
+			service, ctx := cancelThenFailService(t)
+
+			results, err := service.LabelledSearch(ctx, request.query, request.labels, 10)
+
+			require.ErrorIs(t, err, context.Canceled, "cancellation must win over a concurrent backend failure; got %v", err)
+			require.Nil(t, results)
+		})
+	}
+}
+
+func TestLabels_CancelledDuringFailingIndexSearchReturnsContextError(t *testing.T) {
+	for _, prefix := range []string{"", "do"} {
+		t.Run("prefix "+prefix, func(t *testing.T) {
+			service, ctx := cancelThenFailService(t)
+
+			counts, err := service.Labels(ctx, prefix, 10)
+
+			require.ErrorIs(t, err, context.Canceled, "cancellation must win over a concurrent backend failure; got %v", err)
+			require.Nil(t, counts)
+		})
+	}
+}
