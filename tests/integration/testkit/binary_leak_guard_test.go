@@ -32,6 +32,9 @@ const (
 	fakeServerLogged    = "logged"
 	fakeServerStartup   = "startup "
 	guardTestBudget     = 30 * time.Second
+	// guardTestWatchdog is the guard's watchdog in tests whose outcome is
+	// decided before it expires.
+	guardTestWatchdog = 10 * time.Second
 	// expiringWatchdog is the guard's watchdog in tests whose outcome is a
 	// report on its expiry.
 	expiringWatchdog = 2 * time.Second
@@ -229,7 +232,7 @@ func (d guardDirs) guard(maxLinger time.Duration) leakGuard {
 
 func (d guardDirs) check(t *testing.T, r LeakReporter, maxLinger time.Duration) {
 	t.Helper()
-	d.checkUnchanged(t, func() { checkSharedServerLeaks(r, d.guard(maxLinger), leakGuardWatchdog) })
+	d.checkUnchanged(t, func() { checkSharedServerLeaks(r, d.guard(maxLinger), guardTestWatchdog) })
 }
 
 func (d guardDirs) checkExpiring(t *testing.T, r LeakReporter, maxLinger time.Duration) {
@@ -276,12 +279,25 @@ func treeOf(t *testing.T, roots ...string) map[string]treeEntry {
 // it has no run to attribute to; done closes when the guard returns.
 func (d guardDirs) checkInBackground(t *testing.T, deadline time.Time, r LeakReporter) (done <-chan struct{}) {
 	t.Helper()
+	return checkWaitingInBackground(t, deadline, r, d.guard(10*time.Minute), func(g *leakGuard, waiting func()) { g.onUnattributed = waiting })
+}
+
+// checkAttributedInBackground runs the guard and returns once it waits on a
+// held lock it attributed to a live run; done closes when the guard returns.
+func (d guardDirs) checkAttributedInBackground(t *testing.T, deadline time.Time, r LeakReporter, maxLinger time.Duration) (done <-chan struct{}) {
+	t.Helper()
+	return checkWaitingInBackground(t, deadline, r, d.guard(maxLinger), func(g *leakGuard, waiting func()) { g.onAwaitingHolder = waiting })
+}
+
+// checkWaitingInBackground runs g in the background and returns once the
+// callback that hook installs on g reports the guard waiting on a held lock.
+func checkWaitingInBackground(t *testing.T, deadline time.Time, r LeakReporter, g leakGuard, hook func(*leakGuard, func())) (done <-chan struct{}) {
+	t.Helper()
 	waiting, ended := make(chan struct{}), make(chan struct{})
-	g := d.guard(10 * time.Minute)
-	g.onUnattributed = sync.OnceFunc(func() { close(waiting) })
+	hook(&g, sync.OnceFunc(func() { close(waiting) }))
 	go func() {
 		defer close(ended)
-		checkSharedServerLeaks(r, g, leakGuardWatchdog)
+		checkSharedServerLeaks(r, g, guardTestWatchdog)
 	}()
 	t.Cleanup(func() { <-ended })
 	select {
@@ -354,53 +370,57 @@ func TestCheckSharedServerLeaks_LeavesTheLoggedProcessWhenTheLockIsFree(t *testi
 	d.requireLockFree(t)
 }
 
-func TestCheckSharedServerLeaks_KillsTheLockHolderOfTheLoggedPidAndIdentity(t *testing.T) {
-	for name, c := range map[string]struct {
-		started   time.Time
-		maxLinger time.Duration
-		args      []string
-		overdue   bool
-	}{
-		"inside the largest launch linger": {time.Now().Add(-time.Minute), 10 * time.Minute, sharedServerArgs(fakeIdentity), false},
-		"past the largest launch linger":   {time.Now().Add(-time.Minute), time.Second, sharedServerArgs(fakeIdentity), true},
-		"its identity given inline":        {time.Now(), time.Second, []string{"--shared-server-identity=" + fakeIdentity}, false},
+// The guard waits for an attributed holder inside its linger deadline to
+// release its lock by itself, and never signals it.
+func TestLeakGuard_WaitsForALingeringHolderAndSignalsNothing(t *testing.T) {
+	for name, args := range map[string][]string{
+		"its identity as a separate argument": sharedServerArgs(fakeIdentity),
+		"its identity given inline":           {"--shared-server-identity=" + fakeIdentity},
 	} {
 		t.Run(name, func(t *testing.T) {
 			deadline := time.Now().Add(guardTestBudget)
 			d := newGuardDirs(t)
-			server := startFakeSharedServer(t, deadline, d.lockPath, c.args...)
-			d.writeLog(t, startupEntry(server.pid, c.started))
+			holder := startFakeSharedServer(t, deadline, d.lockPath, args...)
+			d.writeLog(t, startupEntry(holder.pid, time.Now()))
 			reporter := &recordingReporter{}
+			done := d.checkAttributedInBackground(t, deadline, reporter, 10*time.Minute)
+			requireStillWaiting(t, done)
 
-			d.check(t, reporter, c.maxLinger)
+			holder.requireEndedUnsignalled(t, deadline)
 
+			requireDone(t, deadline, done)
+			assert.Empty(t, reporter.failures)
 			d.requireLockFree(t)
-			server.requireExited(t, deadline)
-			if !c.overdue {
-				assert.Empty(t, reporter.failures)
-				return
-			}
-			require.Len(t, reporter.failures, 1)
-			assert.Contains(t, reporter.failures[0], "alive after its linger deadline")
 		})
 	}
 }
 
-// The linger a run logged on expiry is its own and outranks the largest
-// launch linger.
-func TestCheckSharedServerLeaks_ReportsALiveServerPastTheLingerOfItsOwnExpiryEntry(t *testing.T) {
-	deadline := time.Now().Add(guardTestBudget)
-	d := newGuardDirs(t)
-	server := startFakeSharedServer(t, deadline, d.lockPath, sharedServerArgs(fakeIdentity)...)
+// A holder alive at its deadline is reported and left running. The linger a
+// run logged on expiry is its own and outranks the largest launch linger.
+func TestLeakGuard_ReportsAHolderPastItsDeadlineAndLeavesItRunning(t *testing.T) {
 	started := time.Now().Add(-time.Minute)
-	d.writeLog(t, startupEntry(server.pid, started), expiryEntry(started.Add(time.Second), "1s"))
-	reporter := &recordingReporter{}
+	for name, c := range map[string]struct {
+		log       []string
+		maxLinger time.Duration
+	}{
+		"past the largest launch linger":      {nil, time.Second},
+		"past the linger of its expiry entry": {[]string{expiryEntry(started.Add(time.Second), "1s")}, 10 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			deadline := time.Now().Add(guardTestBudget)
+			d := newGuardDirs(t)
+			holder := startFakeSharedServer(t, deadline, d.lockPath, sharedServerArgs(fakeIdentity)...)
+			d.writeLog(t, append([]string{startupEntry(holder.pid, started)}, c.log...)...)
+			reporter := &recordingReporter{}
 
-	d.check(t, reporter, 10*time.Minute)
+			d.check(t, reporter, c.maxLinger)
 
-	server.requireExited(t, deadline)
-	require.Len(t, reporter.failures, 1)
-	assert.Contains(t, reporter.failures[0], "alive after its linger deadline")
+			require.Len(t, reporter.failures, 1)
+			assert.Contains(t, reporter.failures[0], "alive after its linger deadline")
+			assert.Contains(t, reporter.failures[0], "left running")
+			holder.requireAlive(t, deadline)
+		})
+	}
 }
 
 // A held lock is a live server: a logged pid that cannot be proven to be it
@@ -470,11 +490,12 @@ func TestCheckSharedServerLeaks_ReportsAHeldLockWithNoLiveRunWhenTheWatchdogExpi
 
 // Taking the lock and logging the startup are separate steps a healthy
 // holder may be descheduled between for longer than any short bound: the
-// guard waits under its watchdog and kills the holder once the log names it.
+// guard waits under its watchdog and, once the log names the holder, waits
+// for it to release its lock by itself.
 //
 // A stopped last run whose pid the holder has reused is not the holder's
-// startup entry, so the guard waits for that entry rather than kill on it.
-func TestCheckSharedServerLeaks_KillsAHolderThatLogsItsStartupWhileTheGuardWaits(t *testing.T) {
+// startup entry, so the guard waits for that entry rather than attribute on it.
+func TestCheckSharedServerLeaks_WaitsForAHolderThatLogsItsStartupWhileTheGuardWaits(t *testing.T) {
 	for name, log := range map[string]func(d guardDirs, t *testing.T, holderPID int){
 		"after a stopped run of the holder's pid": func(d guardDirs, t *testing.T, holderPID int) {
 			d.writeLog(t, startupEntry(holderPID, time.Now()), stoppedEntry(time.Now()))
@@ -491,9 +512,11 @@ func TestCheckSharedServerLeaks_KillsAHolderThatLogsItsStartupWhileTheGuardWaits
 			requireStillWaiting(t, done)
 
 			holder.logStartup(t, deadline, d.logPath())
+			requireStillWaiting(t, done)
+
+			holder.requireEndedUnsignalled(t, deadline)
 
 			requireDone(t, deadline, done)
-			holder.requireExited(t, deadline)
 			d.requireLockFree(t)
 			assert.Empty(t, reporter.failures)
 		})
@@ -578,7 +601,7 @@ func TestCheckSharedServerLeaks_NothingToCheckWithoutLogOrEndpointDirectory(t *t
 	root := t.TempDir()
 	reporter := &recordingReporter{}
 
-	checkSharedServerLeaks(reporter, leakGuard{logDir: filepath.Join(root, "logs"), endpointDir: filepath.Join(root, "endpoint"), grace: time.Second}, leakGuardWatchdog)
+	checkSharedServerLeaks(reporter, leakGuard{logDir: filepath.Join(root, "logs"), endpointDir: filepath.Join(root, "endpoint"), grace: time.Second}, guardTestWatchdog)
 
 	assert.Empty(t, reporter.failures)
 	assert.NoDirExists(t, filepath.Join(root, "endpoint"))
@@ -592,7 +615,7 @@ func TestCheckSharedServerLeaks_ReportsAMissingLockOfALogWithoutCreatingTheEndpo
 	before := treeOf(t, root)
 	reporter := &recordingReporter{}
 
-	checkSharedServerLeaks(reporter, leakGuard{logDir: logDir, endpointDir: endpointDir, grace: time.Second}, leakGuardWatchdog)
+	checkSharedServerLeaks(reporter, leakGuard{logDir: logDir, endpointDir: endpointDir, grace: time.Second}, guardTestWatchdog)
 
 	require.Len(t, reporter.failures, 1)
 	assert.Contains(t, reporter.failures[0], "could not try the lock")

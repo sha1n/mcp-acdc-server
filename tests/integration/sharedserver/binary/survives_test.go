@@ -17,6 +17,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// guardLinger is short enough that the leak guard's wait for the server to
+// expire on its own stays within the test's budget.
+const guardLinger = "3s"
+
 // awaitServerRun polls the log until a run contains entry and returns it.
 func awaitServerRun(t *testing.T, logPath, entry string, deadline time.Time) testkit.ServerRun {
 	t.Helper()
@@ -60,17 +64,18 @@ func TestBinary_SharedServerSurvivesTheLaunchingSessionAndASecondLaunchAttaches(
 	endSession(t, second, deadline)
 }
 
-func TestBinary_LeakGuardKillsALiveSharedServer(t *testing.T) {
+// The guard waits for a shared server whose session ended to expire on its
+// own linger and release its lock, and signals nothing.
+func TestBinary_LeakGuardWaitsOutALingeringSharedServer(t *testing.T) {
 	deadline := time.Now().Add(binaryTestBudget)
 	env := testkit.NewBinaryEnv(t, acdcBinary)
-	launch := env.Start(t, sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", "10m")...)
+	launch := env.Start(t, sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", guardLinger)...)
 	handshake(t, launch, deadline)
 	session, logPath, err := launch.AwaitAttach(deadline)
 	require.NoError(t, err)
 	assert.Equal(t, env.LogDir(), filepath.Dir(logPath))
 	endSession(t, launch, deadline)
-	run := awaitServerRun(t, logPath, "attached:"+session, deadline)
-	require.NoError(t, syscall.Kill(run.PID, 0), "precondition: the shared server is alive")
+	awaitServerRun(t, logPath, "detached:"+session, deadline)
 
 	env.CheckSharedServerLeaks(t)
 
@@ -84,8 +89,8 @@ func TestBinary_LeakGuardKillsALiveSharedServer(t *testing.T) {
 	assert.True(t, locked, "the guard returned before the shared server released its lock")
 	require.NoError(t, lock.Unlock())
 
-	for syscall.Kill(run.PID, 0) == nil {
-		require.True(t, time.Now().Before(deadline), "the guard did not kill shared server %d", run.PID)
-		time.Sleep(20 * time.Millisecond)
-	}
+	run := awaitServerRun(t, logPath, "detached:"+session, deadline)
+	assert.False(t, run.LingerExpired.IsZero(), "the shared server did not expire on its own linger")
+	assert.Equal(t, 3*time.Second, run.Linger)
+	assert.False(t, run.Stopped.IsZero(), "the shared server did not log its stop")
 }
