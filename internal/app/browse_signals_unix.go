@@ -105,8 +105,8 @@ func (h *sharedBrowseSignals) finish() {
 	if h.hooks.beforeDrain != nil {
 		h.hooks.beforeDrain(h.ch)
 	}
-	if last := h.drain(); last != nil {
-		h.exitBySignal(last)
+	if sig := h.decidingQueuedSignal(h.drain()); sig != nil {
+		h.exitBySignal(sig)
 	}
 	if h.first != nil {
 		h.exitBySignal(h.first)
@@ -114,17 +114,30 @@ func (h *sharedBrowseSignals) finish() {
 	h.cancel()
 }
 
-// drain empties the stopped channel and returns the last signal it held, which
-// takes precedence over any earlier one as the second signal would.
-func (h *sharedBrowseSignals) drain() os.Signal {
-	var last os.Signal
+// drain empties the stopped channel and returns what it held, in order.
+func (h *sharedBrowseSignals) drain() []os.Signal {
+	var queued []os.Signal
 	for {
 		select {
 		case sig := <-h.ch:
-			last = sig
+			queued = append(queued, sig)
 		default:
-			return last
+			return queued
 		}
+	}
+}
+
+// decidingQueuedSignal picks from the drained signals the one that decides the
+// exit: the second signal overall wins over any later one, and a lone signal
+// decides on its own.
+func (h *sharedBrowseSignals) decidingQueuedSignal(queued []os.Signal) os.Signal {
+	switch {
+	case len(queued) == 0:
+		return nil
+	case h.first != nil || len(queued) == 1:
+		return queued[0]
+	default:
+		return queued[1]
 	}
 }
 
