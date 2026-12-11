@@ -7,7 +7,7 @@ import (
 	"context"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/identity"
-	"net"
+	"github.com/sha1n/mcp-acdc-server/internal/testutil/sockdial"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -90,9 +90,7 @@ func startLoggingSharedServer(t *testing.T, params RunParams, flags *pflag.FlagS
 // sent after it.
 func (s *loggingSharedServer) awaitReady(t *testing.T) {
 	t.Helper()
-	awaitSharedServerSocket(t, s.socketPath)
-	conn, err := net.Dial("unix", s.socketPath)
-	require.NoError(t, err)
+	conn := sockdial.DialWhenListening(t, s.socketPath, s.done, time.Now().Add(loggingDestinationTestDeadline))
 	defer func() { _ = conn.Close() }()
 	hello, err := sharedserver.EncodeHelloLine(sharedserver.HelloSession)
 	require.NoError(t, err)

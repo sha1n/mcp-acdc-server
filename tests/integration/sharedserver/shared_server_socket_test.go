@@ -21,6 +21,7 @@ import (
 	"github.com/gofrs/flock"
 	"github.com/sha1n/mcp-acdc-server/internal/app"
 	"github.com/sha1n/mcp-acdc-server/internal/config"
+	"github.com/sha1n/mcp-acdc-server/internal/testutil/sockdial"
 	"github.com/sha1n/mcp-acdc-server/tests/integration/testkit"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
@@ -152,25 +153,11 @@ type sharedServerLineClient struct {
 
 func (s *sharedServerUnderTest) dial(t *testing.T) *sharedServerLineClient {
 	t.Helper()
-	deadline := time.Now().Add(sharedServerSocketTestDeadline)
-	for {
-		conn, err := net.Dial("unix", s.socketPath())
-		if err == nil {
-			require.NoError(t, conn.SetDeadline(time.Now().Add(sharedServerSocketTestDeadline)))
-			t.Cleanup(func() { _ = conn.Close() })
-			require.NoError(t, testkit.SendHello(conn))
-			return &sharedServerLineClient{conn: conn, reader: bufio.NewReader(conn)}
-		}
-		select {
-		case err := <-s.done:
-			t.Fatalf("shared server exited before accepting: %v", err)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("socket %s never accepted a connection: %v", s.socketPath(), err)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	conn := sockdial.DialWhenListening(t, s.socketPath(), s.done, time.Now().Add(sharedServerSocketTestDeadline))
+	t.Cleanup(func() { _ = conn.Close() })
+	require.NoError(t, conn.SetDeadline(time.Now().Add(sharedServerSocketTestDeadline)))
+	require.NoError(t, testkit.SendHello(conn))
+	return &sharedServerLineClient{conn: conn, reader: bufio.NewReader(conn)}
 }
 
 func (c *sharedServerLineClient) readLine(t *testing.T) map[string]any {
