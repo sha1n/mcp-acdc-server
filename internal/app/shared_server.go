@@ -21,9 +21,29 @@ import (
 // through the environment.
 const sharedServerIdentityFlag = "shared-server-identity"
 
+// sharedServerHandoffFlag tells a shared server candidate that its spawner
+// hands it the handoff connection on fd 3. Like the identity marker it is
+// read from the flag set only.
+const sharedServerHandoffFlag = "shared-server-handoff"
+
 func registerSharedServerFlag(flags *pflag.FlagSet) {
 	flags.String(sharedServerIdentityFlag, "", "Internal: run as the shared server for this server identity")
 	_ = flags.MarkHidden(sharedServerIdentityFlag)
+	flags.String(sharedServerHandoffFlag, "", "Internal: protocol version of the shared server handoff on fd 3")
+	_ = flags.MarkHidden(sharedServerHandoffFlag)
+}
+
+// sharedServerHandoff reports whether the handoff flag was supplied at all, so
+// an explicit empty value is rejected instead of being ignored.
+func sharedServerHandoff(flags *pflag.FlagSet) (value string, supplied bool) {
+	if flags == nil {
+		return "", false
+	}
+	flag := flags.Lookup(sharedServerHandoffFlag)
+	if flag == nil || !flag.Changed {
+		return "", false
+	}
+	return flag.Value.String(), true
 }
 
 // sharedServerIdentity reports whether the marker was supplied at all, so an
@@ -51,7 +71,7 @@ func withoutAuth(settings *config.Settings) *config.Settings {
 	return &checked
 }
 
-func runSharedServer(ctx context.Context, params RunParams, settings *config.Settings, serverIdentity string, binary identity.Binary) error {
+func runSharedServer(ctx context.Context, params RunParams, settings *config.Settings, serverIdentity string, binary identity.Binary, gate func(context.Context) error) error {
 	if !endpoint.ValidIdentity(serverIdentity) {
 		return fmt.Errorf("invalid shared server identity %q", serverIdentity)
 	}
@@ -83,10 +103,12 @@ func runSharedServer(ctx context.Context, params RunParams, settings *config.Set
 		UIHandler:       built.uiHandler,
 		UIListen:        params.ListenWebUI,
 		ViewerWindow:    params.ViewerWindow,
+		Gate:            gate,
 	})
-	// Another process owns this identity: exit silently, since anything
-	// written here would reach the spawning session's terminal or log.
-	if errors.Is(err, sharedserver.ErrLockNotAcquired) {
+	// Another process owns this identity, or the spawner did not grant this
+	// candidate: exit silently, since anything written here would reach the
+	// spawning session's terminal or log.
+	if errors.Is(err, sharedserver.ErrLockNotAcquired) || errors.Is(err, sharedserver.ErrNotGranted) {
 		return nil
 	}
 	return err

@@ -66,6 +66,14 @@ func DefaultRunParams() RunParams {
 
 // RunWithDeps executes the server with the provided dependencies
 func RunWithDeps(ctx context.Context, params RunParams, flags *pflag.FlagSet, binary identity.Binary) error {
+	handoff, err := openHandoff(flags)
+	if err != nil {
+		return err
+	}
+	if handoff != nil {
+		defer func() { _ = handoff.Close() }()
+	}
+
 	// Load settings
 	settings, err := params.LoadSettings(flags)
 	if err != nil {
@@ -73,10 +81,7 @@ func RunWithDeps(ctx context.Context, params RunParams, flags *pflag.FlagSet, bi
 	}
 
 	if serverIdentity, supplied := sharedServerIdentity(flags); supplied {
-		if err := params.ValidSettings(withoutAuth(settings)); err != nil {
-			return fmt.Errorf("invalid configuration: %w", err)
-		}
-		return runSharedServer(ctx, params, settings, serverIdentity, binary)
+		return runSharedServerCandidate(ctx, params, settings, serverIdentity, binary, handoff)
 	}
 
 	// Validate settings for conflicting configurations
@@ -107,6 +112,19 @@ func RunWithDeps(ctx context.Context, params RunParams, flags *pflag.FlagSet, bi
 	}
 
 	return runSSE(ctx, logger, params, settings, binary.Version)
+}
+
+// runSharedServerCandidate runs a shared server, gated on its spawner's grant
+// when it was handed off.
+func runSharedServerCandidate(ctx context.Context, params RunParams, settings *config.Settings, serverIdentity string, binary identity.Binary, handoff net.Conn) error {
+	if err := params.ValidSettings(withoutAuth(settings)); err != nil {
+		return fmt.Errorf("invalid configuration: %w", err)
+	}
+	var gate func(context.Context) error
+	if handoff != nil {
+		gate = handoffGate(handoff, handoffExchangeCap)
+	}
+	return runSharedServer(ctx, params, settings, serverIdentity, binary, gate)
 }
 
 // runSSE serves the SSE transport until ctx is cancelled or the process gets
