@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -103,7 +104,7 @@ func TestLabelledSearch_WithoutIndexReturnsEmpty(t *testing.T) {
 		{"", []string{"docker"}},
 		{"docker", []string{"docker"}},
 	} {
-		results, err := service.LabelledSearch(tc.query, tc.labels, 10)
+		results, err := service.LabelledSearch(context.Background(), tc.query, tc.labels, 10)
 		require.NoError(t, err)
 		require.NotNil(t, results)
 		require.Empty(t, results)
@@ -125,7 +126,7 @@ func TestLabelledSearch_EmptyQueryWithoutLabelsReturnsEmpty(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			results, err := service.LabelledSearch(tt.query, tt.labels, 10)
+			results, err := service.LabelledSearch(context.Background(), tt.query, tt.labels, 10)
 			require.NoError(t, err)
 			require.NotNil(t, results)
 			require.Empty(t, results)
@@ -153,7 +154,7 @@ func TestLabelledSearch_TextQueryMatchesSearchRestrictedToLabels(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			plain, err := service.Search(tt.query, 100)
+			plain, err := service.Search(context.Background(), tt.query, 100)
 			require.NoError(t, err)
 			require.NotEmpty(t, plain, "query %q must retrieve something for the comparison to mean anything", tt.query)
 
@@ -164,7 +165,7 @@ func TestLabelledSearch_TextQueryMatchesSearchRestrictedToLabels(t *testing.T) {
 				}
 			}
 
-			got, err := service.LabelledSearch(tt.query, tt.labels, 100)
+			got, err := service.LabelledSearch(context.Background(), tt.query, tt.labels, 100)
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			require.Len(t, got, len(want))
@@ -179,11 +180,11 @@ func TestLabelledSearch_TextQueryMatchesSearchRestrictedToLabels(t *testing.T) {
 func TestLabelledSearch_TrimsQuery(t *testing.T) {
 	service := labelService(t)
 
-	trimmed, err := service.LabelledSearch("docker", nil, 10)
+	trimmed, err := service.LabelledSearch(context.Background(), "docker", nil, 10)
 	require.NoError(t, err)
 	require.NotEmpty(t, trimmed)
 
-	padded, err := service.LabelledSearch("  docker \t", nil, 10)
+	padded, err := service.LabelledSearch(context.Background(), "  docker \t", nil, 10)
 	require.NoError(t, err)
 	require.Equal(t, trimmed, padded)
 }
@@ -209,7 +210,7 @@ func TestLabelledSearch_LabelFilterIsCaseInsensitiveAndExact(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			results, err := service.LabelledSearch("", tt.labels, 10)
+			results, err := service.LabelledSearch(context.Background(), "", tt.labels, 10)
 			require.NoError(t, err)
 			require.NotNil(t, results)
 			require.Equal(t, tt.want, labelledIDs(results))
@@ -233,7 +234,7 @@ func TestLabelledSearch_LabelsCombineWithAnd(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			results, err := service.LabelledSearch("", tt.labels, 10)
+			results, err := service.LabelledSearch(context.Background(), "", tt.labels, 10)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, labelledIDs(results))
 		})
@@ -255,7 +256,7 @@ func TestLabelledSearch_LabelOnlyBrowseOrdersBySourceThenLine(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			results, err := service.LabelledSearch("", []string{tt.label}, 10)
+			results, err := service.LabelledSearch(context.Background(), "", []string{tt.label}, 10)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, labelledIDs(results))
 			for _, result := range results {
@@ -269,7 +270,7 @@ func TestLabelledSearch_PopulatesResultFields(t *testing.T) {
 	service := labelService(t)
 
 	t.Run("label-only browse", func(t *testing.T) {
-		results, err := service.LabelledSearch("", []string{"OPS"}, 10)
+		results, err := service.LabelledSearch(context.Background(), "", []string{"OPS"}, 10)
 		require.NoError(t, err)
 		require.Equal(t, []LabelledResult{{
 			ChunkID:     "c#runbook",
@@ -288,7 +289,7 @@ func TestLabelledSearch_PopulatesResultFields(t *testing.T) {
 	})
 
 	t.Run("text query", func(t *testing.T) {
-		results, err := service.LabelledSearch("walkthrough", nil, 10)
+		results, err := service.LabelledSearch(context.Background(), "walkthrough", nil, 10)
 		require.NoError(t, err)
 		require.NotEmpty(t, results)
 
@@ -312,7 +313,7 @@ func TestLabelledSearch_PopulatesResultFields(t *testing.T) {
 			ID: "plain", SourceURI: "acdc://plain", ChunkURI: "acdc://plain", Content: "Unlabelled prose.",
 		}})
 
-		results, err := unlabelled.LabelledSearch("prose", nil, 10)
+		results, err := unlabelled.LabelledSearch(context.Background(), "prose", nil, 10)
 		require.NoError(t, err)
 		require.Len(t, results, 1)
 		require.NotNil(t, results[0].Labels)
@@ -344,7 +345,7 @@ func TestLabelledSearch_Limit(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			results, err := service.LabelledSearch(tt.query, tt.labels, tt.limit)
+			results, err := service.LabelledSearch(context.Background(), tt.query, tt.labels, tt.limit)
 			require.NoError(t, err)
 			require.Len(t, results, tt.want)
 		})
@@ -365,7 +366,7 @@ func TestLabelledSearch_ReportsSearchFailure(t *testing.T) {
 		{"docker", nil},
 		{"", []string{"docker"}},
 	} {
-		results, err := service.LabelledSearch(tc.query, tc.labels, 10)
+		results, err := service.LabelledSearch(context.Background(), tc.query, tc.labels, 10)
 		require.ErrorContains(t, err, "boom")
 		require.Nil(t, results)
 	}
@@ -379,7 +380,7 @@ func TestLabelledSearch_LabelsAreNotComposedIntoAll(t *testing.T) {
 
 	probe := bleve.NewTermQuery("build pipeline")
 	probe.SetField("_all")
-	result, err := service.index.Search(bleve.NewSearchRequest(probe))
+	result, err := service.index.SearchInContext(context.Background(), bleve.NewSearchRequest(probe))
 	require.NoError(t, err)
 	require.Empty(t, result.Hits)
 }
@@ -388,7 +389,7 @@ func TestLabels_WithoutIndexReturnsEmpty(t *testing.T) {
 	service := NewService(testSettings())
 	defer service.Close()
 
-	labels, err := service.Labels("", 0)
+	labels, err := service.Labels(context.Background(), "", 0)
 	require.NoError(t, err)
 	require.NotNil(t, labels)
 	require.Empty(t, labels)
@@ -427,7 +428,7 @@ func TestLabels_CountsOrderPrefixAndLimit(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := service.Labels(tt.prefix, tt.limit)
+			got, err := service.Labels(context.Background(), tt.prefix, tt.limit)
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			require.Equal(t, tt.want, got)
@@ -440,7 +441,7 @@ func TestLabels_FollowsReindex(t *testing.T) {
 
 	indexChunks(t, service, labelFixture()[:1])
 
-	got, err := service.Labels("", 0)
+	got, err := service.Labels(context.Background(), "", 0)
 	require.NoError(t, err)
 	require.Equal(t, []LabelCount{{Name: "guides", Count: 1}, {Name: "ops", Count: 1}}, got)
 }

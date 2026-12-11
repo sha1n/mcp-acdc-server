@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -17,7 +18,7 @@ func TestLabels_ReportsSearchFailure(t *testing.T) {
 	service.index = &failingSearchIndex{backing: backing, searchErr: errors.New("boom")}
 
 	for _, prefix := range []string{"", "doc"} {
-		counts, err := service.Labels(prefix, 10)
+		counts, err := service.Labels(context.Background(), prefix, 10)
 		require.ErrorContains(t, err, "boom")
 		require.Nil(t, counts)
 	}

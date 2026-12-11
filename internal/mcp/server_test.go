@@ -126,7 +126,7 @@ func TestCreateServer_EmptyInstructionsDoesNotBreakCreation(t *testing.T) {
 
 type mockSearcher struct{}
 
-func (m *mockSearcher) Search(query string, candidateLimit int) ([]search.SearchResult, error) {
+func (m *mockSearcher) Search(_ context.Context, query string, candidateLimit int) ([]search.SearchResult, error) {
 	return nil, nil
 }
 

@@ -27,7 +27,7 @@ type TestMockSearcher struct {
 	calls          int
 }
 
-func (m *TestMockSearcher) Search(query string, candidateLimit int) ([]search.SearchResult, error) {
+func (m *TestMockSearcher) Search(_ context.Context, query string, candidateLimit int) ([]search.SearchResult, error) {
 	m.calls++
 	m.query = query
 	m.candidateLimit = candidateLimit

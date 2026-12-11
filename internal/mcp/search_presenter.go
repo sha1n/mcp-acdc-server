@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -28,12 +29,15 @@ const (
 // Each round selects from a single Search call rather than accumulating across
 // rounds: a refresh may swap the index between retrievals, and a page assembled
 // from two index generations could carry a stale chunk beside its replacement.
-func fillSearchPage(searcher search.Searcher, query string, mode config.SearchResultMode, limit int) ([]search.SearchResult, error) {
+func fillSearchPage(ctx context.Context, searcher search.Searcher, query string, mode config.SearchResultMode, limit int) ([]search.SearchResult, error) {
 	window := limit * candidateMultiplier
 
 	for retrieval := 1; ; retrieval++ {
-		results, err := searcher.Search(query, window)
-		if err != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		results, err := searcher.Search(ctx, query, window)
+		if err := search.ContextErrOr(ctx, err); err != nil {
 			return nil, err
 		}
 
@@ -42,6 +46,9 @@ func fillSearchPage(searcher search.Searcher, query string, mode config.SearchRe
 		// window cannot add anything. Comparisons are >=, not ==, so a
 		// non-positive limit terminates on the first retrieval.
 		if len(selected) >= limit || len(results) < window || retrieval >= maxCandidateRetrievals {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			return selected, nil
 		}
 

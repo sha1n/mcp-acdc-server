@@ -1,7 +1,7 @@
 package search
 
 import (
-	"fmt"
+	"context"
 	"math"
 	"sort"
 	"strings"
@@ -32,12 +32,23 @@ type indexedChunk struct {
 	domain.Chunk
 	Labels   []string `json:"labels"`
 	Markdown string   `json:"content_markdown"`
+	// ContentExact is the content's projection with its block, cell and row
+	// boundaries marked; see exactContentText.
+	ContentExact string `json:"content_exact"`
+	PathExact    string `json:"path_labels_exact"`
 }
 
 func newIndexedChunk(chunk domain.Chunk) indexedChunk {
 	markdown := chunk.Content
-	chunk.Content = content.ProjectPlainText(markdown).Text
-	return indexedChunk{Chunk: chunk, Labels: chunk.Labels(), Markdown: markdown}
+	projection := content.ProjectPlainText(markdown)
+	chunk.Content = projection.Text
+	return indexedChunk{
+		Chunk:        chunk,
+		Labels:       chunk.Labels(),
+		Markdown:     markdown,
+		ContentExact: exactContentText(projection),
+		PathExact:    exactPathText(chunk),
+	}
 }
 
 // LabelledResult is a search result enriched for the web UI.
@@ -65,38 +76,45 @@ type LabelCount struct {
 // LabelledSearch runs a text query narrowed to chunks carrying every label.
 // With label filters and no query it returns the matching chunks in document
 // order, unranked.
-func (s *Service) LabelledSearch(queryStr string, labels []string, limit int) ([]LabelledResult, error) {
-	queryStr = strings.TrimSpace(queryStr)
+func (s *Service) LabelledSearch(ctx context.Context, queryStr string, labels []string, limit int) ([]LabelledResult, error) {
+	parsed, err := validateAndParseQuery(ctx, queryStr)
+	if err != nil {
+		return nil, err
+	}
 	labels = domain.Labels(labels, nil)
-	if queryStr == "" && len(labels) == 0 {
-		return []LabelledResult{}, nil
+	if parsed.blank() && len(labels) == 0 {
+		return unlessDone(ctx, []LabelledResult{})
 	}
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	// The context may have ended while waiting behind an index rebuild.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if s.index == nil {
 		return []LabelledResult{}, nil
 	}
 
-	request := s.labelledSearchRequest(queryStr, labels)
+	request := s.labelledSearchRequest(parsed, labels)
 	request.Size = s.resultLimit(limit)
-	searchResult, err := s.index.Search(request)
-	if err != nil {
-		return nil, fmt.Errorf("labelled search failed: %w", err)
+	searchResult, err := s.index.SearchInContext(ctx, request)
+	if err := backendError(ctx, "labelled search failed", err); err != nil {
+		return nil, err
 	}
 
-	scored := queryStr != ""
+	scored := !parsed.blank()
 	results := make([]LabelledResult, 0, len(searchResult.Hits))
 	for _, hit := range searchResult.Hits {
-		results = append(results, labelledResult(hit, scored))
+		results = append(results, labelledResult(hit, parsed.terms, scored))
 	}
-	return results, nil
+	return unlessDone(ctx, results)
 }
 
 // labelledSearchRequest filters at boost 0 so that a text query scores and
 // ranks exactly as Search does over the chunks that survive the filter.
-func (s *Service) labelledSearchRequest(queryStr string, labels []string) *bleve.SearchRequest {
+func (s *Service) labelledSearchRequest(parsed parsedQuery, labels []string) *bleve.SearchRequest {
 	filters := make([]query.Query, 0, len(labels)+1)
 	for _, label := range labels {
 		filter := bleve.NewTermQuery(label)
@@ -105,14 +123,14 @@ func (s *Service) labelledSearchRequest(queryStr string, labels []string) *bleve
 		filters = append(filters, filter)
 	}
 
-	if queryStr == "" {
+	if parsed.blank() {
 		request := bleve.NewSearchRequest(bleve.NewConjunctionQuery(filters...))
 		request.Fields = []string{"*"}
 		request.SortBy(documentOrder)
 		return request
 	}
 
-	q := s.textQuery(queryStr)
+	q := s.parsedTextQuery(parsed)
 	if len(filters) > 0 {
 		q = bleve.NewConjunctionQuery(append([]query.Query{q}, filters...)...)
 	}
@@ -123,7 +141,7 @@ func (s *Service) labelledSearchRequest(queryStr string, labels []string) *bleve
 	return request
 }
 
-func labelledResult(hit *search.DocumentMatch, scored bool) LabelledResult {
+func labelledResult(hit *search.DocumentMatch, phrases [][]string, scored bool) LabelledResult {
 	markdown := fieldString(hit.Fields, markdownField)
 	title := fieldString(hit.Fields, domain.FieldSourceTitle)
 	result := LabelledResult{
@@ -136,7 +154,7 @@ func labelledResult(hit *search.DocumentMatch, scored bool) LabelledResult {
 		Labels:      nonNilStrings(fieldStrings(hit.Fields, labelsField)),
 		StartLine:   fieldInt(hit.Fields, domain.FieldStartLine),
 		EndLine:     fieldInt(hit.Fields, domain.FieldEndLine),
-		Snippet:     snippetSpans(hit.Locations, markdown, title),
+		Snippet:     snippetSpans(hit.Locations, phrases, markdown, title),
 		Content:     markdown,
 	}
 	if scored {
@@ -153,11 +171,18 @@ func nonNilStrings(values []string) []string {
 }
 
 // Labels lists indexed labels starting with prefix, most used first.
-func (s *Service) Labels(prefix string, limit int) ([]LabelCount, error) {
+func (s *Service) Labels(ctx context.Context, prefix string, limit int) ([]LabelCount, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	prefix = strings.ToLower(strings.TrimSpace(prefix))
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	if s.index == nil {
 		return []LabelCount{}, nil
@@ -174,11 +199,11 @@ func (s *Service) Labels(prefix string, limit int) ([]LabelCount, error) {
 	// bleve's ordering before the prefix filter and limit below are applied.
 	request.AddFacet(labelsField, bleve.NewFacetRequest(labelsField, math.MaxInt))
 
-	searchResult, err := s.index.Search(request)
-	if err != nil {
-		return nil, fmt.Errorf("label listing failed: %w", err)
+	searchResult, err := s.index.SearchInContext(ctx, request)
+	if err := backendError(ctx, "label listing failed", err); err != nil {
+		return nil, err
 	}
-	return labelCounts(searchResult.Facets[labelsField], prefix, limit), nil
+	return unlessDone(ctx, labelCounts(searchResult.Facets[labelsField], prefix, limit))
 }
 
 // labelCounts keeps the facet terms starting with prefix. A prefix query

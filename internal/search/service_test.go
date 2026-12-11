@@ -39,11 +39,11 @@ func (i *failingSearchIndex) Batch(batch *bleve.Batch) error {
 	return i.backing.Batch(batch)
 }
 
-func (i *failingSearchIndex) Search(request *bleve.SearchRequest) (*bleve.SearchResult, error) {
+func (i *failingSearchIndex) SearchInContext(ctx context.Context, request *bleve.SearchRequest) (*bleve.SearchResult, error) {
 	if i.searchErr != nil {
 		return nil, i.searchErr
 	}
-	return i.backing.Search(request)
+	return i.backing.SearchInContext(ctx, request)
 }
 
 func (i *failingSearchIndex) Close() error { return i.backing.Close() }
@@ -122,7 +122,7 @@ func TestSearch_ChunkFieldBoosts(t *testing.T) {
 			}
 			indexChunks(t, service, []domain.Chunk{weaker, stronger})
 
-			results, err := service.Search("oauth", 10)
+			results, err := service.Search(context.Background(), "oauth", 10)
 			require.NoError(t, err)
 			require.Len(t, results, 2)
 			require.Equal(t, "stronger", results[0].ChunkID)
@@ -141,7 +141,7 @@ func TestSearch_StoresChunkProvenanceAndSnippet(t *testing.T) {
 	}
 	indexChunks(t, service, []domain.Chunk{chunk})
 
-	results, err := service.Search("redirect", 10)
+	results, err := service.Search(context.Background(), "redirect", 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	require.Equal(t, SearchResult{
@@ -170,8 +170,8 @@ func TestSearch_AccuracyAndCandidateLimit(t *testing.T) {
 		{ID: "three", SourceID: "source", SourceURI: "acdc://source", ChunkURI: "acdc://source#three", Content: "Third configuration"},
 	})
 
-	for _, query := range []string{"search", "serch", "*"} {
-		results, err := service.Search(query, 0)
+	for _, query := range []string{"search", "*"} {
+		results, err := service.Search(context.Background(), query, 0)
 		require.NoError(t, err)
 		if query == "*" {
 			require.Len(t, results, 2)
@@ -179,10 +179,13 @@ func TestSearch_AccuracyAndCandidateLimit(t *testing.T) {
 			require.NotEmpty(t, results)
 		}
 	}
-	results, err := service.Search("configuration", 1)
+	results, err := service.Search(context.Background(), "serch", 0)
+	require.NoError(t, err)
+	require.Empty(t, results, "serch is one edit from search; matching is stemming-only")
+	results, err = service.Search(context.Background(), "configuration", 1)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
-	results, err = service.Search("*", -1)
+	results, err = service.Search(context.Background(), "*", -1)
 	require.NoError(t, err)
 	require.Len(t, results, 2)
 }
@@ -196,7 +199,7 @@ func TestSearch_DeterministicTieOrdering(t *testing.T) {
 		{ID: "a", SourceID: "source-a", SourceURI: "acdc://a", ChunkURI: "acdc://a#a", Content: "identical"},
 	})
 
-	results, err := service.Search("identical", 10)
+	results, err := service.Search(context.Background(), "identical", 10)
 	require.NoError(t, err)
 	require.Equal(t, []string{"a", "c", "b"}, chunkIDs(results))
 }
@@ -211,7 +214,7 @@ func TestSearch_MissingStoredFieldsUsesStableDefaults(t *testing.T) {
 	}{Content: "visible"}))
 	service.index = index
 
-	results, err := service.Search("visible", 10)
+	results, err := service.Search(context.Background(), "visible", 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	require.Equal(t, "fallback-id", results[0].ChunkID)
@@ -222,7 +225,7 @@ func TestSearch_EmptyIndex(t *testing.T) {
 	service := NewService(testSettings())
 	defer service.Close()
 
-	results, err := service.Search("anything", 10)
+	results, err := service.Search(context.Background(), "anything", 10)
 	require.NoError(t, err)
 	require.Empty(t, results)
 }
@@ -232,7 +235,7 @@ func TestSearch_UsesSourceTitleWhenContentHasNoSnippet(t *testing.T) {
 	defer service.Close()
 	indexChunks(t, service, []domain.Chunk{{ID: "title", SourceID: "source", SourceURI: "acdc://source", ChunkURI: "acdc://source#title", SourceTitle: "Title fallback"}})
 
-	results, err := service.Search("title", 10)
+	results, err := service.Search(context.Background(), "title", 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	require.Equal(t, []SnippetSpan{{Text: "Title fallback"}}, results[0].Snippet,
@@ -270,7 +273,7 @@ func TestService_ReportsIndexOperationFailures(t *testing.T) {
 	defer service.Close()
 	service.index = &failingSearchIndex{backing: backing, searchErr: errors.New("search failed")}
 
-	results, err := service.Search("query", 10)
+	results, err := service.Search(context.Background(), "query", 10)
 	require.ErrorContains(t, err, "search failed")
 	require.Nil(t, results)
 }
@@ -288,7 +291,7 @@ func TestService_IndexCreationFailuresPreserveExistingState(t *testing.T) {
 	chunks := make(chan domain.Chunk)
 	close(chunks)
 	require.ErrorContains(t, service.Index(context.Background(), chunks), "temp failure")
-	results, err := service.Search("stable", 10)
+	results, err := service.Search(context.Background(), "stable", 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 }
@@ -359,13 +362,13 @@ func TestService_DiskRebuildCleansUpPrivateAndReplacedIndexes(t *testing.T) {
 	close(invalidChunks)
 	require.Error(t, service.Index(context.Background(), invalidChunks))
 	require.DirExists(t, oldIndexDir)
-	results, err := service.Search("old", 10)
+	results, err := service.Search(context.Background(), "old", 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 
 	indexChunks(t, service, []domain.Chunk{{ID: "new", SourceID: "source", SourceURI: "acdc://source", ChunkURI: "acdc://source#new", Content: "new"}})
 	require.NoDirExists(t, oldIndexDir)
-	results, err = service.Search("new", 10)
+	results, err = service.Search(context.Background(), "new", 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 }
@@ -412,7 +415,7 @@ func TestService_Index_FailedRebuildPreservesExistingIndex(t *testing.T) {
 
 			ctx, chunks := tt.stream(t)
 			require.Error(t, service.Index(ctx, chunks))
-			results, err := service.Search("stable", 10)
+			results, err := service.Search(context.Background(), "stable", 10)
 			require.NoError(t, err)
 			require.Len(t, results, 1)
 			require.Equal(t, "stable", results[0].ChunkID)
@@ -525,14 +528,14 @@ func TestSearch_ReadsHeadingAndPathBoostsFromSettings(t *testing.T) {
 	}
 
 	t.Run("heading boost leads at the default", func(t *testing.T) {
-		results, err := newService(t, func(*config.SearchSettings) {}).Search("oauth", 10)
+		results, err := newService(t, func(*config.SearchSettings) {}).Search(context.Background(), "oauth", 10)
 		require.NoError(t, err)
 		require.Len(t, results, 2)
 		require.Equal(t, "heading", results[0].ChunkID)
 	})
 
 	t.Run("zero heading boost removes the clause", func(t *testing.T) {
-		results, err := newService(t, func(s *config.SearchSettings) { s.HeadingBoost = 0 }).Search("oauth", 10)
+		results, err := newService(t, func(s *config.SearchSettings) { s.HeadingBoost = 0 }).Search(context.Background(), "oauth", 10)
 		require.NoError(t, err)
 		require.NotEmpty(t, results)
 		require.Equal(t, "body", results[0].ChunkID)
@@ -552,7 +555,7 @@ func TestSearch_ReadsHeadingAndPathBoostsFromSettings(t *testing.T) {
 			PathLabels: []string{"oauth"}, Content: "unrelated",
 		}})
 
-		results, err := service.Search("oauth", 10)
+		results, err := service.Search(context.Background(), "oauth", 10)
 		require.NoError(t, err)
 		require.Empty(t, results, "no clause can match once path and content boosts are zero")
 	})
@@ -599,7 +602,7 @@ func searchThrough(t *testing.T, idx searchIndex, chunks []domain.Chunk, query s
 
 	service := indexInto(t, idx, chunks, defaultBatchSize)
 
-	results, err := service.Search(query, 10)
+	results, err := service.Search(context.Background(), query, 10)
 	require.NoError(t, err)
 	require.NotEmpty(t, results, "query %q retrieved nothing", query)
 	return rankedScores(results)
@@ -750,9 +753,9 @@ func TestSearch_RankingIsIndependentOfBatchSize(t *testing.T) {
 
 	for _, query := range []string{"alpha", "delta", "hotel", "juliet", "marker137"} {
 		t.Run(query, func(t *testing.T) {
-			manyResults, err := manySegments.Search(query, 50)
+			manyResults, err := manySegments.Search(context.Background(), query, 50)
 			require.NoError(t, err)
-			defaultResults, err := defaultBatched.Search(query, 50)
+			defaultResults, err := defaultBatched.Search(context.Background(), query, 50)
 			require.NoError(t, err)
 			require.NotEmpty(t, manyResults, "query %q retrieved nothing", query)
 
@@ -768,7 +771,7 @@ func TestSearch_RankingIsIndependentOfBatchSize(t *testing.T) {
 func TestSearch_HighlightsMatchedContent(t *testing.T) {
 	service := goldenService(t, zeroConfigCorpus)
 
-	results, err := service.Search("bearer token", goldenCandidates)
+	results, err := service.Search(context.Background(), "bearer token", goldenCandidates)
 	require.NoError(t, err)
 	require.NotEmpty(t, results)
 
@@ -816,7 +819,7 @@ func TestSearch_CompositeAllFieldIsEmpty(t *testing.T) {
 			request := bleve.NewSearchRequest(probe)
 			request.Size = goldenCandidates
 
-			result, err := service.index.Search(request)
+			result, err := service.index.SearchInContext(context.Background(), request)
 			require.NoError(t, err)
 			require.Empty(t, result.Hits, "no field may be composed into _all")
 		})

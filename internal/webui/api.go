@@ -129,24 +129,24 @@ func (h *apiHandler) config(*http.Request) (any, error) {
 func (h *apiHandler) labels(r *http.Request) (any, error) {
 	query := r.URL.Query()
 	limit, err := parseLimit(query.Get("limit"), defaultLabelLimit)
-	if err != nil {
+	if err = search.ContextErrOr(r.Context(), err); err != nil {
 		return nil, err
 	}
 	counts, err := h.backend.Labels(r.Context(), strings.TrimSpace(query.Get("q")), limit)
-	if err != nil {
+	if err = search.ContextErrOr(r.Context(), err); err != nil {
 		return nil, fmt.Errorf("list labels: %w", err)
 	}
 	labels := make([]labelCount, 0, len(counts))
 	for _, c := range counts {
 		labels = append(labels, labelCount{Name: c.Name, Count: c.Count})
 	}
-	return labelsResponse{Labels: labels}, nil
+	return unlessCancelled(r, labelsResponse{Labels: labels})
 }
 
 func (h *apiHandler) search(r *http.Request) (any, error) {
 	query := r.URL.Query()
 	limit, err := parseLimit(query.Get("limit"), h.settings.MaxResults)
-	if err != nil {
+	if err = search.ContextErrOr(r.Context(), err); err != nil {
 		return nil, err
 	}
 	response := searchResponse{
@@ -156,19 +156,29 @@ func (h *apiHandler) search(r *http.Request) (any, error) {
 		Results: []searchResult{},
 	}
 	if response.Query == "" && len(response.Labels) == 0 {
-		return response, nil
+		return unlessCancelled(r, response)
 	}
 	results, err := h.backend.LabelledSearch(r.Context(), response.Query, response.Labels, limit)
-	if err != nil {
+	if err = search.ContextErrOr(r.Context(), err); err != nil {
 		return nil, fmt.Errorf("search %q: %w", response.Query, err)
 	}
 	if len(results) > 0 {
 		if response.Results, err = toSearchResults(results, h.documents.Snapshot(r.Context())); err != nil {
-			return nil, err
+			return nil, search.ContextErrOr(r.Context(), err)
 		}
 	}
 	response.Total = len(response.Results)
-	return response, nil
+	return unlessCancelled(r, response)
+}
+
+// unlessCancelled withholds a successful response once the request is
+// cancelled: the backend and document snapshot may finish their work after
+// the client has gone, and a 200 must not report a result nobody waited for.
+func unlessCancelled(r *http.Request, body any) (any, error) {
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+	return body, nil
 }
 
 func (h *apiHandler) document(r *http.Request) (any, error) {
@@ -269,6 +279,10 @@ func (h *apiHandler) toAPIError(r *http.Request, err error) apiError {
 	}
 	if errors.Is(err, ErrDocumentNotFound) {
 		return errDocumentNotFound
+	}
+	if r.Context().Err() != nil {
+		h.logger.Info("Web UI API request cancelled", "path", r.URL.Path, "error", err)
+		return errInternal
 	}
 	h.logger.Error("Web UI API request failed", "path", r.URL.Path, "error", err)
 	return errInternal

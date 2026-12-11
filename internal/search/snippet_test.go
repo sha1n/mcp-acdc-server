@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ func snippetChunk(id, title, content string) domain.Chunk {
 
 func onlySnippet(t *testing.T, service *Service, query string, labels []string) []SnippetSpan {
 	t.Helper()
-	results, err := service.LabelledSearch(query, labels, 10)
+	results, err := service.LabelledSearch(context.Background(), query, labels, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	require.NotNil(t, results[0].Snippet)

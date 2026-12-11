@@ -1,7 +1,7 @@
 ---
 name: "Search Features"
 description: "How the ACDC search engine works and how to optimise for it"
-keywords: [search, keywords, boosting, fuzzy, bleve]
+keywords: [search, keywords, boosting, stemming, bleve]
 ---
 
 # Search Features
@@ -44,9 +44,9 @@ keywords: [config, env, flags, transport, auth, uri-scheme]
 
 Keep the list short — 3 to 8 terms is usually enough.
 
-## Fuzzy Matching and Stemming
+## Stemming
 
-Search tolerates a one-character edit per query term in every field except `path_labels`, so minor typos in queries still return relevant results. English stemming means searching for `configure` also matches `configured` and `configuring`. There is no prefix matching: `config` does not match `configuration`.
+English stemming means searching for `configure` also matches `configured` and `configuring`. A query word matches an indexed word only when both reduce to the same stem. There is no typo tolerance: `resouce` does not match `resource`. There is no prefix matching either: `config` does not match `configuration`.
 
 ## Tips for Better Results
 

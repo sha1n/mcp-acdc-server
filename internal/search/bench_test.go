@@ -353,7 +353,7 @@ func BenchmarkQuery(b *testing.B) {
 				// timed loop and fail on an empty result: this asserts that the
 				// measurement is meaningful, never how fast or how large it is.
 				for _, benchQuery := range benchQueries {
-					results, err := service.Search(benchQuery, 0)
+					results, err := service.Search(context.Background(), benchQuery, 0)
 					require.NoError(b, err)
 					require.NotEmpty(b, results,
 						"query %q retrieved nothing from corpus %s; it measures the empty-result path, not query latency",
@@ -368,7 +368,7 @@ func BenchmarkQuery(b *testing.B) {
 
 				query := 0
 				for b.Loop() {
-					_, err := service.Search(benchQueries[query%len(benchQueries)], 0)
+					_, err := service.Search(context.Background(), benchQueries[query%len(benchQueries)], 0)
 					require.NoError(b, err)
 					query++
 				}

@@ -48,7 +48,7 @@ type SearchResult struct {
 
 // Searcher indexes and searches document chunks.
 type Searcher interface {
-	Search(query string, candidateLimit int) ([]SearchResult, error)
+	Search(ctx context.Context, query string, candidateLimit int) ([]SearchResult, error)
 	Index(ctx context.Context, chunks <-chan domain.Chunk) error
 	Close()
 }
@@ -61,7 +61,7 @@ type BatchIndexer interface {
 
 type searchIndex interface {
 	BatchIndexer
-	Search(request *bleve.SearchRequest) (*bleve.SearchResult, error)
+	SearchInContext(ctx context.Context, request *bleve.SearchRequest) (*bleve.SearchResult, error)
 	Close() error
 	DocCount() (uint64, error)
 }
@@ -70,12 +70,8 @@ type searchIndex interface {
 type Service struct {
 	mu       sync.RWMutex
 	settings config.SearchSettings
-	// fuzziness resolves the edit distance applied to a field's match clause.
-	// A field rather than a direct call so tests can measure the ranking model
-	// at other settings without exporting anything.
-	fuzziness func(field string) int
-	index     searchIndex
-	indexDir  string
+	index    searchIndex
+	indexDir string
 }
 
 // Ensure Service implements Searcher
@@ -83,10 +79,7 @@ var _ Searcher = (*Service)(nil)
 
 // NewService creates a new search service
 func NewService(settings config.SearchSettings) *Service {
-	return &Service{
-		settings:  settings,
-		fuzziness: fieldFuzziness,
-	}
+	return &Service{settings: settings}
 }
 
 // Index rebuilds the index from a stream of chunks.
@@ -277,6 +270,15 @@ func buildMapping() mapping.IndexMapping {
 	} {
 		chunkMapping.AddFieldMappingsAt(field, searchableText)
 	}
+	for _, field := range []string{
+		domain.FieldSourceTitle,
+		domain.FieldHeadingPath,
+		domain.FieldKeywords,
+	} {
+		chunkMapping.AddFieldMappingsAt(field, exactTextMapping(exactFields[field], exactAnalyzerName))
+	}
+	chunkMapping.AddFieldMappingsAt(domain.FieldPathLabelsExact, exactTextMapping(domain.FieldPathLabelsExact, exactAnalyzerName))
+	chunkMapping.AddFieldMappingsAt(domain.FieldContentExact, exactTextMapping(domain.FieldContentExact, exactContentAnalyzerName))
 	chunkMapping.AddFieldMappingsAt(domain.FieldContent, searchableBody)
 	chunkMapping.AddFieldMappingsAt(markdownField, storedMarkdown)
 	chunkMapping.AddFieldMappingsAt(domain.FieldStartLine, lineNumber)
@@ -288,23 +290,32 @@ func buildMapping() mapping.IndexMapping {
 }
 
 // Search finds chunks matching query.
-func (s *Service) Search(queryStr string, candidateLimit int) ([]SearchResult, error) {
+func (s *Service) Search(ctx context.Context, queryStr string, candidateLimit int) ([]SearchResult, error) {
+	parsed, err := validateAndParseQuery(ctx, queryStr)
+	if err != nil {
+		return nil, err
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	// The context may have ended while waiting behind an index rebuild.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if s.index == nil {
 		return []SearchResult{}, nil
 	}
 
-	searchRequest := bleve.NewSearchRequest(s.textQuery(queryStr))
+	searchRequest := bleve.NewSearchRequest(s.parsedTextQuery(parsed))
 	searchRequest.Size = s.resultLimit(candidateLimit)
 	searchRequest.Fields = []string{"*"}
 	searchRequest.IncludeLocations = true
 	searchRequest.SortBy(rankedSortOrder)
 
-	searchResult, err := s.index.Search(searchRequest)
-	if err != nil {
-		return nil, fmt.Errorf("search failed: %w", err)
+	searchResult, err := s.index.SearchInContext(ctx, searchRequest)
+	if err := backendError(ctx, "search failed", err); err != nil {
+		return nil, err
 	}
 
 	results := make([]SearchResult, 0, len(searchResult.Hits))
@@ -322,11 +333,40 @@ func (s *Service) Search(queryStr string, candidateLimit int) ([]SearchResult, e
 			StartLine:   fieldInt(hit.Fields, domain.FieldStartLine),
 			EndLine:     fieldInt(hit.Fields, domain.FieldEndLine),
 			Score:       hit.Score,
-			Snippet:     snippetSpans(hit.Locations, markdown, title),
+			Snippet:     snippetSpans(hit.Locations, parsed.terms, markdown, title),
 			Content:     markdown,
 		})
 	}
+	return unlessDone(ctx, results)
+}
 
+// ContextErrOr returns the context's error once it has ended, otherwise err.
+// Call it right after a backend call: Bleve polls the context only during
+// collection, so a call can succeed after its caller has gone, and a failure
+// after cancellation may be caused by it, so the cancellation must win.
+func ContextErrOr(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	return err
+}
+
+// backendError wraps a backend failure with op, unless ContextErrOr reports
+// the ended context instead.
+func backendError(ctx context.Context, op string, err error) error {
+	if err != nil {
+		err = fmt.Errorf("%s: %w", op, err)
+	}
+	return ContextErrOr(ctx, err)
+}
+
+// unlessDone returns results only while ctx is live, so work done after the
+// last context check never publishes a result to a caller that has gone.
+func unlessDone[T any](ctx context.Context, results T) (T, error) {
+	if err := ctx.Err(); err != nil {
+		var zero T
+		return zero, err
+	}
 	return results, nil
 }
 
@@ -339,14 +379,6 @@ func (s *Service) resultLimit(limit int) int {
 	return s.settings.MaxResults
 }
 
-// textQuery matches queryStr across the boosted fields, or every chunk for "*".
-func (s *Service) textQuery(queryStr string) query.Query {
-	if queryStr == "*" {
-		return bleve.NewMatchAllQuery()
-	}
-	return bleve.NewDisjunctionQuery(s.boostedFieldQueries(queryStr)...)
-}
-
 // boostedFieldQueries builds one match clause per field carrying a positive boost.
 // Bleve's boost only scales a matching clause's score contribution — it does not
 // stop the clause from matching — so a field configured at boost 0 is omitted
@@ -355,50 +387,43 @@ func (s *Service) textQuery(queryStr string) query.Query {
 // boost would feed a negative weight into bleve's sumOfSquaredWeights,
 // producing a NaN queryNorm and NaN scores for every clause, not just its own.
 func (s *Service) boostedFieldQueries(queryStr string) []query.Query {
-	fields := []struct {
-		name  string
-		boost float64
-	}{
+	fields := s.boostedFields()
+	queries := make([]query.Query, 0, len(fields))
+	for _, f := range fields {
+		queries = append(queries, fieldQuery(queryStr, f.name, f.boost))
+	}
+	return queries
+}
+
+type boostedField struct {
+	name  string
+	boost float64
+}
+
+// boostedFields lists the searchable fields in clause order, without those
+// whose boost is not positive.
+func (s *Service) boostedFields() []boostedField {
+	fields := []boostedField{
 		{domain.FieldKeywords, s.settings.KeywordsBoost},
 		{domain.FieldHeadingPath, s.settings.HeadingBoost},
 		{domain.FieldSourceTitle, s.settings.TitleBoost},
 		{domain.FieldPathLabels, s.settings.PathBoost},
 		{domain.FieldContent, s.settings.ContentBoost},
 	}
-
-	queries := make([]query.Query, 0, len(fields))
+	boosted := fields[:0]
 	for _, f := range fields {
-		if f.boost <= 0 {
-			continue
+		if f.boost > 0 {
+			boosted = append(boosted, f)
 		}
-		queries = append(queries, fieldQuery(queryStr, f.name, f.boost, s.fuzziness(f.name)))
 	}
-	return queries
+	return boosted
 }
 
-func fieldQuery(queryStr, field string, boost float64, fuzziness int) *query.MatchQuery {
+func fieldQuery(queryStr, field string, boost float64) *query.MatchQuery {
 	fieldQuery := bleve.NewMatchQuery(queryStr)
 	fieldQuery.SetField(field)
-	fieldQuery.SetFuzziness(fuzziness)
 	fieldQuery.SetBoost(boost)
 	return fieldQuery
-}
-
-// fieldFuzziness returns the edit distance applied to a field's match clause.
-//
-// path_labels is matched exactly. It holds a small vocabulary of short path
-// segments, and unlike every other field its terms are duplicated nowhere
-// else — heading text is also indexed as content, but a path label comes from
-// the file path alone. Nearly every segment therefore has a neighbour within
-// one edit, and fuzzing the field retrieves documents on terms they do not
-// contain: the label "readme" stems to one edit from a query for "readiness",
-// which filled ranks 2 through 5 of the result page with README chunks that
-// never mention it.
-func fieldFuzziness(field string) int {
-	if field == domain.FieldPathLabels {
-		return 0
-	}
-	return 1
 }
 
 func fieldString(fields map[string]interface{}, field string) string {

@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ type plainIndexHit struct {
 func plainIndexEntryPoints() map[string]searchFunc {
 	return map[string]searchFunc{
 		"Search": func(t *testing.T, service *Service, query string) []plainIndexHit {
-			results, err := service.Search(query, 10)
+			results, err := service.Search(context.Background(), query, 10)
 			require.NoError(t, err)
 			hits := make([]plainIndexHit, 0, len(results))
 			for _, r := range results {
@@ -31,7 +32,7 @@ func plainIndexEntryPoints() map[string]searchFunc {
 			return hits
 		},
 		"LabelledSearch": func(t *testing.T, service *Service, query string) []plainIndexHit {
-			results, err := service.LabelledSearch(query, nil, 10)
+			results, err := service.LabelledSearch(context.Background(), query, nil, 10)
 			require.NoError(t, err)
 			hits := make([]plainIndexHit, 0, len(results))
 			for _, r := range results {

@@ -26,7 +26,7 @@ const (
 	handlerAttributionKeptDoc     = "---\nname: Authentication Guide\ndescription: Guide for authentication\n---\nThis document covers authentication.\n"
 	handlerAttributionDoomedDoc   = "---\nname: Doomed Guide\ndescription: Deleted while the shared server runs\n---\nThis document disappears.\n"
 	handlerAttributionPromptDoc   = "---\nname: greet\ndescription: Greeting prompt\narguments:\n  - name: who\n    description: who to greet\n    required: true\n---\nHello {{.who}}"
-	handlerAttributionUnsearchLen = 5000
+	handlerAttributionSearchQuery = "authentication"
 )
 
 type handlerAttributionEntry struct {
@@ -67,13 +67,6 @@ func requireToolCallSucceeded(t *testing.T, ctx context.Context, session *mcp.Cl
 	result, err := session.CallTool(ctx, params)
 	require.NoError(t, err)
 	require.False(t, result.IsError, "the %s call must succeed", params.Name)
-}
-
-// handlerAttributionUnsearchableQuery is one token long enough that its
-// edit-distance-1 automaton exceeds Bleve's Levenshtein DFA state limit, so
-// the real index fails the search without a production seam.
-func handlerAttributionUnsearchableQuery() string {
-	return strings.Repeat("ab", handlerAttributionUnsearchLen/2)
 }
 
 func TestSessionAttribution_HandlerEntriesCarryTheReadyLineSession(t *testing.T) {
@@ -117,8 +110,10 @@ func TestSessionAttribution_HandlerEntriesCarryTheReadyLineSession(t *testing.T)
 	// empty one reaches the handler, which rejects it.
 	_, err = session.GetPrompt(ctx, &mcp.GetPromptParams{Name: handlerAttributionPrompt, Arguments: map[string]string{handlerAttributionPromptArg: ""}})
 	require.Error(t, err)
-	unsearchable := handlerAttributionUnsearchableQuery()
-	requireToolCallFailed(t, ctx, session, &mcp.CallToolParams{Name: "search", Arguments: map[string]any{"query": unsearchable}})
+	// The search handler's ERROR line needs a failing search, which no query
+	// provokes on a healthy index; internal/mcp covers it with a failing
+	// searcher. Its INFO request line carries the session here.
+	requireToolCallSucceeded(t, ctx, session, &mcp.CallToolParams{Name: "search", Arguments: map[string]any{"query": handlerAttributionSearchQuery}})
 	logs := readSharedServerLog(t, h, id)
 
 	expected := []handlerAttributionEntry{
@@ -130,7 +125,7 @@ func TestSessionAttribution_HandlerEntriesCarryTheReadyLineSession(t *testing.T)
 		{name: "read failure", level: "ERROR", msg: "Get resource failed", attrs: "uri=" + handlerAttributionMissingURI, errored: true, count: 1},
 		{name: "prompt requests", level: "INFO", msg: "Prompt request", attrs: "name=" + handlerAttributionPrompt, count: 2},
 		{name: "prompt failure", level: "ERROR", msg: "Prompt retrieval failed", attrs: "name=" + handlerAttributionPrompt, errored: true, count: 1},
-		{name: "search failure", level: "ERROR", msg: "Search failed", attrs: "query=" + unsearchable, errored: true, count: 1},
+		{name: "search request", level: "INFO", msg: "Search request", attrs: "query=" + handlerAttributionSearchQuery, count: 1},
 	}
 	for _, entry := range expected {
 		assert.Len(t, handlerAttributionLinesMatching(logs, entry.pattern(sessionID)), entry.count, "%s entry:\n%s", entry.name, logs)

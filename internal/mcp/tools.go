@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -17,12 +16,12 @@ import (
 
 // SearchToolArgument represents arguments for search tool
 type SearchToolArgument struct {
-	Query string `json:"query" jsonschema_description:"The search query. Use natural language or keywords."`
+	Query string `json:"query" jsonschema:"The search query. Use natural language or keywords. Text between double quotes is matched as an exact phrase, and every result contains each exact phrase."`
 }
 
 // ReadToolArgument represents arguments for read tool
 type ReadToolArgument struct {
-	URI string `json:"uri" jsonschema_description:"The resource URI, exactly as returned by search or a resource listing (e.g. acdc://guides/setup#install)"`
+	URI string `json:"uri" jsonschema:"The resource URI, exactly as returned by search or a resource listing (e.g. acdc://guides/setup#install)"`
 }
 
 // SearchToolOutput is the structured output of the search tool. It mirrors the
@@ -99,25 +98,45 @@ func RegisterReadTool(logger *slog.Logger, s *mcp.Server, catalog resources.Cata
 // NewSearchToolHandler creates the handler for the search tool
 func NewSearchToolHandler(logger *slog.Logger, searchService search.Searcher, revalidator Revalidator, settings config.SearchSettings) mcp.ToolHandlerFor[SearchToolArgument, *SearchToolOutput] {
 	return func(ctx context.Context, req *mcp.CallToolRequest, args SearchToolArgument) (*mcp.CallToolResult, *SearchToolOutput, error) {
-		revalidator.Revalidate(ctx)
-		// Args are already validated and unmarshaled by SDK via jsonschema tags
-		logger.InfoContext(ctx, "Search request", "query", args.Query)
-		if strings.TrimSpace(args.Query) == "" {
-			return nil, nil, errEmptyQuery
-		}
-
-		selected, err := fillSearchPage(searchService, args.Query, settings.ResultMode, settings.MaxResults)
+		blank, err := search.ValidateQuery(ctx, args.Query)
 		if err != nil {
-			logger.ErrorContext(ctx, "Search failed", "query", args.Query, "error", err)
 			return nil, nil, err
 		}
+		revalidator.Revalidate(ctx)
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		// Args are already validated and unmarshaled by SDK via jsonschema tags
+		logger.InfoContext(ctx, "Search request", "query", args.Query)
+		if blank {
+			return nil, nil, search.ContextErrOr(ctx, errEmptyQuery)
+		}
 
-		return &mcp.CallToolResult{
+		selected, err := fillSearchPage(ctx, searchService, args.Query, settings.ResultMode, settings.MaxResults)
+		if err != nil {
+			logSearchError(ctx, logger, args.Query, err)
+			return nil, nil, search.ContextErrOr(ctx, err)
+		}
+
+		result := &mcp.CallToolResult{
 			Content: []mcp.Content{
 				&mcp.TextContent{Text: formatSearchResults(args.Query, selected, settings.ResultMode)},
 			},
-		}, structuredSearchResults(args.Query, selected, settings.ResultMode), nil
+		}
+		structured := structuredSearchResults(args.Query, selected, settings.ResultMode)
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		return result, structured, nil
 	}
+}
+
+func logSearchError(ctx context.Context, logger *slog.Logger, query string, err error) {
+	if ctx.Err() != nil {
+		logger.InfoContext(ctx, "Search cancelled", "query", query, "error", err)
+		return
+	}
+	logger.ErrorContext(ctx, "Search failed", "query", query, "error", err)
 }
 
 // NewReadToolHandler creates the handler for the read tool

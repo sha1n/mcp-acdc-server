@@ -23,12 +23,12 @@ func newRevalidatingSearchBackend(inner uiSearcher, revalidator mcp.Revalidator)
 
 func (b revalidatingSearchBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, error) {
 	b.revalidator.Revalidate(ctx)
-	return b.inner.LabelledSearch(query, labels, limit)
+	return b.inner.LabelledSearch(ctx, query, labels, limit)
 }
 
 func (b revalidatingSearchBackend) Labels(ctx context.Context, prefix string, limit int) ([]search.LabelCount, error) {
 	b.revalidator.Revalidate(ctx)
-	return b.inner.Labels(prefix, limit)
+	return b.inner.Labels(ctx, prefix, limit)
 }
 
 type revalidatingDocuments struct {

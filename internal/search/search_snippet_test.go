@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -34,7 +35,7 @@ func TestSearch_SnippetExcludesLinkDestinations(t *testing.T) {
 		SourceTitle: "Guide", Content: content,
 	}})
 
-	results, err := service.Search("configuration", 10)
+	results, err := service.Search(context.Background(), "configuration", 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 
@@ -74,7 +75,7 @@ func TestSearch_NonContentMatchYieldsBoundedSnippet(t *testing.T) {
 			chunk.Content = body
 			indexChunks(t, service, []domain.Chunk{chunk})
 
-			results, err := service.Search("deployment", 10)
+			results, err := service.Search(context.Background(), "deployment", 10)
 			require.NoError(t, err)
 			require.Len(t, results, 1)
 

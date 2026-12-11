@@ -116,7 +116,7 @@ func (q goldenQuery) run(t *testing.T) {
 	t.Helper()
 
 	service := goldenService(t, q.corpora...)
-	results, err := service.Search(q.query, goldenCandidates)
+	results, err := service.Search(context.Background(), q.query, goldenCandidates)
 	require.NoError(t, err)
 	reportRanking(t, q.query, results)
 
@@ -196,11 +196,13 @@ func TestGolden_ZeroConfigRanking(t *testing.T) {
 			within:    map[string]int{"acdc://README": 6},
 		},
 		{
-			name:      "symptom heading beats an explanatory mention",
-			corpora:   corpus,
-			query:     "401",
-			rationale: "Troubleshooting has a heading for the symptom; authentication.md only mentions the status code while explaining validation.",
-			top:       "acdc://docs/troubleshooting#requests-fail-with-401",
+			name:    "symptom heading beats an explanatory mention",
+			corpora: corpus,
+			query:   "401",
+			rationale: "Troubleshooting has a heading for the symptom; authentication.md only mentions the status code while explaining validation. " +
+				"The 403 section is one edit away and never says 401, so stemming-only matching does not retrieve it.",
+			top:    "acdc://docs/troubleshooting#requests-fail-with-401",
+			absent: []string{"acdc://docs/troubleshooting#requests-fail-with-403"},
 		},
 		{
 			name:      "an unrelated sibling page does not leak in",
@@ -211,15 +213,16 @@ func TestGolden_ZeroConfigRanking(t *testing.T) {
 			absent:    []string{"acdc://docs/deployment/docker"},
 		},
 		{
-			name:    "path labels no longer admit an unrelated document",
+			name:    "path labels do not admit an unrelated document",
 			corpora: corpus,
 			query:   "readiness",
 			rationale: "README has no bearing on readiness probes, and the corpus contains one obviously correct answer. " +
-				"Edit-distance matching is applied to content and headings but not to path_labels, so the label 'readme' — " +
-				"which stems to within one edit of the query — no longer retrieves the file on a term it does not contain. " +
-				"Both leading chunks now come from the page that answers the query; the README is demoted, not excluded.",
-			top:   "acdc://docs/deployment/kubernetes#readiness",
-			ranks: map[string]int{"acdc://README": 3},
+				"Unquoted terms match after stemming only, so the path label 'readme' — which stems to within one edit of the query — " +
+				"does not retrieve the file, and neither do the passing near-misses elsewhere. " +
+				"Measured: the Readiness section leads and the Rolling updates section, which mentions waiting for readiness, is the only other candidate.",
+			top:    "acdc://docs/deployment/kubernetes#readiness",
+			ranks:  map[string]int{"acdc://docs/deployment/kubernetes#rolling-updates": 2},
+			absent: []string{"acdc://README"},
 		},
 		{
 			name:    "one term of a multi-word query is enough to retrieve",
@@ -359,7 +362,7 @@ func TestGolden_ContentBoostCannotOutweighAHeadingMatch(t *testing.T) {
 			settings.ContentBoost = boost
 			service := goldenServiceWith(t, settings, zeroConfigCorpus)
 
-			results, err := service.Search(query, goldenCandidates)
+			results, err := service.Search(context.Background(), query, goldenCandidates)
 			require.NoError(t, err)
 			reportRanking(t, query, results)
 			require.Equal(t, 1, rankOf(results, headingOnly), "heading match must lead at content_boost %g", boost)
@@ -425,7 +428,7 @@ func TestGolden_HeadingBoostInfluenceIsBounded(t *testing.T) {
 			settings.HeadingBoost = tt.boost
 			service := goldenServiceWith(t, settings, zeroConfigCorpus)
 
-			results, err := service.Search(query, goldenCandidates)
+			results, err := service.Search(context.Background(), query, goldenCandidates)
 			require.NoError(t, err)
 			reportRanking(t, query, results)
 			require.Equal(t, tt.wantHeading, rankOf(results, headingOnly), "heading-only document at heading_boost %g", tt.boost)
@@ -434,147 +437,67 @@ func TestGolden_HeadingBoostInfluenceIsBounded(t *testing.T) {
 	}
 }
 
-// TestGolden_FuzzinessPollutesThroughPathLabels measures the cost side of
-// edit-distance matching, isolated to the field that causes it. The corpus has
-// exactly one document about readiness probes. The README has no bearing on
-// the query, but its path label "readme" stems to a term one edit from the
-// query's "readi", so fuzzing path_labels retrieves it on a term it does not
-// contain.
+// TestGolden_MatchingIsStemmingOnly probes what a near-miss query retrieves
+// now that unquoted terms are matched after stemming with no edit distance.
+// A misspelling retrieves nothing unless the stemmer itself reduces it to the
+// indexed term.
 //
-// Expectations are measured, not desired. A change means the ranking model
+// Expectations are measured, not desired. A change means the retrieval model
 // moved.
-func TestGolden_FuzzinessPollutesThroughPathLabels(t *testing.T) {
-	const (
-		query   = "readiness"
-		correct = "acdc://docs/deployment/kubernetes#readiness"
-		junk    = "acdc://README"
-	)
-
-	tests := []struct {
-		name string
-		// fuzziness resolves the edit distance per field, mirroring
-		// Service.fuzziness.
-		fuzziness func(string) int
-		// wantJunk is the README's best rank, or 0 when it is absent.
-		wantJunk int
-	}{
-		{name: "every field", fuzziness: func(string) int { return 1 }, wantJunk: 2},
-		{name: "no field", fuzziness: func(string) int { return 0 }, wantJunk: 0},
-		{name: "every field but path labels", fuzziness: fieldFuzziness, wantJunk: 3},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			service := goldenService(t, zeroConfigCorpus)
-			service.fuzziness = tt.fuzziness
-
-			results, err := service.Search(query, goldenCandidates)
-			require.NoError(t, err)
-			reportRanking(t, query, results)
-
-			require.Equal(t, 1, rankOf(results, correct), "the page that answers the query must lead")
-			require.Equal(t, tt.wantJunk, rankOf(results, junk), "README rank with fuzziness %q", tt.name)
-		})
-	}
-}
-
-// TestGolden_FuzzinessRecallProbes measures the benefit side of edit-distance
-// matching: what a mistyped query retrieves with it and without it.
-//
-// A probe is only meaningful if it stems to a term within edit distance 1 of
-// its target — the analyzer runs before the fuzzy searcher, and stemming a
-// misspelling is not predictable. Verify any new probe with an analyzer dump
-// before adding it; a probe that misses measures nothing while still passing.
-func TestGolden_FuzzinessRecallProbes(t *testing.T) {
+func TestGolden_MatchingIsStemmingOnly(t *testing.T) {
 	tests := []struct {
 		name  string
 		probe string
-		// wantFuzzy is the chunk URI required at rank 1 with edit distance 1 on
-		// every field, or "" when the probe must retrieve nothing at all.
-		wantFuzzy string
-		// wantExact is the same with edit-distance matching off everywhere.
-		wantExact string
-		// wantShipped is the same under the shipped per-field policy.
-		wantShipped string
-		rationale   string
+		// want is the chunk URI required at rank 1, or "" when the probe must
+		// retrieve nothing at all.
+		want      string
+		rationale string
 	}{
 		{
-			name:        "a dropped character is rescued",
-			probe:       "authentcation",
-			wantFuzzy:   "acdc://docs/authentication#authentication",
-			wantExact:   "",
-			wantShipped: "acdc://docs/authentication#authentication",
-			rationale:   "authentcation stems to authentc, one edit from authentication's authent.",
+			name:      "a dropped character retrieves nothing",
+			probe:     "authentcation",
+			rationale: "authentcation stems to authentc, one edit from authentication's authent. With typo tolerance this ranked the Authentication page first; without it nothing matches.",
 		},
 		{
-			name:        "a dropped character mid-word is rescued",
-			probe:       "compation",
-			wantFuzzy:   "acdc://docs/internals/indexing#segment-compaction",
-			wantExact:   "",
-			wantShipped: "acdc://docs/internals/indexing#segment-compaction",
-			rationale:   "compation stems to compat, one edit from compaction's compact.",
+			name:      "a dropped character mid-word retrieves nothing",
+			probe:     "compation",
+			rationale: "compation stems to compat, one edit from compaction's compact. With typo tolerance this retrieved the Segment compaction section; without it nothing matches.",
 		},
 		{
-			name:        "a dropped character in a heading term is rescued",
-			probe:       "cheksums",
-			wantFuzzy:   "acdc://docs/internals/indexing#checksums",
-			wantExact:   "",
-			wantShipped: "acdc://docs/internals/indexing#checksums",
-			rationale:   "cheksums stems to cheksum, one edit from checksums' checksum.",
+			name:      "a dropped character in a heading term retrieves nothing",
+			probe:     "cheksums",
+			rationale: "cheksums stems to cheksum, one edit from checksums' checksum. With typo tolerance this retrieved the Checksums section; without it nothing matches.",
 		},
 		{
-			name:        "the stemmer alone handles a plural near-miss",
-			probe:       "kubernets",
-			wantFuzzy:   "acdc://docs/deployment/kubernetes#running-ledger-on-kubernetes",
-			wantExact:   "acdc://docs/deployment/kubernetes#running-ledger-on-kubernetes",
-			wantShipped: "acdc://docs/deployment/kubernetes#running-ledger-on-kubernetes",
-			rationale:   "Both kubernets and kubernetes stem to kubernet, so this costs no fuzziness. Control: without it the table reads as though fuzziness were the only thing rescuing near-misses.",
+			name:      "the stemmer alone handles a plural near-miss",
+			probe:     "kubernets",
+			want:      "acdc://docs/deployment/kubernetes#running-ledger-on-kubernetes",
+			rationale: "Both kubernets and kubernetes stem to kubernet, so the stemmer matches them with no edit distance. Control: stemming still reconciles word forms.",
 		},
 		{
-			name:        "a two-edit typo is beyond rescue",
-			probe:       "deploymnet",
-			wantFuzzy:   "",
-			wantExact:   "",
-			wantShipped: "",
-			rationale:   "deploymnet does not stem at all, leaving it four edits from deployment's deploy. Control: edit distance 1 is a narrow safety net, not typo correction.",
+			name:      "a two-edit typo retrieves nothing",
+			probe:     "deploymnet",
+			rationale: "deploymnet does not stem at all, leaving it four edits from deployment's deploy.",
 		},
 		{
-			name:        "a British spelling is beyond rescue",
-			probe:       "authorisation",
-			wantFuzzy:   "",
-			wantExact:   "",
-			wantShipped: "",
-			rationale:   "The stemmer takes authorization to author but authorisation only to authoris — two edits apart. Control: fuzziness is not a spelling-variant mechanism.",
+			name:      "a British spelling retrieves nothing",
+			probe:     "authorisation",
+			rationale: "The stemmer takes authorization to author but authorisation only to authoris. Stemming is not a spelling-variant mechanism.",
 		},
 	}
 
+	service := goldenService(t, zeroConfigCorpus)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Log(tt.rationale)
-			for _, setting := range []struct {
-				label     string
-				fuzziness func(string) int
-				want      string
-			}{
-				{"fuzzy", func(string) int { return 1 }, tt.wantFuzzy},
-				{"exact", func(string) int { return 0 }, tt.wantExact},
-				{"shipped", fieldFuzziness, tt.wantShipped},
-			} {
-				t.Run(setting.label, func(t *testing.T) {
-					service := goldenService(t, zeroConfigCorpus)
-					service.fuzziness = setting.fuzziness
+			results, err := service.Search(context.Background(), tt.probe, goldenCandidates)
+			require.NoError(t, err)
+			reportRanking(t, tt.probe, results)
 
-					results, err := service.Search(tt.probe, goldenCandidates)
-					require.NoError(t, err)
-					reportRanking(t, tt.probe, results)
-
-					if setting.want == "" {
-						require.Empty(t, results, "%s\n%q must retrieve nothing under the %s policy", tt.rationale, tt.probe, setting.label)
-						return
-					}
-					require.Equal(t, 1, rankOf(results, setting.want), "%s\n%q under the %s policy", tt.rationale, tt.probe, setting.label)
-				})
+			if tt.want == "" {
+				require.Empty(t, results, "%s\n%q must retrieve nothing", tt.rationale, tt.probe)
+				return
 			}
+			require.Equal(t, 1, rankOf(results, tt.want), "%s\n%q", tt.rationale, tt.probe)
 		})
 	}
 }
@@ -586,13 +509,12 @@ func fieldClauseCandidates(t *testing.T, service *Service, field, queryStr strin
 
 	clause := bleve.NewMatchQuery(queryStr)
 	clause.SetField(field)
-	clause.SetFuzziness(service.fuzziness(field))
 	clause.SetOperator(operator)
 
 	request := bleve.NewSearchRequest(clause)
 	request.Size = 100
 
-	result, err := service.index.Search(request)
+	result, err := service.index.SearchInContext(context.Background(), request)
 	require.NoError(t, err)
 	return len(result.Hits)
 }
@@ -626,7 +548,7 @@ func TestGolden_RequiringEveryTermEmptiesTheShortFields(t *testing.T) {
 		{domain.FieldHeadingPath, 5, 0},
 		{domain.FieldSourceTitle, 5, 0},
 		{domain.FieldPathLabels, 5, 0},
-		{domain.FieldContent, 6, 0},
+		{domain.FieldContent, 5, 0},
 	}
 
 	for _, tt := range tests {

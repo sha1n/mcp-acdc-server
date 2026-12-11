@@ -104,7 +104,7 @@ The search state lives in the URL, so a search can be bookmarked or shared:
 
 A chunk's labels are the union of its document's [path labels](authoring-resources.md#path-labels) and its frontmatter `keywords`: each whole value is trimmed and lower-cased, empty values are dropped, and duplicates are removed. A document at `guides/docker-setup.md` with `keywords: [Containers]` carries `guides`, `docker`, `setup`, and `containers`. Each keyword is one label, taken whole: `keywords: ["on call"]` gives the single label `on call`, not `on` and `call`.
 
-- Label filters are exact, case-insensitive matches. They are not stemmed and not fuzzy.
+- Label filters are exact, case-insensitive matches. They are not stemmed.
 - Several label filters are combined with **AND**: a result must carry every selected label.
 - A label filter narrows a text search without changing its scores or its order.
 - Labels without a text query list every chunk carrying all selected labels, in document order (by document URI, then line), with a score of `0`.
@@ -278,7 +278,7 @@ With neither `q` nor a `label`, the response is `200` with an empty `results` ar
 | `start_line`, `end_line` | Line range of the chunk in the document |
 | `score` | Relevance score; `0` for a label-only search |
 | `document_url` | Document page URL, anchored at the chunk's section heading. No anchor for text that precedes the first heading. |
-| `snippet` | Up to 200 characters of the chunk's plain text around its densest run of matches, HTML-escaped, with matches wrapped in `<mark>`. Cuts fall between words, and `…` marks text omitted before or after. Without a text match (a label-only search), the start of the chunk's text, or the document title when the chunk has no text. |
+| `snippet` | Up to 200 characters of the chunk's plain text around its densest run of matches, HTML-escaped, with matches wrapped in `<mark>`. The window prefers runs holding more exact-phrase occurrences, and an exact phrase is always shown whole: an occurrence longer than 200 characters extends the snippet to hold it. An ordinary match longer than the window is not shown. Cuts fall between words, and `…` marks text omitted before or after. Without a text match (a label-only search), the start of the chunk's text, or the document title when the chunk has no text. |
 | `content` | The chunk's Markdown |
 | `content_html` | `content` rendered under the rules in [What is rendered](#what-is-rendered-and-what-is-not), without heading ids |
 

@@ -233,7 +233,7 @@ For authenticated servers, supply the `Authorization` or `X-API-Key` header thro
 
 ## Features
 
-- **Full-text search** — stemming, bounded fuzzy matching, and per-field boosting
+- **Full-text search** — stemming, exact phrases, and per-field boosting
 - **Document discovery** — finds documents automatically
 - **Dynamic prompt discovery** — prompts scanned automatically
 - **Content refresh** — `search`, `read`, and resource reads re-check the content directory (debounced to once every 2s) and rebuild in place, so mid-session edits appear without a restart

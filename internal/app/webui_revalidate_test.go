@@ -34,7 +34,7 @@ func (l *callLog) requireRequestContexts(t *testing.T, want any, count int) {
 	}
 }
 
-// loggingUIBackend embeds fakeSearcher only to satisfy the ctx-less uiSearcher
+// loggingUIBackend embeds fakeSearcher only to satisfy the uiSearcher
 // method set; its own LabelledSearch and Labels shadow the embedded ones.
 type loggingUIBackend struct {
 	*fakeSearcher
@@ -44,12 +44,12 @@ type loggingUIBackend struct {
 	err     error
 }
 
-func (b loggingUIBackend) LabelledSearch(string, []string, int) ([]search.LabelledResult, error) {
+func (b loggingUIBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, error) {
 	b.log.calls = append(b.log.calls, "search")
 	return b.results, b.err
 }
 
-func (b loggingUIBackend) Labels(string, int) ([]search.LabelCount, error) {
+func (b loggingUIBackend) Labels(context.Context, string, int) ([]search.LabelCount, error) {
 	b.log.calls = append(b.log.calls, "labels")
 	return b.labels, b.err
 }
