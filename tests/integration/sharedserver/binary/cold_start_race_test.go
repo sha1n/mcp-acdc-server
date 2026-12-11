@@ -20,8 +20,8 @@ const coldStartRaceRounds = 5
 // Both sessions are held behind one barrier before exec and released by one
 // close, so they start discovery against the cold identity together. A
 // candidate that loses the lock exits before opening the log, so the log
-// counts runs, not spawns; the long linger means no run can expire and be
-// replaced, and both sessions are attached when the log is read.
+// counts runs, not spawns; the attached linger means no run can expire and
+// be replaced, and both sessions are attached when the log is read.
 func TestBinary_TwoSessionsRacingAColdStartAttachToOneSharedServer(t *testing.T) {
 	deadline := time.Now().Add(binaryTestBudget)
 	for round := range coldStartRaceRounds {
@@ -33,7 +33,7 @@ func TestBinary_TwoSessionsRacingAColdStartAttachToOneSharedServer(t *testing.T)
 
 func raceColdStart(t *testing.T, deadline time.Time) {
 	env := testkit.NewBinaryEnv(t, acdcBinary)
-	args := sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", longLinger)
+	args := sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", attachedLinger)
 	barrier := testkit.NewStartBarrier(t)
 	first := env.StartBehind(t, barrier, args...)
 	second := env.StartBehind(t, barrier, args...)

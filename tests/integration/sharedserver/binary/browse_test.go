@@ -59,7 +59,7 @@ func TestBinary_BrowseColdStartsASharedServerAndPrintsItsWebUIURL(t *testing.T) 
 func TestBinary_BrowseUsesTheSharedServerOfAnAttachedSession(t *testing.T) {
 	deadline := time.Now().Add(binaryTestBudget)
 	env := testkit.NewBinaryEnv(t, acdcBinary)
-	args := sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", longLinger)
+	args := sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", attachedLinger)
 	launch := env.Start(t, args...)
 	handshake(t, launch, deadline)
 	session, logPath := awaitIsolatedAttach(t, env, launch, deadline)

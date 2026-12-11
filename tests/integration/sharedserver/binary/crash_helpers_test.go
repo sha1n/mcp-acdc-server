@@ -13,9 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// longLinger keeps every run alive for the whole test, so no run ends or is
-// replaced except by the test's own signal.
-const longLinger = "10m"
+// attachedLinger bounds only the window from a run's bind to its first
+// session's hello, and the leak guard's wait at cleanup: every run the test
+// observes has a session attached from that hello, which attaches before
+// the build, to the test's end, so no run expires or is replaced except by
+// the test's own signal.
+const attachedLinger = "5s"
 
 // attachedSession is a handshaken session and the run serving it.
 type attachedSession struct {
@@ -29,7 +32,7 @@ type attachedSession struct {
 func startAttachedSession(t *testing.T, deadline time.Time) attachedSession {
 	t.Helper()
 	env := testkit.NewBinaryEnv(t, acdcBinary)
-	launch := env.Start(t, sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", longLinger)...)
+	launch := env.Start(t, sharedLaunchArgs(testkit.CreateTestContentDir(t, nil), "--shared-server-linger", attachedLinger)...)
 	handshake(t, launch, deadline)
 	session, logPath := awaitIsolatedAttach(t, env, launch, deadline)
 	return attachedSession{env: env, launch: launch, session: session, logPath: logPath,

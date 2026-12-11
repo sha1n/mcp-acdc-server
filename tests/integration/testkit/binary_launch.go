@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -59,7 +60,7 @@ type BinaryEnv struct {
 // NewBinaryEnv creates the environment and registers its leak guard. The
 // guard is registered after the directory removal, so it runs before it and
 // still finds the shared server logs and locks, and before every launch,
-// whose kill therefore runs before it.
+// whose stop therefore runs before it.
 func NewBinaryEnv(t testing.TB, binary string) *BinaryEnv {
 	t.Helper()
 	root, err := os.MkdirTemp("/tmp", "acdc-")
@@ -152,6 +153,15 @@ func launchLinger(args []string) time.Duration {
 	return linger
 }
 
+// stopTimings bound each step of a launch's graceful stop.
+type stopTimings struct{ stdin, term, kill time.Duration }
+
+const (
+	launchStopStdinGrace = 2 * time.Second  // after stdin EOF, before SIGTERM
+	launchStopTermGrace  = 2 * time.Second  // after SIGTERM, before SIGKILL
+	launchStopKillBound  = 10 * time.Second // after SIGKILL, before giving up
+)
+
 // BinaryLaunch is one acdc-mcp process with its host stdio as pipes.
 type BinaryLaunch struct {
 	cmd      *exec.Cmd
@@ -162,10 +172,23 @@ type BinaryLaunch struct {
 	done     chan struct{}
 	exitCode int
 	waitErr  error
+
+	// procMu orders every signal against the start of the reap: on Darwin a
+	// child cannot be waited for without being reaped, and a signal sent once
+	// the reap may have begun can reach a recycled PID.
+	procMu  sync.Mutex
+	reaping bool
+
+	discard     chan struct{}
+	discardOnce sync.Once
+	stopTimings stopTimings
+	// onStopSignal, when set, is called by stop before each signal it sends.
+	onStopSignal func(os.Signal)
 }
 
-// Start launches the binary with args. The process is killed at the end of
-// the test if it is still running.
+// Start launches the binary with args. At the end of the test a process
+// still running is stopped: its stdin is closed, then it is sent SIGTERM,
+// then SIGKILL.
 func (e *BinaryEnv) Start(t testing.TB, args ...string) *BinaryLaunch {
 	t.Helper()
 	l := e.newLaunch(args)
@@ -199,7 +222,15 @@ func (e *BinaryEnv) newLaunch(args []string) *BinaryLaunch {
 	cmd := exec.Command(e.Binary, args...)
 	cmd.Env = e.env
 	cmd.Dir = e.Root
-	return &BinaryLaunch{cmd: cmd, lines: make(chan string, 64), stderr: &lockedLines{}, output: &lockedLines{}, done: make(chan struct{})}
+	return &BinaryLaunch{
+		cmd:         cmd,
+		lines:       make(chan string, 64),
+		stderr:      &lockedLines{},
+		output:      &lockedLines{},
+		done:        make(chan struct{}),
+		discard:     make(chan struct{}),
+		stopTimings: stopTimings{stdin: launchStopStdinGrace, term: launchStopTermGrace, kill: launchStopKillBound},
+	}
 }
 
 // start closes childEnd, the parent's copy of a pipe end the child writes, so
@@ -220,7 +251,7 @@ func (l *BinaryLaunch) start(t testing.TB, stdout io.ReadCloser, childEnd io.Clo
 		t.Fatalf("failed to start %s: %v", l.cmd.Path, err)
 	}
 	go l.pump(stdout, onLine)
-	t.Cleanup(l.kill)
+	t.Cleanup(func() { l.stop(t) })
 }
 
 func (l *BinaryLaunch) pump(stdout io.ReadCloser, onLine func(string)) {
@@ -230,21 +261,42 @@ func (l *BinaryLaunch) pump(stdout io.ReadCloser, onLine func(string)) {
 		onLine(scanner.Text())
 	}
 	close(l.lines)
+	if scanner.Err() != nil {
+		// A scan that failed, on an overlong line, leaves the child running with
+		// stdout open; the reap must wait for its EOF, so that until then stop
+		// can still signal it.
+		_, _ = io.Copy(io.Discard, stdout)
+	}
 	_ = stdout.Close()
+	l.procMu.Lock()
+	l.reaping = true
+	l.procMu.Unlock()
 	err := l.cmd.Wait()
-	l.exitCode = l.cmd.ProcessState.ExitCode()
+	l.exitCode = -1
+	if l.cmd.ProcessState != nil {
+		l.exitCode = l.cmd.ProcessState.ExitCode()
+	}
 	l.waitErr = err
 	close(l.done)
 }
 
+// deliver hands line to ReadLine, or drops it once the launch is stopping,
+// so the pump never blocks on output nobody reads.
+func (l *BinaryLaunch) deliver(line string) {
+	select {
+	case l.lines <- line:
+	case <-l.discard:
+	}
+}
+
 func (l *BinaryLaunch) relayStdoutLine(line string) {
-	l.lines <- line
+	l.deliver(line)
 }
 
 func (l *BinaryLaunch) classifyOutputLine(line string) {
 	_, _ = l.output.Write([]byte(line + "\n"))
 	if strings.HasPrefix(line, "{") {
-		l.lines <- line
+		l.deliver(line)
 		return
 	}
 	_, _ = l.stderr.Write([]byte(line + "\n"))
@@ -256,17 +308,67 @@ func (l *BinaryLaunch) Output() string {
 	return l.output.String()
 }
 
-func (l *BinaryLaunch) kill() {
+// stop ends the launch gracefully: stdin EOF, then SIGTERM, then SIGKILL,
+// each awaited up to its bound. It asserts nothing about how the launch
+// ended.
+func (l *BinaryLaunch) stop(t testing.TB) {
+	if l.ended(0) {
+		return
+	}
+	l.discardOnce.Do(func() { close(l.discard) })
+	_ = l.stdin.Close()
+	if l.ended(l.stopTimings.stdin) {
+		return
+	}
+	l.stopSignal(syscall.SIGTERM)
+	if l.ended(l.stopTimings.term) {
+		return
+	}
+	l.stopSignal(syscall.SIGKILL)
+	if l.ended(l.stopTimings.kill) {
+		return
+	}
+	t.Logf("launch pid %d did not end within %s after SIGKILL; left running", l.cmd.Process.Pid, l.stopTimings.kill)
+}
+
+func (l *BinaryLaunch) stopSignal(sig os.Signal) {
+	if l.onStopSignal != nil {
+		l.onStopSignal(sig)
+	}
+	_ = l.signal(sig)
+}
+
+// ended reports whether the launch has been reaped within d.
+func (l *BinaryLaunch) ended(d time.Duration) bool {
 	select {
 	case <-l.done:
-		return
+		return true
 	default:
 	}
-	_ = l.cmd.Process.Kill()
-	_ = l.stdin.Close()
-	for range l.lines {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-l.done:
+		return true
+	case <-timer.C:
+		return false
 	}
-	<-l.done
+}
+
+// signal is the only path by which a launch is signalled; see procMu.
+func (l *BinaryLaunch) signal(sig os.Signal) error {
+	l.procMu.Lock()
+	defer l.procMu.Unlock()
+	if l.reaping {
+		return os.ErrProcessDone
+	}
+	return l.cmd.Process.Signal(sig)
+}
+
+func (l *BinaryLaunch) reapBegun() bool {
+	l.procMu.Lock()
+	defer l.procMu.Unlock()
+	return l.reaping
 }
 
 // Send writes one line to the process's stdin.
@@ -275,9 +377,16 @@ func (l *BinaryLaunch) Send(line string) error {
 	return err
 }
 
-// Signal sends sig to the process.
+// Signal sends sig to the process through the launch's own handle; it is a
+// no-op returning os.ErrProcessDone once the launch is being reaped.
 func (l *BinaryLaunch) Signal(sig os.Signal) error {
-	return l.cmd.Process.Signal(sig)
+	return l.signal(sig)
+}
+
+// HardKill sends SIGKILL through the launch's own handle; it is a no-op
+// returning os.ErrProcessDone once the launch is being reaped.
+func (l *BinaryLaunch) HardKill() error {
+	return l.signal(syscall.SIGKILL)
 }
 
 // CloseStdin ends the host input, which ends a session.

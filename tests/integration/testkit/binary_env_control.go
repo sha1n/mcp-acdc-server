@@ -66,6 +66,7 @@ func (e *BinaryEnv) UseBinaryCopy(t testing.TB) {
 	if err := copyExecutable(e.Binary, binary); err != nil {
 		t.Fatalf("failed to copy the binary: %v", err)
 	}
+	recordBinaryCopy(binary)
 	e.Binary = binary
 }
 
