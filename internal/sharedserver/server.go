@@ -20,6 +20,11 @@ var ErrLockNotAcquired = errors.New("shared server lock not acquired")
 // shared server has logged it and exits before binding.
 var ErrIdentityMismatch = errors.New("shared server identity does not match its content")
 
+// ErrNotGranted reports that the spawner of a handed-off candidate did not
+// grant it. Run returns it before any lock, log or socket exists; the caller
+// must exit without writing anything.
+var ErrNotGranted = errors.New("shared server candidate not granted")
+
 // BuildFunc builds the catalog, index and MCP server, logging through the
 // shared server's logger. The returned cleanup, if any, runs after the last
 // session ends.
@@ -55,6 +60,10 @@ type Config struct {
 	// ViewerWindow, if set, replaces ViewerWindow: how long a viewer of the
 	// Web UI stays live after its last heartbeat.
 	ViewerWindow time.Duration
+	// Gate, if set, runs after the endpoint directory and socket path checks and
+	// before the lock is tried. A non-nil error ends Run with an error wrapping
+	// both ErrNotGranted and that error, before any lock, log or socket exists.
+	Gate func(context.Context) error
 	// Linger below config.MinSharedServerLinger is rejected before anything
 	// is created, as settings validation rejects it.
 	Linger time.Duration
