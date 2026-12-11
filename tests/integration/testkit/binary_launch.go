@@ -389,6 +389,13 @@ func (l *BinaryLaunch) HardKill() error {
 	return l.signal(syscall.SIGKILL)
 }
 
+// PID returns the process ID of the launch for ps listings only. It must
+// never be signalled: once the launch is reaped the PID can be reused, so
+// signals go through Signal or HardKill.
+func (l *BinaryLaunch) PID() int {
+	return l.cmd.Process.Pid
+}
+
 // CloseStdin ends the host input, which ends a session.
 func (l *BinaryLaunch) CloseStdin() error {
 	return l.stdin.Close()
