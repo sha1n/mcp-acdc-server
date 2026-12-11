@@ -67,7 +67,9 @@ type exitObservation struct {
 
 // dialUnlessExited dials once, cancelling the dial if the server exits while
 // it is in flight. The watcher is joined before returning, so a result it
-// received is handed back to the caller and never left in flight.
+// received is handed back to the caller and never left in flight. An exit
+// queued when the watcher stopped is also reported: with both ready, the
+// watcher may have selected halt.
 func dialUnlessExited(socketPath string, exited chan error, deadline time.Time) (net.Conn, exitObservation, error) {
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
@@ -85,5 +87,13 @@ func dialUnlessExited(socketPath string, exited chan error, deadline time.Time) 
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "unix", socketPath)
 	close(halt)
-	return conn, <-watched, err
+	exit := <-watched
+	if !exit.observed {
+		select {
+		case result := <-exited:
+			exit = exitObservation{observed: true, result: result}
+		default:
+		}
+	}
+	return conn, exit, err
 }
