@@ -109,13 +109,13 @@ func NewSearchToolHandler(logger *slog.Logger, searchService search.Searcher, re
 		// Args are already validated and unmarshaled by SDK via jsonschema tags
 		logger.InfoContext(ctx, "Search request", "query", args.Query)
 		if blank {
-			return nil, nil, errEmptyQuery
+			return nil, nil, search.ContextErrOr(ctx, errEmptyQuery)
 		}
 
 		selected, err := fillSearchPage(ctx, searchService, args.Query, settings.ResultMode, settings.MaxResults)
 		if err != nil {
 			logSearchError(ctx, logger, args.Query, err)
-			return nil, nil, err
+			return nil, nil, search.ContextErrOr(ctx, err)
 		}
 
 		result := &mcp.CallToolResult{

@@ -129,7 +129,7 @@ func (h *apiHandler) config(*http.Request) (any, error) {
 func (h *apiHandler) labels(r *http.Request) (any, error) {
 	query := r.URL.Query()
 	limit, err := parseLimit(query.Get("limit"), defaultLabelLimit)
-	if err != nil {
+	if err = search.ContextErrOr(r.Context(), err); err != nil {
 		return nil, err
 	}
 	counts, err := h.backend.Labels(r.Context(), strings.TrimSpace(query.Get("q")), limit)
@@ -146,7 +146,7 @@ func (h *apiHandler) labels(r *http.Request) (any, error) {
 func (h *apiHandler) search(r *http.Request) (any, error) {
 	query := r.URL.Query()
 	limit, err := parseLimit(query.Get("limit"), h.settings.MaxResults)
-	if err != nil {
+	if err = search.ContextErrOr(r.Context(), err); err != nil {
 		return nil, err
 	}
 	response := searchResponse{
