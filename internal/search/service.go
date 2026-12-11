@@ -9,7 +9,6 @@ import (
 	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/index/scorch"
 	"github.com/blevesearch/bleve/v2/mapping"
-	"github.com/blevesearch/bleve/v2/search/query"
 	"github.com/sha1n/mcp-acdc-server/internal/config"
 	"github.com/sha1n/mcp-acdc-server/internal/domain"
 )
@@ -226,7 +225,7 @@ func buildMapping() mapping.IndexMapping {
 	// Nothing queries bleve's composite _all field: every clause Search builds
 	// names an explicit field. Composing into it would index every token twice.
 	searchableText.IncludeInAll = false
-	searchableText.Analyzer = "en"
+	searchableText.Analyzer = searchableAnalyzerName
 
 	// The content field indexes a chunk's plain-text projection, which is
 	// re-derived from the stored markdown for display, so storing it too
@@ -234,7 +233,7 @@ func buildMapping() mapping.IndexMapping {
 	searchableBody := bleve.NewTextFieldMapping()
 	searchableBody.Store = false
 	searchableBody.IncludeInAll = false
-	searchableBody.Analyzer = "en"
+	searchableBody.Analyzer = searchableAnalyzerName
 
 	storedMarkdown := bleve.NewTextFieldMapping()
 	storedMarkdown.Index = false
@@ -379,29 +378,16 @@ func (s *Service) resultLimit(limit int) int {
 	return s.settings.MaxResults
 }
 
-// boostedFieldQueries builds one match clause per field carrying a positive boost.
-// Bleve's boost only scales a matching clause's score contribution — it does not
-// stop the clause from matching — so a field configured at boost 0 is omitted
-// entirely rather than included with a score of zero. The guard is <= 0, not
-// == 0, because NewService accepts an unvalidated SearchSettings: a negative
-// boost would feed a negative weight into bleve's sumOfSquaredWeights,
-// producing a NaN queryNorm and NaN scores for every clause, not just its own.
-func (s *Service) boostedFieldQueries(queryStr string) []query.Query {
-	fields := s.boostedFields()
-	queries := make([]query.Query, 0, len(fields))
-	for _, f := range fields {
-		queries = append(queries, fieldQuery(queryStr, f.name, f.boost))
-	}
-	return queries
-}
-
 type boostedField struct {
 	name  string
 	boost float64
 }
 
 // boostedFields lists the searchable fields in clause order, without those
-// whose boost is not positive.
+// whose boost is not positive. The guard is <= 0, not == 0, because NewService
+// accepts an unvalidated SearchSettings: a negative boost would feed a negative
+// weight into bleve's sumOfSquaredWeights, producing a NaN queryNorm and NaN
+// scores for every clause, not just its own.
 func (s *Service) boostedFields() []boostedField {
 	fields := []boostedField{
 		{domain.FieldKeywords, s.settings.KeywordsBoost},
@@ -417,13 +403,6 @@ func (s *Service) boostedFields() []boostedField {
 		}
 	}
 	return boosted
-}
-
-func fieldQuery(queryStr, field string, boost float64) *query.MatchQuery {
-	fieldQuery := bleve.NewMatchQuery(queryStr)
-	fieldQuery.SetField(field)
-	fieldQuery.SetBoost(boost)
-	return fieldQuery
 }
 
 func fieldString(fields map[string]interface{}, field string) string {
