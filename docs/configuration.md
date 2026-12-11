@@ -292,7 +292,7 @@ A shared server is a detached process that outlives the host session by the ling
 
 #### Socket and lock file
 
-Each shared server has a socket `<id>.sock` and a lock file `<id>.lock`, where `<id>` is the server identity, in the per-user endpoint directory: a runtime directory on Linux, a cache directory on macOS (locations in [Files and directories](#files-and-directories)). The socket is removed when the shared server exits, including on a first SIGTERM or SIGINT; the lock file stays. A shared server that is killed with SIGKILL, crashes, or is ended at once by a second signal leaves its socket behind (see [Logging, files and credentials](#logging-files-and-credentials)).
+Each shared server has a socket `<id>.sock` and a lock file `<id>.lock`, where `<id>` is the server identity, in the per-user endpoint directory: a runtime directory on Linux, a cache directory on macOS (locations in [Files and directories](#files-and-directories)). The socket is removed when the shared server exits, including on a first SIGTERM or SIGINT; the lock file stays. A shared server that is killed with SIGKILL, crashes, or is ended at once by a second signal may leave its socket behind (see [Logging, files and credentials](#logging-files-and-credentials)).
 
 #### Log directory
 
@@ -364,7 +364,7 @@ Every limitation below comes from sharing or proxying and is avoided by [opting 
 - A lost lock and lock I/O errors are not logged; the session proxy sees only a failed attempt to reach a shared server.
 - An existing log directory is used with whatever mode it has, a FIFO at `<id>.log` blocks the log open while the shared server holds its lock, and symbolic links among the log directory's ancestors are followed. Likewise for the endpoint directory, the replacement of an ancestor directory and setuid, setgid and sticky bits are not checked.
 - Under `search.in_memory=false`, a shared server that crashes or is ended by SIGTERM or SIGINT leaves its `acdc_search_*` directory in the system temp directory, one per occurrence; nothing cleans these up, and they are left to the operating system's temp cleaner.
-- A shared server that is killed with SIGKILL, crashes, or is ended at once by a second SIGTERM or SIGINT leaves its `<id>.sock` in the endpoint directory. It is harmless: the next shared server with that identity replaces it, and a socket whose identity does not recur is never dialed. Such a socket may be deleted while no `acdc-mcp` process runs.
+- A shared server that is killed with SIGKILL, crashes, or is ended at once by a second SIGTERM or SIGINT may leave its `<id>.sock` in the endpoint directory. It is harmless: the next shared server with that identity replaces it, and a socket whose identity does not recur is never dialed. Such a socket may be deleted while no `acdc-mcp` process runs.
 - Credentials passed through the environment (for example `ACDC_MCP_AUTH_*`) remain in the shared server's environment until it exits, including the linger.
 
 #### Web UI from `browse`

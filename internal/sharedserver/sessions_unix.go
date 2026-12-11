@@ -117,7 +117,9 @@ func (a *sessionAcceptor) start() {
 // this sequence ends.
 func (a *sessionAcceptor) run() {
 	a.err = a.acceptLoop()
-	a.closeAndUnlink()
+	if !a.lingeredOut {
+		a.closeAndUnlink()
+	}
 	a.cancel()
 	a.linger.stop()
 	a.endSessions()
