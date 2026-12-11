@@ -490,3 +490,215 @@ func TestCatalogRefresher_Revalidate_CancelledContext_KeepsPreviousGenerationAnd
 	require.ElementsMatch(t, []string{"acdc://new"}, listResourceURIs(t, server))
 	require.Equal(t, "digest-b", r.walkDigest)
 }
+
+// stallTimeout only detects a stall; no test relies on it elapsing.
+const stallTimeout = 5 * time.Second
+
+// gatedRefresh drives a catalogRefresher whose content changes from initial to
+// edited, with the rebuild of edited held in reindex until release is closed.
+// Its fingerprint and discovery follow content, so a test can make a further
+// edit while that rebuild is in progress.
+type gatedRefresh struct {
+	r        *catalogRefresher
+	clock    *fakeClock
+	initial  *resources.ResourceProvider
+	edited   *resources.ResourceProvider
+	entered  chan struct{}
+	release  chan struct{}
+	rebuilds atomic.Int32
+	reindex  atomic.Value // func() error, the outcome of the gated rebuild
+	content  atomic.Value // contentVersion
+}
+
+type contentVersion struct {
+	walkDigest string
+	discovery  resources.DiscoveryResult
+	provider   *resources.ResourceProvider
+}
+
+func newGatedRefresh(t *testing.T) *gatedRefresh {
+	t.Helper()
+	clock := newFakeClock()
+	initialDocs := []domain.Document{{URI: "acdc://old", Name: "Old", MIMEType: "text/markdown", Content: "old", Fingerprint: "f1"}}
+	editedDocs := []domain.Document{{URI: "acdc://new", Name: "New", MIMEType: "text/markdown", Content: "new", Fingerprint: "f2"}}
+	g := &gatedRefresh{
+		clock:   clock,
+		initial: mustProvider(t, initialDocs),
+		edited:  mustProvider(t, editedDocs),
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	g.r, _ = newTestRefresher(t, g.initial, clock)
+	g.r.walkDigest = "digest-a"
+	g.r.contentDigest = computeContentDigest(initialDocs)
+	g.content.Store(contentVersion{walkDigest: "digest-b", discovery: resources.DiscoveryResult{Documents: editedDocs}, provider: g.edited})
+	g.reindex.Store(func() error { return nil })
+
+	g.r.fingerprint = func(context.Context) (string, error) {
+		return g.content.Load().(contentVersion).walkDigest, nil
+	}
+	g.r.discover = func(context.Context) (resources.DiscoveryResult, error) {
+		return g.content.Load().(contentVersion).discovery, nil
+	}
+	g.r.assemble = func(resources.DiscoveryResult) (*resources.ResourceProvider, error) {
+		return g.content.Load().(contentVersion).provider, nil
+	}
+	g.r.reindex = func(_ context.Context, provider *resources.ResourceProvider) error {
+		g.rebuilds.Add(1)
+		if provider != g.edited {
+			return nil
+		}
+		close(g.entered)
+		<-g.release
+		return g.reindex.Load().(func() error)()
+	}
+	return g
+}
+
+// startRefresh triggers the refresh of edited from a first caller and returns
+// once its rebuild is in progress. The returned channel closes when that
+// caller's Revalidate returns.
+func (g *gatedRefresh) startRefresh(t *testing.T) <-chan struct{} {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		g.r.Revalidate(context.Background())
+	}()
+	waitFor(t, g.entered, "the triggering caller never started the rebuild")
+	return done
+}
+
+func waitFor(t *testing.T, ch <-chan struct{}, msg string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(stallTimeout):
+		t.Fatal(msg)
+	}
+}
+
+func runAsync(f func()) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	return done
+}
+
+func TestCatalogRefresher_Revalidate_ConcurrentCallerDuringRefresh_ReturnsPromptlyWithPublishedCatalog(t *testing.T) {
+	tests := []struct {
+		name    string
+		advance time.Duration
+	}{
+		{name: "within the debounce interval", advance: 0},
+		{name: "after the debounce interval", advance: refreshInterval},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newGatedRefresh(t)
+			triggerDone := g.startRefresh(t)
+			defer func() {
+				close(g.release)
+				<-triggerDone
+			}()
+
+			g.clock.Advance(tt.advance)
+			otherDone := runAsync(func() { g.r.Revalidate(context.Background()) })
+
+			waitFor(t, otherDone, "a concurrent caller waited for the in-progress rebuild")
+			require.Same(t, g.initial, g.r.holder.Current(), "a concurrent caller must read the previously published catalog")
+		})
+	}
+}
+
+func TestCatalogRefresher_Revalidate_TriggeringCallerWaitsAndSeesTheEdit(t *testing.T) {
+	g := newGatedRefresh(t)
+	triggerDone := g.startRefresh(t)
+
+	select {
+	case <-triggerDone:
+		t.Fatal("the triggering caller returned before its rebuild completed")
+	default:
+	}
+	close(g.release)
+	waitFor(t, triggerDone, "the triggering caller never returned")
+
+	require.Same(t, g.edited, g.r.holder.Current(), "the triggering caller must see the edit once Revalidate returns")
+}
+
+func TestCatalogRefresher_Revalidate_FailedRefresh_EveryCallerKeepsPublishedCatalog(t *testing.T) {
+	g := newGatedRefresh(t)
+	g.reindex.Store(func() error { return errors.New("reindex boom") })
+	digestsBefore := []string{g.r.walkDigest, g.r.contentDigest}
+	triggerDone := g.startRefresh(t)
+
+	g.clock.Advance(refreshInterval)
+	otherDone := runAsync(func() { g.r.Revalidate(context.Background()) })
+	waitFor(t, otherDone, "a concurrent caller waited for the in-progress rebuild")
+	require.Same(t, g.initial, g.r.holder.Current())
+
+	close(g.release)
+	waitFor(t, triggerDone, "the triggering caller never returned")
+
+	require.Same(t, g.initial, g.r.holder.Current(), "a failed rebuild must leave the previous catalog published")
+	require.Equal(t, digestsBefore, []string{g.r.walkDigest, g.r.contentDigest})
+}
+
+func TestCatalogRefresher_ConcurrentTriggersForOneEdit_RebuildOnce(t *testing.T) {
+	g := newGatedRefresh(t)
+	triggerDone := g.startRefresh(t)
+
+	g.clock.Advance(refreshInterval)
+	requestDone := runAsync(func() { g.r.Revalidate(context.Background()) })
+	attachDone := runAsync(func() { g.r.revalidateNow(context.Background()) })
+	close(g.release)
+	for _, done := range []<-chan struct{}{triggerDone, requestDone, attachDone} {
+		waitFor(t, done, "a refresh trigger never returned")
+	}
+
+	require.Equal(t, int32(1), g.rebuilds.Load())
+	require.Same(t, g.edited, g.r.holder.Current())
+}
+
+func TestCatalogRefresher_RevalidateNow_DuringRefresh_WaitsAndObservesContentAsOfAttach(t *testing.T) {
+	g := newGatedRefresh(t)
+	triggerDone := g.startRefresh(t)
+
+	// A second edit lands while the first is being rebuilt; the attach that
+	// follows it must observe it, not only the edit already in progress.
+	laterDocs := []domain.Document{{URI: "acdc://later", Name: "Later", MIMEType: "text/markdown", Content: "later", Fingerprint: "f3"}}
+	later := mustProvider(t, laterDocs)
+	g.content.Store(contentVersion{walkDigest: "digest-c", discovery: resources.DiscoveryResult{Documents: laterDocs}, provider: later})
+
+	attachCtx := newWaitObservingContext()
+	attachDone := runAsync(func() { g.r.revalidateNow(attachCtx) })
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(g.release) }) }
+	defer release()
+	waitFor(t, attachCtx.waiting, "the attach never waited for the refresh in progress")
+	release()
+	waitFor(t, attachDone, "the attach revalidation never returned")
+	waitFor(t, triggerDone, "the triggering caller never returned")
+
+	require.Same(t, later, g.r.holder.Current(), "an attach must observe the content as of the attach")
+}
+
+// waitObservingContext is never cancelled and closes waiting the first time
+// its Done channel is requested. The gated refresh fakes never consult the
+// context, so the first request comes from a caller about to block on it.
+type waitObservingContext struct {
+	context.Context
+	once    sync.Once
+	waiting chan struct{}
+}
+
+func newWaitObservingContext() *waitObservingContext {
+	return &waitObservingContext{Context: context.Background(), waiting: make(chan struct{})}
+}
+
+func (c *waitObservingContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.waiting) })
+	return c.Context.Done()
+}

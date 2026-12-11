@@ -16,6 +16,13 @@ type ChunkStreamer interface {
 
 // IndexChunks coordinates the streaming and indexing of chunks.
 func IndexChunks(ctx context.Context, streamer ChunkStreamer, indexer search.Searcher) error {
+	return streamChunksInto(ctx, streamer, indexer.Index)
+}
+
+// streamChunksInto streams chunks from streamer into consume, which reads
+// them until the stream closes, and reports the first meaningful failure of
+// the two.
+func streamChunksInto(ctx context.Context, streamer ChunkStreamer, consume func(context.Context, <-chan domain.Chunk) error) error {
 	indexCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -27,7 +34,7 @@ func IndexChunks(ctx context.Context, streamer ChunkStreamer, indexer search.Sea
 		producerErrs <- streamer.StreamChunks(indexCtx, chunksChan)
 	}()
 
-	indexErr := indexer.Index(indexCtx, chunksChan)
+	indexErr := consume(indexCtx, chunksChan)
 
 	var producerErr error
 	select {
