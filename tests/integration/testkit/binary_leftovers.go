@@ -130,8 +130,6 @@ func reportRun(w io.Writer, list func() ([]suiteProcess, error), binaries []stri
 	}
 }
 
-// filterProcesses keeps the processes whose argv[0] matches, except this
-// process, which runs the scan and is never its own leftover.
 func filterProcesses(procs []suiteProcess, match func(argv0 string) bool) []suiteProcess {
 	self := os.Getpid()
 	var kept []suiteProcess

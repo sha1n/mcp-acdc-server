@@ -182,6 +182,8 @@ type BinaryLaunch struct {
 	discard     chan struct{}
 	discardOnce sync.Once
 	stopTimings stopTimings
+	// onStopSignal, when set, is called by stop before each signal it sends.
+	onStopSignal func(os.Signal)
 }
 
 // Start launches the binary with args. At the end of the test a process
@@ -258,6 +260,12 @@ func (l *BinaryLaunch) pump(stdout io.ReadCloser, onLine func(string)) {
 	for scanner.Scan() {
 		onLine(scanner.Text())
 	}
+	if scanner.Err() != nil {
+		// A scan that failed, on an overlong line, leaves the child running with
+		// stdout open; the reap must wait for its EOF, so that until then stop
+		// can still signal it.
+		_, _ = io.Copy(io.Discard, stdout)
+	}
 	close(l.lines)
 	_ = stdout.Close()
 	l.procMu.Lock()
@@ -312,15 +320,22 @@ func (l *BinaryLaunch) stop(t testing.TB) {
 	if l.ended(l.stopTimings.stdin) {
 		return
 	}
-	_ = l.signal(syscall.SIGTERM)
+	l.stopSignal(syscall.SIGTERM)
 	if l.ended(l.stopTimings.term) {
 		return
 	}
-	_ = l.signal(syscall.SIGKILL)
+	l.stopSignal(syscall.SIGKILL)
 	if l.ended(l.stopTimings.kill) {
 		return
 	}
 	t.Logf("launch pid %d did not end within %s after SIGKILL; left running", l.cmd.Process.Pid, l.stopTimings.kill)
+}
+
+func (l *BinaryLaunch) stopSignal(sig os.Signal) {
+	if l.onStopSignal != nil {
+		l.onStopSignal(sig)
+	}
+	_ = l.signal(sig)
 }
 
 // ended reports whether the launch has been reaped within d.

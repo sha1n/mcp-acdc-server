@@ -144,6 +144,9 @@ type leakGuard struct {
 	// onAwaitingHolder, when set, is called once whenever the guard starts
 	// waiting on a holder it attributed to a live run.
 	onAwaitingHolder func()
+	// onDeadline, when set, is called whenever a holder's linger deadline or
+	// the watchdog is reached, before the guard decides whether to report.
+	onDeadline func()
 }
 
 func checkSharedServerLeaks(r LeakReporter, g leakGuard, watchdog time.Duration) {
@@ -154,9 +157,13 @@ func checkSharedServerLeaks(r LeakReporter, g leakGuard, watchdog time.Duration)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), watchdog)
 	defer cancel()
+	var watches []*heldLockWatch
 	for _, identity := range identities {
-		g.checkIdentity(ctx, r, identity)
+		if w := g.checkIdentity(r, identity); w != nil {
+			watches = append(watches, w)
+		}
 	}
+	g.awaitHolders(ctx, r, watches)
 }
 
 func reportErr(r LeakReporter, err error) {
@@ -211,16 +218,21 @@ func (g leakGuard) lockPath(identity string) (string, error) {
 	return filepath.Join(g.endpointDir, identity+lockSuffix), nil
 }
 
-func (g leakGuard) checkIdentity(ctx context.Context, r LeakReporter, identity string) {
+// checkIdentity reports the identity's late expiries and returns a watch on
+// its holder if its lock is held.
+func (g leakGuard) checkIdentity(r LeakReporter, identity string) *heldLockWatch {
 	o, err := g.observe(identity)
 	if err != nil {
 		r.Errorf("leak guard: %v", err)
-		return
+		return nil
 	}
 	g.reportLateExpiries(r, o.logPath, o.runs)
-	if o.held {
-		g.checkHeldLock(ctx, r, o.heldLock, o.runs)
+	if !o.held {
+		return nil
 	}
+	w := &heldLockWatch{g: g, h: o.heldLock, release: awaitRelease(o.lockPath), unattributed: "no run of the log is live"}
+	w.update(o.runs)
+	return w
 }
 
 // identityObservation is an identity's lock, tried, and the runs of its log.
@@ -274,28 +286,74 @@ type heldLock struct {
 	logPath, identity, lockPath string
 }
 
-// checkHeldLock waits, as long as the lock stays held, for its holder to
-// release it. A holder attributed to the log's live run is waited for until
-// its linger deadline, which every reread of the log recomputes, and reported
-// and left running once that passes; any other holder is waited for under
-// the watchdog. It never signals a process.
-func (g leakGuard) checkHeldLock(ctx context.Context, r LeakReporter, h heldLock, runs []ServerRun) {
-	w := &heldLockWatch{g: g, h: h, release: awaitRelease(h.lockPath), unattributed: "no run of the log is live"}
+// awaitHolders waits on every held lock at once, so that each holder is
+// reported by its own deadline whatever the others do. A holder attributed to
+// the log's live run is waited for until its linger deadline, which every
+// reread of the log recomputes, and reported and left running once that
+// passes; any other holder is waited for under the watchdog. It never
+// signals a process.
+func (g leakGuard) awaitHolders(ctx context.Context, r LeakReporter, watches []*heldLockWatch) {
+	departed := notifyDepartures(watches)
 	ticker := time.NewTicker(logRereadTick)
 	defer ticker.Stop()
 	for {
-		w.update(runs)
-		if w.reportOverdue(r) {
+		watches = slices.DeleteFunc(watches, func(w *heldLockWatch) bool { return w.settle(r) })
+		if len(watches) == 0 {
 			return
 		}
-		var done bool
-		if runs, done = w.awaitProgress(ctx, r, ticker.C); done {
+		select {
+		case <-departed:
+		case <-earliestDeadline(watches):
+		case <-ticker.C:
+			watches = slices.DeleteFunc(watches, func(w *heldLockWatch) bool { return !w.reread(r) })
+		case <-ctx.Done():
+			g.reportWatchdog(r, watches)
 			return
 		}
 	}
 }
 
-// heldLockWatch is what checkHeldLock knows of a held lock's holder.
+// notifyDepartures fans the releases of all watches into one channel, whose
+// buffer holds them all, so a release that outlives the guard never blocks.
+func notifyDepartures(watches []*heldLockWatch) <-chan struct{} {
+	departed := make(chan struct{}, len(watches))
+	for _, w := range watches {
+		go func() {
+			<-w.release.done
+			departed <- struct{}{}
+		}()
+	}
+	return departed
+}
+
+// earliestDeadline fires at the earliest linger deadline of the attributed
+// holders; with none, it is nil and never fires.
+func earliestDeadline(watches []*heldLockWatch) <-chan time.Time {
+	var earliest time.Time
+	for _, w := range watches {
+		if !w.attributed {
+			continue
+		}
+		if d := w.deadline(); earliest.IsZero() || d.Before(earliest) {
+			earliest = d
+		}
+	}
+	if earliest.IsZero() {
+		return nil
+	}
+	return time.After(time.Until(earliest))
+}
+
+func (g leakGuard) reportWatchdog(r LeakReporter, watches []*heldLockWatch) {
+	for _, w := range watches {
+		callHook(g.onDeadline)
+		if w.holderRemains(r) {
+			w.reportWatchdog(r)
+		}
+	}
+}
+
+// heldLockWatch is what awaitHolders knows of a held lock's holder.
 type heldLockWatch struct {
 	g       leakGuard
 	h       heldLock
@@ -335,22 +393,70 @@ func callHook(hook func()) {
 	}
 }
 
-// reportOverdue reports an attributed holder that still holds the lock at its
-// linger deadline, and whether it did.
-func (w *heldLockWatch) reportOverdue(r LeakReporter) bool {
-	if !w.attributed {
+// settle reports whether the watch is over: its holder departed, or was
+// reported past its linger deadline.
+func (w *heldLockWatch) settle(r LeakReporter) bool {
+	if w.departed(r) {
+		return true
+	}
+	if !w.overdue() {
 		return false
 	}
-	deadline := w.g.lingerDeadline(w.holder)
-	if time.Now().Before(deadline) {
+	callHook(w.g.onDeadline)
+	if !w.holderRemains(r) {
+		return true
+	}
+	if !w.overdue() {
 		return false
 	}
+	r.Errorf("leak guard: shared server %d of %s was alive after its linger deadline %s; left running", w.holder.PID, w.h.logPath, w.deadline().Format(time.StampMilli))
+	return true
+}
+
+func (w *heldLockWatch) overdue() bool {
+	return w.attributed && !time.Now().Before(w.deadline())
+}
+
+func (w *heldLockWatch) deadline() time.Time { return w.g.lingerDeadline(w.holder) }
+
+// departed reports whether the blocking take of the lock completed, and
+// reports its error.
+func (w *heldLockWatch) departed(r LeakReporter) bool {
 	select {
 	case <-w.release.done:
-		return false
 	default:
+		return false
 	}
-	r.Errorf("leak guard: shared server %d of %s was alive after its linger deadline %s; left running", w.holder.PID, w.h.logPath, deadline.Format(time.StampMilli))
+	if w.release.err != nil {
+		r.Errorf("leak guard: the lock of %s is held by a shared server the leak guard could not await: %v", w.h.logPath, w.release.err)
+	}
+	return true
+}
+
+// holderRemains confirms a timeout before it is reported: the blocking take
+// can be unscheduled after the holder released, and the log can carry a
+// newer detach that moves the deadline, so the release, the log and the lock
+// itself are each consulted again.
+func (w *heldLockWatch) holderRemains(r LeakReporter) bool {
+	if w.departed(r) || !w.reread(r) {
+		return false
+	}
+	held, err := lockHeld(w.h.lockPath)
+	if err != nil {
+		r.Errorf("leak guard: %v", err)
+		return false
+	}
+	return held
+}
+
+// reread updates the holder from the log, and reports whether it could.
+func (w *heldLockWatch) reread(r LeakReporter) bool {
+	runs, err := readRuns(w.h.logPath)
+	if err != nil {
+		r.Errorf("leak guard: %v", err)
+		return false
+	}
+	w.update(runs)
 	return true
 }
 
@@ -371,28 +477,6 @@ type runKey struct {
 }
 
 func keyOf(run ServerRun) runKey { return runKey{pid: run.PID, started: run.Started} }
-
-// awaitProgress waits for the next of the holder's departure, the watchdog's
-// expiry and a tick, after which it rereads the log.
-func (w *heldLockWatch) awaitProgress(ctx context.Context, r LeakReporter, tick <-chan time.Time) ([]ServerRun, bool) {
-	select {
-	case <-w.release.done:
-		if w.release.err != nil {
-			r.Errorf("leak guard: the lock of %s is held by a shared server the leak guard could not await: %v", w.h.logPath, w.release.err)
-		}
-		return nil, true
-	case <-ctx.Done():
-		w.reportWatchdog(r)
-		return nil, true
-	case <-tick:
-	}
-	runs, err := readRuns(w.h.logPath)
-	if err != nil {
-		r.Errorf("leak guard: %v", err)
-		return nil, true
-	}
-	return runs, false
-}
 
 func (w *heldLockWatch) reportWatchdog(r LeakReporter) {
 	if w.attributed {
