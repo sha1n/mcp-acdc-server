@@ -74,7 +74,9 @@ func browseCommand(version, build string) *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return app.RunBrowse(cmd.Context(), app.BrowseRunParams(cmd.Flags()), cmd.Flags(), binary(version, build))
+			params := app.BrowseRunParams(cmd.Flags())
+			params.SharedBrowseSignals = app.HandleSharedBrowseSignals
+			return app.RunBrowse(cmd.Context(), params, cmd.Flags(), binary(version, build))
 		},
 	}
 	app.RegisterBrowseFlags(cmd.Flags())
