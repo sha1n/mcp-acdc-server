@@ -26,6 +26,11 @@ const refreshInterval = 2 * time.Second
 // when something the walk found actually changed. Its filesystem and indexing
 // collaborators are injected as function fields so tests can drive the
 // debounce and change-detection logic without a real content directory.
+//
+// mu guards only the claim of a refresh: the claiming caller runs the refresh
+// without it, so other callers keep answering from the published catalog and
+// index meanwhile. The digests are read and written only by the claiming
+// caller.
 type catalogRefresher struct {
 	mu sync.Mutex
 
@@ -38,12 +43,19 @@ type catalogRefresher struct {
 	fingerprint func(context.Context) (string, error)
 	discover    func(context.Context) (resources.DiscoveryResult, error)
 	assemble    func(resources.DiscoveryResult) (*resources.ResourceProvider, error)
-	reindex     func(context.Context, *resources.ResourceProvider) error
+	// reindex builds the index for a new catalog; publish publishes it and
+	// runs commit, which publishes the catalog, as one snapshot. A nil
+	// publish means reindex already published the index.
+	reindex func(context.Context, *resources.ResourceProvider) error
+	publish func(commit func()) error
 
 	now      func() time.Time
 	interval time.Duration
 
-	lastCheck     time.Time
+	lastCheck time.Time
+	// refreshing is non-nil while a caller holds the claim, and is closed
+	// when that caller's refresh ends.
+	refreshing    chan struct{}
 	walkDigest    string
 	contentDigest string
 }
@@ -53,8 +65,8 @@ var _ mcp.Revalidator = (*catalogRefresher)(nil)
 // bindRegistrar binds the registrar built alongside this refresher.
 // mcp.CreateServer needs a Revalidator to construct the ResourceRegistrar it
 // returns, so registrar cannot be set at construction time; it is bound here,
-// under mu like every other field Revalidate reads, once CreateServer
-// returns it.
+// under mu, once CreateServer returns it. A refresh is claimed only after
+// registrar is bound, so the claiming caller reads it without mu.
 func (r *catalogRefresher) bindRegistrar(registrar *mcp.ResourceRegistrar) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -63,41 +75,88 @@ func (r *catalogRefresher) bindRegistrar(registrar *mcp.ResourceRegistrar) {
 
 // Revalidate re-walks the content directory at most once per interval and
 // republishes the catalog and search index only when the walk finds a
-// genuine content change. It returns immediately while registrar is nil,
-// which covers only the narrow window during server construction: mcp.
-// CreateServer needs a Revalidator to build the registrar it returns, so the
-// registrar cannot be bound to this refresher until after that call, and no
-// request reaches the server before that binding completes.
+// genuine content change. The caller that claims the refresh waits for it;
+// a caller arriving while a refresh is in progress returns at once and is
+// answered from the previously published catalog and index. It returns
+// immediately while registrar is nil, which covers only the narrow window
+// during server construction: mcp.CreateServer needs a Revalidator to build
+// the registrar it returns, so the registrar cannot be bound to this
+// refresher until after that call, and no request reaches the server before
+// that binding completes.
 func (r *catalogRefresher) Revalidate(ctx context.Context) {
+	if !r.claimDebounced() {
+		return
+	}
+	r.refresh(ctx)
+}
+
+func (r *catalogRefresher) claimDebounced() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.registrar == nil {
-		return
+	if r.registrar == nil || r.refreshing != nil {
+		return false
 	}
-
 	now := r.now()
 	if !r.lastCheck.IsZero() && now.Sub(r.lastCheck) < r.interval {
-		return
+		return false
 	}
 	r.lastCheck = now
-	r.revalidateLocked(ctx)
+	r.refreshing = make(chan struct{})
+	return true
 }
 
 // revalidateNow bypasses the debounce for the shared server's attach
-// revalidation. It leaves lastCheck untouched so the request-triggered
-// schedule Revalidate keeps is exactly what it would be without attaches.
+// revalidation. It waits for a refresh in progress and then checks again, so
+// it observes the content as of the attach. It leaves lastCheck untouched so
+// the request-triggered schedule Revalidate keeps is exactly what it would be
+// without attaches.
 func (r *catalogRefresher) revalidateNow(ctx context.Context) {
+	for {
+		claimed, inProgress := r.claimNow()
+		if claimed {
+			r.refresh(ctx)
+			return
+		}
+		if inProgress == nil {
+			return
+		}
+		select {
+		case <-inProgress:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// claimNow claims a refresh, or returns the in-progress refresh to wait for.
+// It claims nothing and returns no refresh while registrar is nil.
+func (r *catalogRefresher) claimNow() (claimed bool, inProgress <-chan struct{}) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	if r.registrar == nil {
-		return
+		return false, nil
 	}
-	r.revalidateLocked(ctx)
+	if r.refreshing != nil {
+		return false, r.refreshing
+	}
+	r.refreshing = make(chan struct{})
+	return true, nil
 }
 
-func (r *catalogRefresher) revalidateLocked(ctx context.Context) {
+// refresh runs a claimed refresh and releases the claim.
+func (r *catalogRefresher) refresh(ctx context.Context) {
+	defer func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		close(r.refreshing)
+		r.refreshing = nil
+	}()
+	r.rebuild(ctx)
+}
+
+func (r *catalogRefresher) rebuild(ctx context.Context) {
 	walkDigest, err := r.fingerprint(ctx)
 	if err != nil {
 		r.logger.Warn("Content refresh failed to fingerprint content directory, retrying next interval", "error", err)
@@ -138,24 +197,31 @@ func (r *catalogRefresher) revalidateLocked(ctx context.Context) {
 		r.logger.Warn("Content refresh failed to reindex content, retrying next interval", "error", err)
 		return
 	}
+	if err := r.publishSnapshot(provider); err != nil {
+		r.logger.Warn("Content refresh failed to publish the new index, retrying next interval", "error", err)
+		return
+	}
 
-	// The index is replaced (inside reindex, above) before the catalog is
-	// published here, and the catalog is published before the registrar is
-	// synced against it. This ordering is not observable through search,
-	// read or resource-read: every one of those handlers calls Revalidate
-	// before touching the catalog or index, and Revalidate holds r.mu for
-	// its entire body, so a concurrent caller blocks here until this swap
-	// and sync have both completed rather than ever observing a call to
-	// one collaborator and not the other. Only resources/list can lag: the
-	// SDK serves it without a handler to hook, so it is the one surface
-	// that is not gated by Revalidate and can reflect an older listing
-	// until the next call that does trigger it.
-	r.holder.Swap(provider)
+	// The registrar is synced after the snapshot is published. Only
+	// resources/list can observe the gap: the SDK serves it without a handler
+	// to hook, so it is the one surface that is not gated by Revalidate and
+	// can reflect an older listing until the next call that does trigger it.
 	r.registrar.Sync(provider)
 
 	r.walkDigest = walkDigest
 	r.contentDigest = newContentDigest
 	r.logger.Info("Content refresh republished catalog", "sources", len(discovery.Documents))
+}
+
+// publishSnapshot publishes the index reindex built together with provider,
+// so a search never returns a chunk the published catalog cannot read.
+func (r *catalogRefresher) publishSnapshot(provider *resources.ResourceProvider) error {
+	commit := func() { r.holder.Swap(provider) }
+	if r.publish == nil {
+		commit()
+		return nil
+	}
+	return r.publish(commit)
 }
 
 // computeContentDigest digests the selected source set's content fingerprints

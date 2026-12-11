@@ -137,9 +137,9 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 		walkDigest:    seedWalkDigest,
 		contentDigest: computeContentDigest(discovery.Documents),
 	}
-	refresher.reindex = func(ctx context.Context, provider *resources.ResourceProvider) error {
-		return IndexChunks(ctx, provider, refresher.searcher)
-	}
+	staged := &stagedIndex{searcher: searchService}
+	refresher.reindex = staged.stage
+	refresher.publish = staged.publish
 
 	// Create MCP server. mcp.CreateServer needs the refresher to build the
 	// registrar it returns, so the registrar is bound onto the refresher only

@@ -305,7 +305,7 @@ The launch never fails because of the server mode. If, before its session is att
 
 #### Content refresh
 
-Documents refresh exactly as before: a shared server re-checks the content on `search`, `read` and resource reads, at most once every 2 seconds; when the content changed it rebuilds the index in place, and when the resource set changed it sends `notifications/resources/list_changed`.
+Documents refresh exactly as before: a shared server re-checks the content on `search`, `read` and resource reads, at most once every 2 seconds; when the content changed it builds a replacement catalog and index off to the side, without blocking other sessions, and swaps them in together; when the resource set changed it sends `notifications/resources/list_changed`. The call that triggers a refresh waits for it and reflects the edit; other calls made during the rebuild, from any session, are answered from the previously published catalog and index until the new content is published. Only the short publication step that swaps in the replacement briefly excludes searches.
 
 #### Manifest and prompt edits
 
@@ -313,7 +313,7 @@ An edit to the manifest or a prompt takes effect for sessions launched after it,
 
 #### Effects across sessions
 
-An attached session may receive `notifications/resources/list_changed` caused by another session's request, and a rebuild briefly blocks `search` for every attached session.
+An attached session may receive `notifications/resources/list_changed` caused by another session's request, and a rebuild triggered by one session is built without blocking `search` for the others: they are answered from the previously published content until the new content is published, and only the short publication step briefly excludes searches.
 
 #### Opting out
 
@@ -368,7 +368,7 @@ Every limitation below comes from sharing or proxying and is avoided by [opting 
 
 #### Also on a per-session server
 
-- `resources/list` triggers no refresh check, so its listing can lag until another call (`search`, `read`, a resource read) triggers a refresh; this is unchanged behaviour on every server. Those calls check the content at most once every 2 seconds: after that interval has elapsed since the previous check, one of them triggers a refresh, and a `resources/list` made after it reflects the refreshed catalog. A failed refresh keeps the previous catalog, and a later call retries. On a shared server, attaching a session also checks the content, without waiting for the interval, so the session's first `resources/list` reflects the content at its attach unless that refresh fails.
+- `resources/list` triggers no refresh check, so its listing can lag until another call (`search`, `read`, a resource read) triggers a refresh; this is unchanged behaviour on every server. Those calls check the content at most once every 2 seconds: after that interval has elapsed since the previous check, one of them triggers a refresh, and a `resources/list` made after the refresh completes reflects the refreshed catalog. A failed refresh keeps the previous catalog, and a later call retries. On a shared server, attaching a session also checks the content, without waiting for the interval, so the session's first `resources/list` reflects the content at its attach unless that refresh fails.
 - Content fixed at startup is never reloaded in place: a running session keeps the `instructions`, server name, tool descriptions, index include and exclude rules and prompts it started with; only a [recovery](#recovery) moves it to the current manifest and prompts. To pick up an edit to these, start a new session.
 
 #### Test coverage (contributors)
