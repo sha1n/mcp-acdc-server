@@ -341,6 +341,7 @@ type lingerTestConn struct {
 func (s *lingerTestServer) dial(t *testing.T) *lingerTestConn {
 	t.Helper()
 	conn := sockdial.DialWhenListening(t, s.socketPath(), s.done, time.Now().Add(lingerTestDeadline))
+	t.Cleanup(func() { _ = conn.Close() })
 	require.NoError(t, conn.SetDeadline(time.Now().Add(lingerTestDeadline)))
 	require.NoError(t, testkit.SendHello(conn))
 	return &lingerTestConn{conn: conn, reader: bufio.NewReader(conn)}

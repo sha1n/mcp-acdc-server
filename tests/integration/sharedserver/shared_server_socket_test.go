@@ -154,6 +154,7 @@ type sharedServerLineClient struct {
 func (s *sharedServerUnderTest) dial(t *testing.T) *sharedServerLineClient {
 	t.Helper()
 	conn := sockdial.DialWhenListening(t, s.socketPath(), s.done, time.Now().Add(sharedServerSocketTestDeadline))
+	t.Cleanup(func() { _ = conn.Close() })
 	require.NoError(t, conn.SetDeadline(time.Now().Add(sharedServerSocketTestDeadline)))
 	require.NoError(t, testkit.SendHello(conn))
 	return &sharedServerLineClient{conn: conn, reader: bufio.NewReader(conn)}
