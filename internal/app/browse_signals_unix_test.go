@@ -45,8 +45,8 @@ const (
 	// browseSignalsModeBarrier stands in for a Browse that has returned, and
 	// calls finish only once the test writes a byte on its stdin.
 	browseSignalsModeBarrier = "barrier"
-	// browseSignalsModeHonoursCtx stands in for a Browse that returns when its
-	// context ends.
+	// browseSignalsModeHonoursCtx stands in for a Browse that returns, printing
+	// browseSignalsReturned, when its context ends.
 	browseSignalsModeHonoursCtx = "honours-ctx"
 
 	browseSignalsInstalled = "installed"
@@ -100,6 +100,7 @@ func runBrowseSignalsChild(args []string) int {
 		}
 	case browseSignalsModeHonoursCtx:
 		<-ctx.Done()
+		fmt.Println(browseSignalsReturned)
 	default:
 		return browseSignalsChildFailed
 	}
@@ -162,7 +163,9 @@ type browseSignalsChild struct {
 	done   chan struct{}
 }
 
-func startBrowseSignalsChild(t *testing.T, ignoreSIGINT bool, args ...string) *browseSignalsChild {
+// startBrowseSignalsChild starts the helper; a non-empty ignore names the
+// signal the helper inherits as ignored, as with the shell trap "" ignore.
+func startBrowseSignalsChild(t *testing.T, ignore string, args ...string) *browseSignalsChild {
 	t.Helper()
 	// A helper under -cover is a coverage-instrumented copy of this binary;
 	// without a coverage dir it emits nothing at exit.
@@ -170,10 +173,12 @@ func startBrowseSignalsChild(t *testing.T, ignoreSIGINT bool, args ...string) *b
 	executable := testExecutable(t)
 	args = append([]string{browseSignalsTestChildArg}, args...)
 	c := &browseSignalsChild{lines: make(chan string, 64), done: make(chan struct{})}
-	if ignoreSIGINT {
-		// An ignored disposition survives exec, so the helper starts with
-		// SIGINT ignored, as a background job of a non-interactive shell does.
-		c.cmd = exec.Command("sh", append([]string{"-c", ignoreSIGINTExecArgs, executable}, args...)...)
+	if ignore != "" {
+		// An ignored disposition survives exec, so the helper starts with the
+		// signal ignored, as SIGINT is for a background job of a
+		// non-interactive shell.
+		ignoreExec := `trap "" ` + ignore + `; exec "$0" "$@"`
+		c.cmd = exec.Command("sh", append([]string{"-c", ignoreExec, executable}, args...)...)
 	} else {
 		c.cmd = exec.Command(executable, args...)
 	}
@@ -302,7 +307,7 @@ func TestRunBrowse_SignalAbandonsTheCandidateAndExitsBySignal(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newCandidateEnv(t)
 			ready := newReadiness(t)
-			child := startBrowseSignalsChild(t, false, browseSignalsModeBrowse, env.contentDir, env.endpointDir)
+			child := startBrowseSignalsChild(t, "", browseSignalsModeBrowse, env.contentDir, env.endpointDir)
 			ready.awaitReadiness(t)
 
 			child.signal(t, tc.sig)
@@ -317,7 +322,7 @@ func TestHandleSharedBrowseSignals_SecondSignalEndsAtOnce(t *testing.T) {
 	for _, tc := range browseSignalCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(browseSignalsBoundEnv, "10s")
-			child := startBrowseSignalsChild(t, false, browseSignalsModeBlocked)
+			child := startBrowseSignalsChild(t, "", browseSignalsModeBlocked)
 			child.awaitLine(t, browseSignalsInstalled, browseSignalsMarkerWithin)
 			child.signal(t, tc.sig)
 			child.awaitLine(t, browseSignalsCancelled, 2*time.Second)
@@ -333,7 +338,7 @@ func TestHandleSharedBrowseSignals_CleanupIsBounded(t *testing.T) {
 	for _, tc := range browseSignalCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(browseSignalsBoundEnv, "")
-			child := startBrowseSignalsChild(t, false, browseSignalsModeBlocked)
+			child := startBrowseSignalsChild(t, "", browseSignalsModeBlocked)
 			child.awaitLine(t, browseSignalsInstalled, browseSignalsMarkerWithin)
 
 			sent := time.Now()
@@ -348,7 +353,7 @@ func TestHandleSharedBrowseSignals_CleanupIsBounded(t *testing.T) {
 }
 
 func TestHandleSharedBrowseSignals_NoSignalReturnsNormally(t *testing.T) {
-	child := startBrowseSignalsChild(t, false, browseSignalsModeReturns)
+	child := startBrowseSignalsChild(t, "", browseSignalsModeReturns)
 
 	state := child.awaitExit(t, browseSignalsMarkerWithin)
 
@@ -361,7 +366,7 @@ func TestHandleSharedBrowseSignals_ASignalBeforeFinishNeverReturns(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			// A bound longer than the test leaves finish as the only way out.
 			t.Setenv(browseSignalsBoundEnv, "10s")
-			child := startBrowseSignalsChild(t, false, browseSignalsModeBarrier)
+			child := startBrowseSignalsChild(t, "", browseSignalsModeBarrier)
 			child.awaitLine(t, browseSignalsReturned, browseSignalsMarkerWithin)
 			child.signal(t, tc.sig)
 			child.awaitLine(t, browseSignalsCancelled, 2*time.Second)
@@ -375,7 +380,7 @@ func TestHandleSharedBrowseSignals_ASignalBeforeFinishNeverReturns(t *testing.T)
 }
 
 func TestHandleSharedBrowseSignals_InheritedIgnoredSIGINTExits130(t *testing.T) {
-	child := startBrowseSignalsChild(t, true, browseSignalsModeHonoursCtx)
+	child := startBrowseSignalsChild(t, "INT", browseSignalsModeHonoursCtx)
 	child.awaitLine(t, browseSignalsInstalled, browseSignalsMarkerWithin)
 
 	child.signal(t, syscall.SIGINT)
@@ -385,5 +390,19 @@ func TestHandleSharedBrowseSignals_InheritedIgnoredSIGINTExits130(t *testing.T) 
 	require.True(t, ok)
 	require.False(t, ws.Signaled(), child.describe())
 	assert.Equal(t, 128+int(syscall.SIGINT), state.ExitCode(), child.describe())
+	assert.False(t, child.printed(browseSignalsFinished), "finish returned after a signal\n%s", child.describe())
+}
+
+// Go keeps an inherited ignore only for SIGHUP and SIGINT and installs its
+// own SIGTERM handler, so no Go program can see an inherited SIGTERM ignore:
+// the helper cleans up and ends by SIGTERM as if it had not been ignored.
+func TestHandleSharedBrowseSignals_InheritedIgnoredSIGTERMStillEndsBySIGTERM(t *testing.T) {
+	child := startBrowseSignalsChild(t, "TERM", browseSignalsModeHonoursCtx)
+	child.awaitLine(t, browseSignalsInstalled, browseSignalsMarkerWithin)
+
+	child.signal(t, syscall.SIGTERM)
+
+	child.requireSignaledBy(t, child.awaitExit(t, browseSignalsMarkerWithin), syscall.SIGTERM)
+	assert.True(t, child.printed(browseSignalsReturned), "the helper ended before its Browse returned on the cancellation\n%s", child.describe())
 	assert.False(t, child.printed(browseSignalsFinished), "finish returned after a signal\n%s", child.describe())
 }

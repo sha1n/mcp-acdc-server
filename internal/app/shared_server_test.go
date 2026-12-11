@@ -16,7 +16,11 @@ import (
 func sharedServerCreateSpy(created *bool) func(context.Context, *slog.Logger, *config.Settings, string) (Components, error) {
 	return func(context.Context, *slog.Logger, *config.Settings, string) (Components, error) {
 		*created = true
-		return Components{MCP: mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1.0"}, nil)}, nil
+		// A real build always has RevalidateNow, which every session attach calls.
+		return Components{
+			MCP:           mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1.0"}, nil),
+			RevalidateNow: func(context.Context) {},
+		}, nil
 	}
 }
 

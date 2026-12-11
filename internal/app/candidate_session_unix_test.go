@@ -5,15 +5,18 @@ package app
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -67,11 +70,14 @@ type candidateSessionRun struct {
 
 // runCandidateSession runs runSessionProxy with settings and spawn, against
 // the endpoint directory endpointDir.
-func runCandidateSession(t *testing.T, ctx context.Context, settings *config.Settings, binary identity.Binary, endpointDir string, spawn func(string, time.Time) sessionproxy.Attempt) *candidateSessionRun {
+func runCandidateSession(t *testing.T, ctx context.Context, settings *config.Settings, binary identity.Binary, endpointDir string, spawn func(string, time.Time) sessionproxy.Attempt, configure ...func(*RunParams)) *candidateSessionRun {
 	t.Helper()
 	params := sessionProxyTestParams(t, settings, nil)
 	params.EndpointDir = func() (string, error) { return endpointDir, nil }
 	params.SpawnSharedServer = spawn
+	for _, f := range configure {
+		f(&params)
+	}
 	hostStdin, stdinWriter := io.Pipe()
 	t.Cleanup(func() { _ = stdinWriter.Close() })
 	params.Stdin = hostStdin
@@ -318,32 +324,88 @@ func lockPath(t *testing.T, endpointDir, id string) string {
 	return path
 }
 
+// awaitEndedUnreaped waits until the candidate's child has exited while its
+// attempt has not reaped it yet, which shows the child ended on its own.
+func awaitEndedUnreaped(t *testing.T, a *candidateAttempt) {
+	t.Helper()
+	a.mu.Lock()
+	pid := a.process.Pid
+	a.mu.Unlock()
+	deadline := time.Now().Add(candidateSessionWithin)
+	for {
+		out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+		require.NoError(t, err, "the unreaped child must still be listed")
+		if strings.HasPrefix(strings.TrimSpace(string(out)), "Z") {
+			return
+		}
+		require.True(t, time.Now().Before(deadline), "the child of PID %d never ended on its own: %s", pid, out)
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// attachSession attaches a session to the shared server at socketPath and
+// returns its connection once the ready line has arrived. While it is open,
+// the shared server cannot linger out.
+func attachSession(t *testing.T, socketPath string) net.Conn {
+	t.Helper()
+	deadline := time.Now().Add(candidateSessionWithin)
+	conn, err := net.Dial("unix", socketPath)
+	// The socket file exists from bind, before the server listens on it.
+	for errors.Is(err, syscall.ECONNREFUSED) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		conn, err = net.Dial("unix", socketPath)
+	}
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	hello, err := sharedserver.EncodeHelloLine(sharedserver.HelloSession)
+	require.NoError(t, err)
+	require.NoError(t, conn.SetDeadline(time.Now().Add(candidateSessionWithin)))
+	_, err = conn.Write(hello)
+	require.NoError(t, err)
+	line, err := bufio.NewReader(conn).ReadBytes('\n')
+	require.NoError(t, err, "the shared server did not answer the session hello")
+	_, err = sharedserver.DecodeReadyLine(line)
+	require.NoError(t, err)
+	return conn
+}
+
 func TestSessionProxy_APausedSpawnerDoesNotBlockAnotherProxy(t *testing.T) {
 	env := newCandidateEnv(t)
 	useRealCandidates(t, env)
 	executable := testExecutable(t)
 	paused := make(chan struct{})
+	releaseA := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseA) }) }
 	pauseA := attemptHooks{beforeGrant: func() {
 		close(paused)
-		time.Sleep(1500 * time.Millisecond)
+		<-releaseA
 	}}
 
 	a := startCandidateWith(executable, realCandidateArgs(env), env.id, farGrantDeadline(), pauseA)
 	t.Cleanup(func() { abandonAndAwait(t, a) })
+	t.Cleanup(release)
 	select {
 	case <-paused:
 	case <-time.After(candidateRetireWithin):
 		require.FailNow(t, "A was never about to be granted")
 	}
-	b := startCandidate(executable, realCandidateArgs(env), env.id, farGrantDeadline())
+	// B's linger has to outlast its bind until the session below attaches,
+	// which a loaded runner can delay past 1 s; the session then holds B.
+	bArgs := []string{"--content-dir", env.contentDir, "--shared-server-linger", "3s"}
+	b := startCandidate(executable, bArgs, env.id, farGrantDeadline())
 	t.Cleanup(func() { abandonAndAwait(t, b) })
 
 	requireGranted(t, b)
 	awaitSharedServerSocket(t, env.socketFile())
+	session := attachSession(t, env.socketFile())
 	lock, err := os.OpenFile(lockPath(t, env.endpointDir, env.id), os.O_RDWR, 0)
 	require.NoError(t, err)
 	defer func() { _ = lock.Close() }()
 	assert.ErrorIs(t, unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB), unix.EWOULDBLOCK, "B's child holds the identity lock")
+	awaitEndedUnreaped(t, a)
+	require.NoError(t, session.Close())
+	release()
 
 	assert.Equal(t, sessionproxy.Retirement{Reason: sessionproxy.RetiredAfterGrant}, awaitRetired(t, a), "A's child denies itself at its exchange cap")
 	select {
@@ -389,24 +451,57 @@ func TestSessionProxy_ReapsEveryLockLosingCandidateWhileRunning(t *testing.T) {
 		return recorded.add(a)
 	}
 
-	run := runCandidateSession(t, context.Background(), settings, binary, env.endpointDir, spawn)
-	err = run.awaitReturn(t)
-
-	var reaped []sessionproxy.Attempt
-	for _, a := range recorded.all() {
-		select {
-		case <-a.Retired():
-			if a.Retirement() == (sessionproxy.Retirement{Reason: sessionproxy.RetiredAfterGrant}) {
-				reaped = append(reaped, a)
-			}
-		default:
+	// The fallback builds the in-process server while the proxy still runs,
+	// so the reaps counted there were done by the running proxy.
+	var snapshot *reapSnapshot
+	takeSnapshot := func(p *RunParams) {
+		fallback := p.CreateServer
+		p.CreateServer = func(ctx context.Context, logger *slog.Logger, settings *config.Settings, version string) (Components, error) {
+			probesMu.Lock()
+			snapshot = snapshotReaps(recorded.all(), probes)
+			probesMu.Unlock()
+			return fallback(ctx, logger, settings, version)
 		}
 	}
+
+	run := runCandidateSession(t, context.Background(), settings, binary, env.endpointDir, spawn, takeSnapshot)
+	err = run.awaitReturn(t)
+
 	assert.ErrorIs(t, err, errSessionProxyTestCreate, "the session falls back once the connect wait ends")
-	require.GreaterOrEqual(t, len(reaped), 2, "lock-losing candidates were not reaped while the proxy ran")
-	probesMu.Lock()
-	defer probesMu.Unlock()
-	for _, a := range reaped {
-		probes[a].requireReapedOnce(t)
+	require.NotNil(t, snapshot, "the session never fell back")
+	require.GreaterOrEqual(t, len(snapshot.reaped), 2, "lock-losing candidates were not reaped while the proxy ran")
+	for _, r := range snapshot.reaped {
+		assert.Equal(t, int32(1), r.waits, "the candidate is waited for exactly once")
+		assert.ErrorIs(t, r.wait4Err, unix.ECHILD, "the candidate was reaped")
 	}
+}
+
+// reapSnapshot is what a session proxy had reaped at one instant.
+type reapSnapshot struct {
+	reaped []reapRecord
+}
+
+// reapRecord is one attempt that had retired after its grant: how often it
+// had been waited for, and whether any child of its PID was left.
+type reapRecord struct {
+	waits    int32
+	wait4Err error
+}
+
+func snapshotReaps(attempts []sessionproxy.Attempt, probes map[sessionproxy.Attempt]*attemptProbe) *reapSnapshot {
+	snapshot := &reapSnapshot{}
+	for _, a := range attempts {
+		select {
+		case <-a.Retired():
+		default:
+			continue
+		}
+		if a.Retirement() != (sessionproxy.Retirement{Reason: sessionproxy.RetiredAfterGrant}) {
+			continue
+		}
+		probe := probes[a]
+		_, err := unix.Wait4(int(probe.pid.Load()), nil, unix.WNOHANG, nil)
+		snapshot.reaped = append(snapshot.reaped, reapRecord{waits: probe.waits.Load(), wait4Err: err})
+	}
+	return snapshot
 }
