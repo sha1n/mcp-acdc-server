@@ -20,7 +20,7 @@ import (
 func TestStartDetached_ReapsExitedChild(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 
-	require.NoError(t, startDetached(detachedCommand("/bin/sh", "-c", `echo $$ > "$0.tmp" && mv "$0.tmp" "$0"; exit 0`, pidFile)))
+	require.NoError(t, startError(startDetached(detachedCommand("/bin/sh", "-c", `echo $$ > "$0.tmp" && mv "$0.tmp" "$0"; exit 0`, pidFile))))
 
 	var pid int
 	require.Eventually(t, func() bool {

@@ -20,7 +20,7 @@ func TestStartDetached_ReturnsWithoutWaitingAndTheChildLeadsItsOwnSession(t *tes
 	require.NoError(t, err)
 
 	requireReturnsBeforeRelease(t, deadline, func() error {
-		return startDetached(detachedCommand(executable, detachedTestChildArg))
+		return startError(startDetached(detachedCommand(executable, detachedTestChildArg)))
 	})
 
 	record := rendezvous.release(t, deadline)
@@ -30,7 +30,7 @@ func TestStartDetached_ReturnsWithoutWaitingAndTheChildLeadsItsOwnSession(t *tes
 func TestStartDetached_ReturnsTheStartError(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 
-	err := startDetached(detachedCommand(missing))
+	err := startError(startDetached(detachedCommand(missing)))
 
 	require.ErrorIs(t, err, fs.ErrNotExist)
 }

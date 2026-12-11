@@ -15,6 +15,7 @@ import (
 	"github.com/sha1n/mcp-acdc-server/internal/config"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/identity"
+	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/sessionproxy"
 	"github.com/spf13/pflag"
 )
 
@@ -28,9 +29,10 @@ type RunParams struct {
 	EndpointDir       func() (string, error)
 	LogDir            func() (string, error)
 	Stderr            io.Writer
-	// SpawnSharedServer starts a candidate shared server for an identity
-	// without waiting for it.
-	SpawnSharedServer func(identity string) error
+	// SpawnSharedServer starts a candidate for the identity and returns its
+	// attempt at once; the attempt kills the candidate unless it claims its
+	// grant before grantBy.
+	SpawnSharedServer func(identity string, grantBy time.Time) sessionproxy.Attempt
 	Stdin             io.Reader
 	Stdout            io.Writer
 	// ListenWebUI, if set, binds a shared server's Web UI instead of an

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"time"
 
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/endpoint"
@@ -90,10 +91,15 @@ func discover(ctx context.Context, cfg Config, abort <-chan struct{}) (net.Conn,
 	if err != nil {
 		return nil, err
 	}
+	slot := cfg.slot
+	if slot == nil {
+		slot = &candidateSlot{}
+	}
 	var dialer net.Dialer
 	conn, err := discovery{
 		dial:        func(ctx context.Context) (net.Conn, error) { return dialer.DialContext(ctx, "unix", socketPath) },
-		spawn:       func() error { return cfg.Spawn(identity) },
+		spawn:       func(grantBy time.Time) Attempt { return cfg.Spawn(identity, grantBy) },
+		slot:        slot,
 		clock:       realClock{},
 		connectWait: cfg.ConnectWait,
 		logger:      cfg.Logger,

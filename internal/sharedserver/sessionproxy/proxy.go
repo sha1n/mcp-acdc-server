@@ -17,9 +17,10 @@ type Config struct {
 	// Identity is computed only after host stdin is being held.
 	Identity    func() (string, error)
 	ConnectWait time.Duration
-	// Spawn starts a candidate shared server for the identity. It must not
-	// wait for the candidate: dialing is the only way to learn it is ready.
-	Spawn func(identity string) error
+	// Spawn starts a candidate for the identity and returns its attempt at
+	// once; the attempt kills the candidate unless it claims its grant before
+	// grantBy. Dialing is the only way to learn the candidate is ready.
+	Spawn func(identity string, grantBy time.Time) Attempt
 	// Fallback serves the session as a per-session server when no shared
 	// server could be reached before anything was relayed. Its input yields
 	// the host input held during discovery, then live host input.
@@ -27,6 +28,10 @@ type Config struct {
 	Logger   *slog.Logger
 	Stdin    io.Reader
 	Stdout   io.Writer
+
+	// slot is shared by every discovery phase of one Run, so recovery waits
+	// for a candidate that the initial discovery still owns.
+	slot *candidateSlot
 }
 
 // Run returns nil when the session ends normally, on host stdin EOF or on
@@ -41,6 +46,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if cfg.Fallback == nil {
 		return errors.New("session proxy requires a fallback per-session server")
 	}
+	cfg.slot = &candidateSlot{}
 	input := readHostInput(cfg.Stdin)
 	defer input.stop()
 	att, err := establish(ctx, cfg, input.ended)

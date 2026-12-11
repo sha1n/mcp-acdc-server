@@ -94,7 +94,7 @@ func TestHoldSharedServer_IgnoresTheExitOfAnotherCandidate(t *testing.T) {
 	otherArgs := SharedLaunchArgs(CreateTestContentDir(t, nil))
 	otherID := h.Identity(otherArgs)
 	h.HoldLock(otherID)
-	require.NoError(t, h.SpawnSharedServer(otherArgs)(otherID))
+	require.NoError(t, AttemptStartError(h.SpawnSharedServer(otherArgs)(otherID, time.Time{})))
 	h.Eventually(func() bool { return len(h.SharedServerExits()) == 1 }, "the other candidate's exit is not recorded")
 	release <- nil
 

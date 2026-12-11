@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/sessionproxy"
 	"github.com/sha1n/mcp-acdc-server/tests/integration/testkit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -171,7 +172,9 @@ func TestSessionProxyFallback_ServerModeSharedExplicitOrDefaultFallsBackAndExits
 		t.Run(name, func(t *testing.T) {
 			h := testkit.NewSharedServerHarness(t)
 			params := h.SessionProxyParams(args)
-			params.SpawnSharedServer = func(string) error { return errors.New("spawn refused by the test") }
+			params.SpawnSharedServer = func(string, time.Time) sessionproxy.Attempt {
+				return sessionproxy.FailedAttempt(errors.New("spawn refused by the test"))
+			}
 			sessionArgs := append(slices.Clone(args), "--server-mode", "session")
 
 			l, gate := testkit.StartHeldLaunch(t, params, h.Binary, args...)
@@ -196,7 +199,9 @@ func TestSessionProxyFallback_LogsToTheLaunchStderrOnlyWithoutASessionAttribute(
 	h := testkit.NewSharedServerHarness(t)
 	args := testkit.SharedLaunchArgs(newSessionProxyContentDir(t))
 	params := h.SessionProxyParams(args)
-	params.SpawnSharedServer = func(string) error { return errors.New("spawn refused by the test") }
+	params.SpawnSharedServer = func(string, time.Time) sessionproxy.Attempt {
+		return sessionproxy.FailedAttempt(errors.New("spawn refused by the test"))
+	}
 
 	l, gate := testkit.StartHeldLaunch(t, params, h.Binary, args...)
 	requireFallbackAnswersHeldRequests(t, l, gate, "spawn")

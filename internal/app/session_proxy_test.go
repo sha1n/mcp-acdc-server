@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sha1n/mcp-acdc-server/internal/config"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/identity"
+	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/sessionproxy"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,6 +26,37 @@ import (
 var sessionProxyTestBinary = identity.Binary{Version: "1.0.0-test", Build: "test"}
 
 var errSessionProxyTestCreate = errors.New("create server called")
+
+// attemptOf adapts a spawn stub that only reports a start error: an error
+// becomes a failed attempt, and nil an attempt granted at once that never
+// retires. A nil stub stays nil.
+func attemptOf(start func(identity string) error) func(identity string, grantBy time.Time) sessionproxy.Attempt {
+	if start == nil {
+		return nil
+	}
+	return func(identity string, _ time.Time) sessionproxy.Attempt {
+		if err := start(identity); err != nil {
+			return sessionproxy.FailedAttempt(err)
+		}
+		return grantedTestAttempt{}
+	}
+}
+
+var grantedTestChannel = func() chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}()
+
+type grantedTestAttempt struct{}
+
+func (grantedTestAttempt) Granted() <-chan struct{} { return grantedTestChannel }
+
+func (grantedTestAttempt) Retired() <-chan struct{} { return nil }
+
+func (grantedTestAttempt) Retirement() sessionproxy.Retirement { return sessionproxy.Retirement{} }
+
+func (grantedTestAttempt) Abandon() {}
 
 func sessionProxyTestSettings(t *testing.T, transport string, mode config.ServerMode) *config.Settings {
 	t.Helper()
@@ -75,7 +107,7 @@ func sessionProxyTestParams(t *testing.T, settings *config.Settings, spawn func(
 			return Components{}, errSessionProxyTestCreate
 		},
 		EndpointDir:       func() (string, error) { return endpointDir, nil },
-		SpawnSharedServer: spawn,
+		SpawnSharedServer: attemptOf(spawn),
 		Stdin:             sessionProxyTestStdin(t),
 		Stdout:            io.Discard,
 	}
@@ -142,7 +174,7 @@ func TestRunWithDeps_SessionProxyFallsBackToAPerSessionServer(t *testing.T) {
 			p.EndpointDir = func() (string, error) { return "", dirErr }
 		}},
 		{name: "spawn fails", wantErr: spawnErr, mutate: func(p *RunParams) {
-			p.SpawnSharedServer = func(string) error { return spawnErr }
+			p.SpawnSharedServer = attemptOf(func(string) error { return spawnErr })
 		}},
 	}
 	for _, tt := range tests {

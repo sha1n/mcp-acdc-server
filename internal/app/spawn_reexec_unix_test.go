@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/sessionproxy"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
@@ -146,6 +147,19 @@ func requireReturnsBeforeRelease(t *testing.T, deadline time.Time, start func() 
 	}
 }
 
+// startError is the start error of an attempt that failed to start, and nil
+// for one that started.
+func startError(a sessionproxy.Attempt) error {
+	select {
+	case <-a.Retired():
+		if r := a.Retirement(); r.Reason == sessionproxy.RetiredStartFailed {
+			return r.Err
+		}
+	default:
+	}
+	return nil
+}
+
 // release lets the child go and returns its record. It requires the launching
 // process, not the test, to reap the child: a zombie still answers kill 0. It
 // also requires the child to leave no process behind in its process group.
@@ -177,7 +191,9 @@ func TestSpawnSharedServer_ReExecutesThisLaunchDetachedWithoutWaiting(t *testing
 	workingDir, err := os.Getwd()
 	require.NoError(t, err)
 
-	requireReturnsBeforeRelease(t, deadline, func() error { return spawnSharedServer(spawnTestIdentity) })
+	requireReturnsBeforeRelease(t, deadline, func() error {
+		return startError(spawnSharedServer(spawnTestIdentity, time.Now().Add(time.Hour)))
+	})
 
 	record := rendezvous.release(t, deadline)
 	assert.Equal(t, append([]string{executable, "--" + sharedServerIdentityFlag, spawnTestIdentity}, os.Args[1:]...), record.Args)

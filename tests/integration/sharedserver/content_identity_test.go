@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sha1n/mcp-acdc-server/internal/content"
@@ -130,7 +131,7 @@ func TestSharedServer_IdentityMismatchIsLoggedAndExitsWithoutBinding(t *testing.
 	editManifest(t, args[1])
 	require.NotEqual(t, staleID, h.Identity(args))
 
-	require.NoError(t, h.SpawnSharedServer(args)(staleID))
+	require.NoError(t, testkit.AttemptStartError(h.SpawnSharedServer(args)(staleID, time.Time{})))
 
 	h.Eventually(func() bool { return len(h.SharedServerExits()) == 1 }, "the mismatched candidate must exit")
 	exit := h.SharedServerExits()[0]

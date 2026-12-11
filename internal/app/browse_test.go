@@ -225,7 +225,7 @@ func TestRunBrowse_Fails(t *testing.T) {
 			}
 			params := server.params(t, settings, &bytes.Buffer{}, &bytes.Buffer{})
 			if tt.reply == nil {
-				params.SpawnSharedServer = func(string) error { return nil }
+				params.SpawnSharedServer = attemptOf(func(string) error { return nil })
 			}
 			var stdout bytes.Buffer
 			params.Stdout = &stdout
