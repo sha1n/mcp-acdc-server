@@ -24,7 +24,7 @@ var browseIgnoredFlags = []string{
 // forwardedToSharedServer reports whether a shared server spawned by browse
 // gets the browse flag name.
 func forwardedToSharedServer(name string) bool {
-	return name != sharedServerIdentityFlag && name != noOpenFlag && !slices.Contains(browseIgnoredFlags, name)
+	return name != sharedServerIdentityFlag && name != sharedServerHandoffFlag && name != noOpenFlag && !slices.Contains(browseIgnoredFlags, name)
 }
 
 // BrowseRunParams returns the production dependencies of browse: a shared

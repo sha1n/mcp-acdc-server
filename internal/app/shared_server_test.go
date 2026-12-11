@@ -24,7 +24,7 @@ func TestRunSharedServer_RequiresAnEndpointDirectory(t *testing.T) {
 	created := false
 	params := RunParams{CreateServer: sharedServerCreateSpy(&created)}
 
-	err := runSharedServer(context.Background(), params, &config.Settings{}, sharedServerFlagTestIdentity, identity.Binary{Version: "test"})
+	err := runSharedServer(context.Background(), params, &config.Settings{}, sharedServerFlagTestIdentity, identity.Binary{Version: "test"}, nil)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "shared server requires an endpoint directory")
@@ -39,7 +39,7 @@ func TestRunSharedServer_EndpointDirectoryResolutionFailureIsReturned(t *testing
 		EndpointDir:  func() (string, error) { return "", errResolve },
 	}
 
-	err := runSharedServer(context.Background(), params, &config.Settings{}, sharedServerFlagTestIdentity, identity.Binary{Version: "test"})
+	err := runSharedServer(context.Background(), params, &config.Settings{}, sharedServerFlagTestIdentity, identity.Binary{Version: "test"}, nil)
 
 	require.ErrorIs(t, err, errResolve)
 	assert.Contains(t, err.Error(), "failed to resolve endpoint directory")

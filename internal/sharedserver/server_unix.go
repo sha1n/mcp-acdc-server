@@ -20,28 +20,14 @@ import (
 
 // Run serves the shared server for cfg.Identity until ctx is cancelled.
 //
-// The order is fixed: lock, log, identity self-check, bind, then build while
-// already accepting.
+// The order is fixed: endpoint checks, gate, lock, log, identity self-check,
+// bind, then build while already accepting.
 // Only the endpoint directory is created or verified before the lock is held,
 // and no catalog or index is built before bind, so a dialable socket means
 // "one is alive" while the ready line means "it is ready".
 func Run(ctx context.Context, cfg Config) (err error) {
-	if !endpoint.ValidIdentity(cfg.Identity) {
-		return fmt.Errorf("invalid shared server identity %q", cfg.Identity)
-	}
-	if cfg.Linger < config.MinSharedServerLinger {
-		return fmt.Errorf("shared server linger must be at least %s, got: %s", config.MinSharedServerLinger, cfg.Linger)
-	}
-	if cfg.CurrentIdentity == nil {
-		return errors.New("shared server requires a current identity function")
-	}
-	ep, err := endpoint.OpenEndpoint(cfg.EndpointDir)
+	ep, err := checkBeforeLock(ctx, cfg)
 	if err != nil {
-		return err
-	}
-	// Checked here although bind derives the path again: an unusable socket
-	// path must be rejected before the lock is taken.
-	if _, err := ep.SocketPath(cfg.Identity); err != nil {
 		return err
 	}
 
@@ -81,6 +67,35 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	sessions.setViewerWindow(cfg.ViewerWindow)
 	sessions.setUI(cfg.UIHandler, cfg.UIListen)
 	return sessions.serve(server, cfg.Revalidate, logPath)
+}
+
+// checkBeforeLock runs the gate last, so a candidate claims its grant only
+// once nothing else can stop it from trying the lock.
+func checkBeforeLock(ctx context.Context, cfg Config) (endpoint.Endpoint, error) {
+	if !endpoint.ValidIdentity(cfg.Identity) {
+		return endpoint.Endpoint{}, fmt.Errorf("invalid shared server identity %q", cfg.Identity)
+	}
+	if cfg.Linger < config.MinSharedServerLinger {
+		return endpoint.Endpoint{}, fmt.Errorf("shared server linger must be at least %s, got: %s", config.MinSharedServerLinger, cfg.Linger)
+	}
+	if cfg.CurrentIdentity == nil {
+		return endpoint.Endpoint{}, errors.New("shared server requires a current identity function")
+	}
+	ep, err := endpoint.OpenEndpoint(cfg.EndpointDir)
+	if err != nil {
+		return endpoint.Endpoint{}, err
+	}
+	// Checked here although bind derives the path again: an unusable socket
+	// path must be rejected before the lock is taken.
+	if _, err := ep.SocketPath(cfg.Identity); err != nil {
+		return endpoint.Endpoint{}, err
+	}
+	if cfg.Gate != nil {
+		if err := cfg.Gate(ctx); err != nil {
+			return endpoint.Endpoint{}, fmt.Errorf("%w: %w", ErrNotGranted, err)
+		}
+	}
+	return ep, nil
 }
 
 // describedFailure is an error that names its own log entry, so that the one

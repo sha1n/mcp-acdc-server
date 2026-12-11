@@ -66,6 +66,20 @@ func DefaultRunParams() RunParams {
 
 // RunWithDeps executes the server with the provided dependencies
 func RunWithDeps(ctx context.Context, params RunParams, flags *pflag.FlagSet, binary identity.Binary) error {
+	return runWithExchangeCap(ctx, params, flags, binary, handoffExchangeCap)
+}
+
+// runWithExchangeCap is RunWithDeps with the handoff gate's exchange cap as a
+// parameter, so a test process can run the same startup path with a longer cap.
+func runWithExchangeCap(ctx context.Context, params RunParams, flags *pflag.FlagSet, binary identity.Binary, exchangeCap time.Duration) error {
+	handoff, err := openHandoff(flags)
+	if err != nil {
+		return err
+	}
+	if handoff != nil {
+		defer func() { _ = handoff.Close() }()
+	}
+
 	// Load settings
 	settings, err := params.LoadSettings(flags)
 	if err != nil {
@@ -73,10 +87,7 @@ func RunWithDeps(ctx context.Context, params RunParams, flags *pflag.FlagSet, bi
 	}
 
 	if serverIdentity, supplied := sharedServerIdentity(flags); supplied {
-		if err := params.ValidSettings(withoutAuth(settings)); err != nil {
-			return fmt.Errorf("invalid configuration: %w", err)
-		}
-		return runSharedServer(ctx, params, settings, serverIdentity, binary)
+		return runSharedServerCandidate(ctx, params, settings, serverIdentity, binary, handoff, exchangeCap)
 	}
 
 	// Validate settings for conflicting configurations
@@ -107,6 +118,17 @@ func RunWithDeps(ctx context.Context, params RunParams, flags *pflag.FlagSet, bi
 	}
 
 	return runSSE(ctx, logger, params, settings, binary.Version)
+}
+
+func runSharedServerCandidate(ctx context.Context, params RunParams, settings *config.Settings, serverIdentity string, binary identity.Binary, handoff net.Conn, exchangeCap time.Duration) error {
+	if err := params.ValidSettings(withoutAuth(settings)); err != nil {
+		return fmt.Errorf("invalid configuration: %w", err)
+	}
+	var gate func(context.Context) error
+	if handoff != nil {
+		gate = handoffGate(handoff, exchangeCap)
+	}
+	return runSharedServer(ctx, params, settings, serverIdentity, binary, gate)
 }
 
 // runSSE serves the SSE transport until ctx is cancelled or the process gets

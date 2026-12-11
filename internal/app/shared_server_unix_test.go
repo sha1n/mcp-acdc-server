@@ -40,7 +40,7 @@ func TestRunSharedServer_RejectsANonAbsoluteInjectedEndpointDirectory(t *testing
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 
-			err := runSharedServer(ctx, params, &config.Settings{SharedServer: config.SharedServerSettings{Linger: time.Hour}}, sharedServerFlagTestIdentity, identity.Binary{Version: "test"})
+			err := runSharedServer(ctx, params, &config.Settings{SharedServer: config.SharedServerSettings{Linger: time.Hour}}, sharedServerFlagTestIdentity, identity.Binary{Version: "test"}, nil)
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), fmt.Sprintf("endpoint directory %q is not an absolute path", tt.dir))
