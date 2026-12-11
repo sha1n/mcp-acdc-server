@@ -340,8 +340,6 @@ func (s *Service) Search(ctx context.Context, queryStr string, candidateLimit in
 	return unlessDone(ctx, results)
 }
 
-// unlessDone returns results only while ctx is live, so work done after the
-// last context check never publishes a result to a caller that has gone.
 // ContextErrOr returns the context's error once it has ended, otherwise err.
 // Call it right after a backend call: Bleve polls the context only during
 // collection, so a call can succeed after its caller has gone, and a failure
@@ -362,6 +360,8 @@ func backendError(ctx context.Context, op string, err error) error {
 	return ContextErrOr(ctx, err)
 }
 
+// unlessDone returns results only while ctx is live, so work done after the
+// last context check never publishes a result to a caller that has gone.
 func unlessDone[T any](ctx context.Context, results T) (T, error) {
 	if err := ctx.Err(); err != nil {
 		var zero T

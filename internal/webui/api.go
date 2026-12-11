@@ -133,7 +133,7 @@ func (h *apiHandler) labels(r *http.Request) (any, error) {
 		return nil, err
 	}
 	counts, err := h.backend.Labels(r.Context(), strings.TrimSpace(query.Get("q")), limit)
-	if err != nil {
+	if err = search.ContextErrOr(r.Context(), err); err != nil {
 		return nil, fmt.Errorf("list labels: %w", err)
 	}
 	labels := make([]labelCount, 0, len(counts))
@@ -159,12 +159,12 @@ func (h *apiHandler) search(r *http.Request) (any, error) {
 		return unlessCancelled(r, response)
 	}
 	results, err := h.backend.LabelledSearch(r.Context(), response.Query, response.Labels, limit)
-	if err != nil {
+	if err = search.ContextErrOr(r.Context(), err); err != nil {
 		return nil, fmt.Errorf("search %q: %w", response.Query, err)
 	}
 	if len(results) > 0 {
 		if response.Results, err = toSearchResults(results, h.documents.Snapshot(r.Context())); err != nil {
-			return nil, err
+			return nil, search.ContextErrOr(r.Context(), err)
 		}
 	}
 	response.Total = len(response.Results)
