@@ -83,6 +83,9 @@ func runBrowseSignalsChild(args []string) int {
 		}
 		bound = parsed
 	}
+	if args[0] == browseSignalsModeQueued || args[0] == browseSignalsModeCaptured {
+		return runQueuedBrowseSignals(args[0], args[1:], bound)
+	}
 	ctx, finish := handleSharedBrowseSignals(context.Background(), bound)
 	fmt.Println(browseSignalsInstalled)
 	go func() {
