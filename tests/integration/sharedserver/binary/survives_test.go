@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -64,7 +63,9 @@ func TestBinary_SharedServerSurvivesTheLaunchingSessionAndASecondLaunchAttaches(
 	assert.Equal(t, spawner.PID, served.PID, "the second launch attaches to the server the first one spawned")
 	assert.Contains(t, served.Sessions, "attached:"+firstSession)
 	assert.True(t, served.Stopped.IsZero())
-	assert.NoError(t, syscall.Kill(served.PID, 0), "the shared server outlives its spawning session")
+	answered := request(t, second, deadline, 3, "tools/list", `{}`)
+	require.Nil(t, answered.Error, "the shared server outlives its spawning session")
+	assert.Contains(t, string(answered.Result), `"search"`)
 	endSession(t, second, deadline)
 }
 
