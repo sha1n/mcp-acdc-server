@@ -88,7 +88,7 @@ func TestRun_StopsConsumingHostInputOnceItReturns(t *testing.T) {
 			return awaitRunResult(t, runProxy(t, context.Background(), sessionproxy.Config{
 				EndpointDir: fixedEndpointDir(proxyTestEndpointDir(t)),
 				Stdin:       stdin,
-				Spawn:       func(string) error { return nil },
+				Spawn:       sessionproxy.AttemptOf(func(string) error { return nil }),
 				Identity: func() (string, error) {
 					stdin.awaitRead(t)
 					return "", errors.New("unreadable content")
@@ -100,7 +100,7 @@ func TestRun_StopsConsumingHostInputOnceItReturns(t *testing.T) {
 			done := runProxy(t, ctx, sessionproxy.Config{
 				EndpointDir: fixedEndpointDir(proxyTestEndpointDir(t)),
 				Stdin:       stdin,
-				Spawn:       func(string) error { return nil },
+				Spawn:       sessionproxy.AttemptOf(func(string) error { return nil }),
 			})
 			stdin.awaitRead(t)
 			cancel()

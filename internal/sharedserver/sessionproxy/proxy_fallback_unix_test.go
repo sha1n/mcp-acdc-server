@@ -244,7 +244,7 @@ func TestRun_FallsBackToAPerSessionServerOnEveryDiscoveryFailure(t *testing.T) {
 				EndpointDir: tt.endpointDir(t),
 				Identity:    tt.identity,
 				ConnectWait: tt.connectWait,
-				Spawn:       func(id string) error { spawns.Add(1); return spawn(id) },
+				Spawn:       sessionproxy.AttemptOf(func(id string) error { spawns.Add(1); return spawn(id) }),
 			})
 
 			host.write("{\"id\":1}\n")
@@ -273,7 +273,7 @@ func TestRun_FallsBackWithoutCreatingTheEndpointWhenTheIdentityCannotBeComputed(
 	host, warnings, fallback := startFallingBack(t, sessionproxy.Config{
 		EndpointDir: fixedEndpointDir(dir),
 		Identity:    func() (string, error) { return "", errors.New("manifest unreadable") },
-		Spawn:       func(string) error { return nil },
+		Spawn:       sessionproxy.AttemptOf(func(string) error { return nil }),
 	})
 	host.write("{\"id\":1}\n")
 	assert.Equal(t, "{\"id\":1}\n", fallback.nextLine(t))
@@ -347,32 +347,17 @@ func TestRun_FallsBackWhenTheConnectionBreaksBeforeTheReadyLineTwice(t *testing.
 	}
 }
 
-// gatedSpawn holds discovery in a spawn until the test fails it.
-type gatedSpawn struct {
-	entered chan struct{}
-	fail    chan error
-}
-
-func newGatedSpawn() *gatedSpawn {
-	return &gatedSpawn{entered: make(chan struct{}, 1), fail: make(chan error, 1)}
-}
-
-func (g *gatedSpawn) spawn(string) error {
-	g.entered <- struct{}{}
-	return <-g.fail
-}
-
 func TestRun_HandsHeldInputToTheFallbackAheadOfLiveInput(t *testing.T) {
-	gate := newGatedSpawn()
+	rec := sessionproxy.NewSpawnRecorder(time.Now, nil)
 	host, _, fallback := startFallingBack(t, sessionproxy.Config{
 		EndpointDir: fixedEndpointDir(proxyTestEndpointDir(t)),
-		Spawn:       gate.spawn,
+		Spawn:       rec.Spawn,
 	})
-	<-gate.entered
+	starting := awaitSpawned(t, rec)
 	host.write("{\"id\":1}\n")
 	host.write("{\"id\":2}\n")
 
-	gate.fail <- errors.New("exec failed")
+	starting.Retire(sessionproxy.Retirement{Reason: sessionproxy.RetiredStartFailed, Err: errors.New("exec failed")})
 	assert.Equal(t, "{\"id\":1}\n", fallback.nextLine(t))
 	assert.Equal(t, "{\"id\":2}\n", fallback.nextLine(t))
 	host.write("{\"id\":3}\n")
@@ -390,7 +375,7 @@ func TestRun_KeepsHoldingInputUntilTheFallbackFirstReadsIt(t *testing.T) {
 	host := startProxy(t, sessionproxy.Config{
 		EndpointDir: fixedEndpointDir(proxyTestEndpointDir(t)),
 		Identity:    func() (string, error) { return "", errors.New("manifest unreadable") },
-		Spawn:       func(string) error { return nil },
+		Spawn:       sessionproxy.AttemptOf(func(string) error { return nil }),
 		Fallback: func(_ context.Context, input io.ReadCloser) error {
 			entered <- input
 			<-startRead
@@ -425,7 +410,7 @@ func TestRun_HandsAHostReadFailureToTheFallback(t *testing.T) {
 	host, _, fallback := startFallingBack(t, sessionproxy.Config{
 		EndpointDir: fixedEndpointDir(proxyTestEndpointDir(t)),
 		Identity:    func() (string, error) { return "", errors.New("manifest unreadable") },
-		Spawn:       func(string) error { return nil },
+		Spawn:       sessionproxy.AttemptOf(func(string) error { return nil }),
 	})
 	host.write("{\"id\":1}\n")
 	assert.Equal(t, "{\"id\":1}\n", fallback.nextLine(t))
@@ -441,7 +426,7 @@ func TestRun_ReturnsTheFallbackResult(t *testing.T) {
 	host := startProxy(t, sessionproxy.Config{
 		EndpointDir: fixedEndpointDir(proxyTestEndpointDir(t)),
 		Identity:    func() (string, error) { return "", errors.New("manifest unreadable") },
-		Spawn:       func(string) error { return nil },
+		Spawn:       sessionproxy.AttemptOf(func(string) error { return nil }),
 		Fallback:    func(context.Context, io.ReadCloser) error { return startupErr },
 	})
 
@@ -453,7 +438,7 @@ func TestRun_AppliesBackPressureToTheHostOnceTheFallbackReads(t *testing.T) {
 	host := startProxy(t, sessionproxy.Config{
 		EndpointDir: fixedEndpointDir(proxyTestEndpointDir(t)),
 		Identity:    func() (string, error) { return "", errors.New("manifest unreadable") },
-		Spawn:       func(string) error { return nil },
+		Spawn:       sessionproxy.AttemptOf(func(string) error { return nil }),
 		Fallback: func(ctx context.Context, input io.ReadCloser) error {
 			_, err := bufio.NewReader(input).ReadString('\n')
 			close(firstRead)
@@ -492,7 +477,7 @@ func TestRun_ClosingTheHandedOverInputEndsAPendingRead(t *testing.T) {
 	host := startProxy(t, sessionproxy.Config{
 		EndpointDir: fixedEndpointDir(proxyTestEndpointDir(t)),
 		Identity:    func() (string, error) { return "", errors.New("manifest unreadable") },
-		Spawn:       func(string) error { return nil },
+		Spawn:       sessionproxy.AttemptOf(func(string) error { return nil }),
 		Fallback: func(_ context.Context, input io.ReadCloser) error {
 			go func() {
 				<-closeInput
@@ -522,7 +507,7 @@ func TestRun_StopsConsumingHostInputOnceTheFallbackReturns(t *testing.T) {
 		EndpointDir: fixedEndpointDir(proxyTestEndpointDir(t)),
 		Stdin:       stdin,
 		Identity:    func() (string, error) { return "", errors.New("manifest unreadable") },
-		Spawn:       func(string) error { return nil },
+		Spawn:       sessionproxy.AttemptOf(func(string) error { return nil }),
 		Fallback: func(_ context.Context, input io.ReadCloser) error {
 			line, err := bufio.NewReader(input).ReadString('\n')
 			served <- line
@@ -556,7 +541,7 @@ func TestRun_RequiresAFallback(t *testing.T) {
 		EndpointDir: fixedEndpointDir(proxyTestEndpointDir(t)),
 		Identity:    func() (string, error) { identityCalls.Add(1); return proxyTestIdentity, nil },
 		ConnectWait: proxyTestDeadline,
-		Spawn:       func(string) error { return nil },
+		Spawn:       sessionproxy.AttemptOf(func(string) error { return nil }),
 		Logger:      slog.New(slog.DiscardHandler),
 		Stdin:       stdin,
 		Stdout:      io.Discard,

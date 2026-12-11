@@ -78,15 +78,12 @@ func TestRun_EndsPromptlyWhileTheIdentityIsBeingComputed(t *testing.T) {
 func TestRun_EndsPromptlyWhileASpawnIsInProgress(t *testing.T) {
 	for _, way := range endSessionWays {
 		t.Run(way.name, func(t *testing.T) {
-			spawn := newBlockedCall(t)
+			rec := sessionproxy.NewSpawnRecorder(time.Now, nil)
 			host := startProxy(t, sessionproxy.Config{
 				EndpointDir: fixedEndpointDir(proxyTestEndpointDir(t)),
-				Spawn: func(string) error {
-					spawn.block()
-					return errors.New("late spawn result")
-				},
+				Spawn:       rec.Spawn,
 			})
-			spawn.awaitEntered()
+			awaitSpawned(t, rec)
 
 			ended := time.Now()
 			way.end(t, host)

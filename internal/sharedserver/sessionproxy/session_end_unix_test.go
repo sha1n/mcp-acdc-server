@@ -121,7 +121,7 @@ func (s *endedSession) config(dir string) Config {
 		EndpointDir: func() (string, error) { return dir, nil },
 		Identity:    func() (string, error) { return firstIdentity, nil },
 		ConnectWait: supervisionTestDeadline,
-		Spawn:       func(string) error { return nil },
+		Spawn:       attemptOf(func(string) error { return nil }),
 		Fallback: func(context.Context, io.ReadCloser) error {
 			s.fallbacks.Add(1)
 			return errors.New("unexpected fallback")
@@ -230,7 +230,7 @@ func failingPhaseCases() []sessionEndCase {
 			}},
 			sessionEndCase{name: attempt.name + "/spawn", configure: func(t *testing.T, dir string, end func(), cfg *Config) {
 				prepare(t, dir)
-				cfg.Spawn = func(string) error { end(); return errors.New("exec failed") }
+				cfg.Spawn = attemptOf(func(string) error { end(); return errors.New("exec failed") })
 			}},
 		)
 	}
@@ -402,7 +402,7 @@ func TestEstablish_ReportsASessionEndObservedWhileTheSpawnFailureWasClassified(t
 					dropFirstConnection(t, dir)
 				}
 				cfg := s.config(dir)
-				cfg.Spawn = func(string) error { return &endingError{end: s.end(way)} }
+				cfg.Spawn = attemptOf(func(string) error { return &endingError{end: s.end(way)} })
 
 				att, err := establish(s.ctx, cfg, s.input.ended)
 
@@ -452,7 +452,7 @@ func TestEstablish_ReportsASessionEndObservedWhileAConnectWaitFailureWasClassifi
 					dropFirstConnection(t, dir)
 				}
 				cfg := s.config(dir)
-				cfg.Spawn = func(string) error { return expiryEndingError{once: &sync.Once{}, end: s.end(way)} }
+				cfg.Spawn = attemptOf(func(string) error { return expiryEndingError{once: &sync.Once{}, end: s.end(way)} })
 
 				att, err := establish(s.ctx, cfg, s.input.ended)
 

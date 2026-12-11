@@ -33,6 +33,40 @@ func (c *steppingClock) After(d time.Duration) <-chan time.Time {
 	return fired
 }
 
+// eventClock steps time as steppingClock does, except that its script may
+// claim a wait: the script resolves an attempt, setting the time it happens,
+// and that wait's timer never fires, so the attempt's event wins the select.
+type eventClock struct {
+	t      *testing.T
+	now    time.Time
+	waits  []time.Duration
+	script func(c *eventClock, d time.Duration) (claimed bool)
+}
+
+func (c *eventClock) Now() time.Time { return c.now }
+
+func (c *eventClock) AfterFunc(time.Duration, func()) func() bool {
+	return func() bool { return true }
+}
+
+// maxEventClockWaits bounds a discovery loop that would otherwise never end,
+// such as one that keeps selecting an event it already handled.
+const maxEventClockWaits = 10000
+
+func (c *eventClock) After(d time.Duration) <-chan time.Time {
+	c.waits = append(c.waits, d)
+	if c.t != nil && len(c.waits) > maxEventClockWaits {
+		c.t.Fatalf("discovery waited more than %d times", maxEventClockWaits)
+	}
+	if c.script != nil && c.script(c, d) {
+		return make(chan time.Time)
+	}
+	c.now = c.now.Add(d)
+	fired := make(chan time.Time, 1)
+	fired <- c.now
+	return fired
+}
+
 type stalledClock struct{ now time.Time }
 
 func (c *stalledClock) Now() time.Time { return c.now }
@@ -47,6 +81,7 @@ type dialScript struct {
 	failures int
 	dials    int
 	spawns   int
+	last     *FakeAttempt
 }
 
 func (s *dialScript) dial(context.Context) (net.Conn, error) {
@@ -59,31 +94,53 @@ func (s *dialScript) dial(context.Context) (net.Conn, error) {
 	return client, nil
 }
 
-func (s *dialScript) spawn() error {
+func (s *dialScript) spawn(time.Time) Attempt {
 	s.spawns++
-	return nil
+	s.last = NewFakeAttempt()
+	return s.last
+}
+
+// grantAtTheTimer grants the latest candidate when the wait that follows its
+// spawn ends, so each candidate frees the slot just as its back-off is over.
+func (s *dialScript) grantAtTheTimer(c *eventClock, d time.Duration) bool {
+	if s.last == nil {
+		return false
+	}
+	select {
+	case <-s.last.Granted():
+		return false
+	default:
+	}
+	c.now = c.now.Add(d)
+	s.last.Grant()
+	return true
 }
 
 func discoveryFor(script *dialScript, c clock, wait time.Duration) discovery {
 	return discovery{
 		dial:        script.dial,
 		spawn:       script.spawn,
+		slot:        &candidateSlot{},
 		clock:       c,
 		connectWait: wait,
 		logger:      slog.New(slog.DiscardHandler),
 	}
 }
 
+func grantingClock(t *testing.T, script *dialScript) *eventClock {
+	return &eventClock{t: t, now: time.Unix(0, 0), script: script.grantAtTheTimer}
+}
+
 func TestDiscoveryConnect_SpawnsOnEveryFailedDialAndStopsAtTheConnectWait(t *testing.T) {
 	script := &dialScript{failures: 1 << 30}
-	c := &steppingClock{now: time.Unix(0, 0)}
+	c := grantingClock(t, script)
 
 	conn, err := discoveryFor(script, c, time.Second).connect(context.Background(), nil)
 
 	require.ErrorIs(t, err, ErrConnectWaitExpired)
 	assert.Nil(t, conn)
 	assert.Equal(t, 6, script.dials)
-	assert.Equal(t, script.dials, script.spawns, "a candidate is spawned on every failed dial")
+	assert.Equal(t, script.dials, script.spawns, "a candidate is spawned on every failed dial once the previous one is granted")
 	assert.Equal(t, []time.Duration{
 		20 * time.Millisecond,
 		40 * time.Millisecond,
@@ -96,7 +153,7 @@ func TestDiscoveryConnect_SpawnsOnEveryFailedDialAndStopsAtTheConnectWait(t *tes
 
 func TestDiscoveryConnect_ReturnsTheFirstSuccessfulDial(t *testing.T) {
 	script := &dialScript{failures: 2}
-	c := &steppingClock{now: time.Unix(0, 0)}
+	c := grantingClock(t, script)
 
 	conn, err := discoveryFor(script, c, time.Second).connect(context.Background(), nil)
 
@@ -123,8 +180,8 @@ func TestDiscoveryConnect_DoesNotSpawnWhenTheFirstDialSucceeds(t *testing.T) {
 func TestDiscoveryConnect_SpawnFailureEndsDiscovery(t *testing.T) {
 	spawnErr := errors.New("exec failed")
 	script := &dialScript{failures: 1 << 30}
-	d := discoveryFor(script, &steppingClock{now: time.Unix(0, 0)}, time.Second)
-	d.spawn = func() error { return spawnErr }
+	d := discoveryFor(script, &stalledClock{now: time.Unix(0, 0)}, time.Second)
+	d.spawn = func(time.Time) Attempt { return FailedAttempt(spawnErr) }
 
 	_, err := d.connect(context.Background(), nil)
 

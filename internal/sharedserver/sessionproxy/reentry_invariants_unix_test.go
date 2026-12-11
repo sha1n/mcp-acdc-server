@@ -68,7 +68,7 @@ func TestEstablish_RecomputesTheIdentityOnReentry(t *testing.T) {
 		EndpointDir: func() (string, error) { return dir, nil },
 		Identity:    func() (string, error) { return identities[min(int(calls.Add(1)), 2)-1], nil },
 		ConnectWait: supervisionTestDeadline,
-		Spawn:       func(string) error { return nil },
+		Spawn:       attemptOf(func(string) error { return nil }),
 	})
 
 	_ = first.nextConn().Close()
@@ -100,7 +100,7 @@ func TestEstablish_GivesTheReentryAFreshConnectWaitAfterALongReadyWait(t *testin
 		EndpointDir: func() (string, error) { return dir, nil },
 		Identity:    func() (string, error) { return firstIdentity, nil },
 		ConnectWait: connectWait,
-		Spawn:       func(string) error { return nil },
+		Spawn:       attemptOf(func(string) error { return nil }),
 	})
 
 	conn := listener.nextConn()
