@@ -200,6 +200,14 @@ _Avoid_: Idle timeout, grace period, keep-alive
 What a **session proxy** does after losing its **shared server**: find or start a replacement and resume the **session** on it.
 _Avoid_: Reconnect, failover, restart
 
+**Candidate**:
+A process that a **session proxy** or `browse` starts to become the **shared server** for a **server identity**. Until it is granted, its spawner may kill it; once granted it tries the identity's lock once and either serves or exits silently.
+_Avoid_: Spawn, contender, child server
+
+**Grant**:
+The one-time permission a **candidate**'s spawner gives it to try the identity's lock, sent as one byte on the handoff socket. A candidate that is not granted exits without taking the lock, and a granted candidate is never signalled by its spawner afterwards.
+_Avoid_: Commit, approval, handoff
+
 ### Web UI
 
 **Web UI**:
