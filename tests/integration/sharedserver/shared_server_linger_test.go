@@ -22,6 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sha1n/mcp-acdc-server/internal/app"
 	"github.com/sha1n/mcp-acdc-server/internal/config"
+	"github.com/sha1n/mcp-acdc-server/internal/testutil/sockdial"
 	"github.com/sha1n/mcp-acdc-server/tests/integration/testkit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -339,9 +340,8 @@ type lingerTestConn struct {
 
 func (s *lingerTestServer) dial(t *testing.T) *lingerTestConn {
 	t.Helper()
-	conn := dialListeningSocket(t, s.socketPath(), s.done, time.Now().Add(lingerTestDeadline))
+	conn := sockdial.DialWhenListening(t, s.socketPath(), s.done, time.Now().Add(lingerTestDeadline))
 	require.NoError(t, conn.SetDeadline(time.Now().Add(lingerTestDeadline)))
-	t.Cleanup(func() { _ = conn.Close() })
 	require.NoError(t, testkit.SendHello(conn))
 	return &lingerTestConn{conn: conn, reader: bufio.NewReader(conn)}
 }

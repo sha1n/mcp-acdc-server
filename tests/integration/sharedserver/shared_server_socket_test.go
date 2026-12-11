@@ -21,6 +21,7 @@ import (
 	"github.com/gofrs/flock"
 	"github.com/sha1n/mcp-acdc-server/internal/app"
 	"github.com/sha1n/mcp-acdc-server/internal/config"
+	"github.com/sha1n/mcp-acdc-server/internal/testutil/sockdial"
 	"github.com/sha1n/mcp-acdc-server/tests/integration/testkit"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
@@ -152,35 +153,10 @@ type sharedServerLineClient struct {
 
 func (s *sharedServerUnderTest) dial(t *testing.T) *sharedServerLineClient {
 	t.Helper()
-	conn := dialListeningSocket(t, s.socketPath(), s.done, time.Now().Add(sharedServerSocketTestDeadline))
+	conn := sockdial.DialWhenListening(t, s.socketPath(), s.done, time.Now().Add(sharedServerSocketTestDeadline))
 	require.NoError(t, conn.SetDeadline(time.Now().Add(sharedServerSocketTestDeadline)))
-	t.Cleanup(func() { _ = conn.Close() })
 	require.NoError(t, testkit.SendHello(conn))
 	return &sharedServerLineClient{conn: conn, reader: bufio.NewReader(conn)}
-}
-
-// dialListeningSocket retries until the server listens: the socket file
-// exists from bind, before listen, and a dial in between is refused. done
-// carries the server's exit result; a received result is put back for the
-// test's own cleanup.
-func dialListeningSocket(t *testing.T, socketPath string, done chan error, deadline time.Time) net.Conn {
-	t.Helper()
-	for {
-		conn, err := net.Dial("unix", socketPath)
-		if err == nil {
-			return conn
-		}
-		select {
-		case exitErr := <-done:
-			done <- exitErr
-			t.Fatalf("shared server exited before accepting: %v", exitErr)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("socket %s never accepted a connection: %v", socketPath, err)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 }
 
 func (c *sharedServerLineClient) readLine(t *testing.T) map[string]any {
