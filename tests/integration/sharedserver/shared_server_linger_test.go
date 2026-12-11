@@ -271,20 +271,6 @@ func (s *lingerTestServer) lockPath() string {
 	return filepath.Join(s.endpointDir, s.identity+".lock")
 }
 
-func (s *lingerTestServer) awaitSocket(t *testing.T) {
-	t.Helper()
-	deadline := time.Now().Add(lingerTestDeadline)
-	for {
-		if info, err := os.Lstat(s.socketPath()); err == nil && info.Mode().Type() == fs.ModeSocket {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("socket %s was never bound", s.socketPath())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 func (s *lingerTestServer) awaitExit(t *testing.T) error {
 	t.Helper()
 	return s.awaitExitBy(t, time.Now().Add(lingerTestDeadline))
@@ -353,8 +339,7 @@ type lingerTestConn struct {
 
 func (s *lingerTestServer) dial(t *testing.T) *lingerTestConn {
 	t.Helper()
-	conn, err := net.Dial("unix", s.socketPath())
-	require.NoError(t, err)
+	conn := dialListeningSocket(t, s.socketPath(), s.done, time.Now().Add(lingerTestDeadline))
 	require.NoError(t, conn.SetDeadline(time.Now().Add(lingerTestDeadline)))
 	t.Cleanup(func() { _ = conn.Close() })
 	require.NoError(t, testkit.SendHello(conn))
@@ -501,7 +486,6 @@ func TestSharedServerLinger_ASuccessorHoldingTheLockKeepsItsSocket(t *testing.T)
 	successor := launchLingerTestServer(t, lingerTestOptions{
 		linger: "1h", inMemory: true, endpointDir: first.endpointDir, identity: first.identity, contentDir: first.contentDir,
 	})
-	successor.awaitSocket(t)
 	conn := successor.dial(t)
 	conn.readReadyLine(t)
 
@@ -513,7 +497,6 @@ func TestSharedServerLinger_ASuccessorHoldingTheLockKeepsItsSocket(t *testing.T)
 func TestSharedServerLinger_CancellingTheSignalContextDropsConnectionsWithoutDrainOrLinger(t *testing.T) {
 	started := make(chan struct{})
 	server := launchLingerTestServer(t, lingerTestOptions{linger: "1h", inMemory: true, slowStarted: started})
-	server.awaitSocket(t)
 	conn := server.dial(t)
 	conn.readReadyLine(t)
 	conn.initialize(t)

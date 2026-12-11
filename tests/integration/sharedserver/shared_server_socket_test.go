@@ -152,22 +152,32 @@ type sharedServerLineClient struct {
 
 func (s *sharedServerUnderTest) dial(t *testing.T) *sharedServerLineClient {
 	t.Helper()
-	deadline := time.Now().Add(sharedServerSocketTestDeadline)
+	conn := dialListeningSocket(t, s.socketPath(), s.done, time.Now().Add(sharedServerSocketTestDeadline))
+	require.NoError(t, conn.SetDeadline(time.Now().Add(sharedServerSocketTestDeadline)))
+	t.Cleanup(func() { _ = conn.Close() })
+	require.NoError(t, testkit.SendHello(conn))
+	return &sharedServerLineClient{conn: conn, reader: bufio.NewReader(conn)}
+}
+
+// dialListeningSocket retries until the server listens: the socket file
+// exists from bind, before listen, and a dial in between is refused. done
+// carries the server's exit result; a received result is put back for the
+// test's own cleanup.
+func dialListeningSocket(t *testing.T, socketPath string, done chan error, deadline time.Time) net.Conn {
+	t.Helper()
 	for {
-		conn, err := net.Dial("unix", s.socketPath())
+		conn, err := net.Dial("unix", socketPath)
 		if err == nil {
-			require.NoError(t, conn.SetDeadline(time.Now().Add(sharedServerSocketTestDeadline)))
-			t.Cleanup(func() { _ = conn.Close() })
-			require.NoError(t, testkit.SendHello(conn))
-			return &sharedServerLineClient{conn: conn, reader: bufio.NewReader(conn)}
+			return conn
 		}
 		select {
-		case err := <-s.done:
-			t.Fatalf("shared server exited before accepting: %v", err)
+		case exitErr := <-done:
+			done <- exitErr
+			t.Fatalf("shared server exited before accepting: %v", exitErr)
 		default:
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("socket %s never accepted a connection: %v", s.socketPath(), err)
+			t.Fatalf("socket %s never accepted a connection: %v", socketPath, err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

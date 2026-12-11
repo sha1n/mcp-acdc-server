@@ -90,9 +90,7 @@ func startLoggingSharedServer(t *testing.T, params RunParams, flags *pflag.FlagS
 // sent after it.
 func (s *loggingSharedServer) awaitReady(t *testing.T) {
 	t.Helper()
-	awaitSharedServerSocket(t, s.socketPath)
-	conn, err := net.Dial("unix", s.socketPath)
-	require.NoError(t, err)
+	conn := dialSharedServer(t, s.socketPath)
 	defer func() { _ = conn.Close() }()
 	hello, err := sharedserver.EncodeHelloLine(sharedserver.HelloSession)
 	require.NoError(t, err)
@@ -138,4 +136,17 @@ func TestRunWithDeps_SharedServerWritesStartupAndBuildEntriesOnlyToItsLogFile(t 
 	assert.Regexp(t, loadedResourceEntry("Shared Guide"), logged)
 	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Registered tool" name=search$`, logged)
 	assert.Empty(t, readCapturedFile(t, stderr))
+}
+
+// dialSharedServer retries until the server listens: the socket file exists
+// from bind, before listen, and a dial in between is refused.
+func dialSharedServer(t *testing.T, socketPath string) net.Conn {
+	t.Helper()
+	var conn net.Conn
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		var err error
+		conn, err = net.Dial("unix", socketPath)
+		require.NoError(c, err)
+	}, loggingDestinationTestDeadline, 10*time.Millisecond)
+	return conn
 }
