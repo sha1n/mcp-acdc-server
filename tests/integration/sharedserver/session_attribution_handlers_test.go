@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -125,7 +126,7 @@ func TestSessionAttribution_HandlerEntriesCarryTheReadyLineSession(t *testing.T)
 		{name: "read failure", level: "ERROR", msg: "Get resource failed", attrs: "uri=" + handlerAttributionMissingURI, errored: true, count: 1},
 		{name: "prompt requests", level: "INFO", msg: "Prompt request", attrs: "name=" + handlerAttributionPrompt, count: 2},
 		{name: "prompt failure", level: "ERROR", msg: "Prompt retrieval failed", attrs: "name=" + handlerAttributionPrompt, errored: true, count: 1},
-		{name: "search request", level: "INFO", msg: "Search request", attrs: "query=" + handlerAttributionSearchQuery, count: 1},
+		{name: "search request", level: "INFO", msg: "Search request", attrs: "query=" + handlerAttributionSearchQuery + " query_bytes=" + strconv.Itoa(len(handlerAttributionSearchQuery)) + " query_truncated=false", count: 1},
 	}
 	for _, entry := range expected {
 		assert.Len(t, handlerAttributionLinesMatching(logs, entry.pattern(sessionID)), entry.count, "%s entry:\n%s", entry.name, logs)

@@ -107,7 +107,7 @@ func NewSearchToolHandler(logger *slog.Logger, searchService search.Searcher, re
 			return nil, nil, err
 		}
 		// Args are already validated and unmarshaled by SDK via jsonschema tags
-		logger.InfoContext(ctx, "Search request", "query", args.Query)
+		logger.InfoContext(ctx, "Search request", queryLogAttrs(args.Query)...)
 		if blank {
 			return nil, nil, search.ContextErrOr(ctx, errEmptyQuery)
 		}
@@ -133,10 +133,10 @@ func NewSearchToolHandler(logger *slog.Logger, searchService search.Searcher, re
 
 func logSearchError(ctx context.Context, logger *slog.Logger, query string, err error) {
 	if ctx.Err() != nil {
-		logger.InfoContext(ctx, "Search cancelled", "query", query, "error", err)
+		logger.InfoContext(ctx, "Search cancelled", append(queryLogAttrs(query), "error", err)...)
 		return
 	}
-	logger.ErrorContext(ctx, "Search failed", "query", query, "error", err)
+	logger.ErrorContext(ctx, "Search failed", append(queryLogAttrs(query), "error", err)...)
 }
 
 // NewReadToolHandler creates the handler for the read tool
