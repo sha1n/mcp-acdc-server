@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -65,10 +66,32 @@ type searchIndex interface {
 	DocCount() (uint64, error)
 }
 
+// ErrClosed reports that the service was closed before a prepared index could
+// be published.
+var ErrClosed = errors.New("search service is closed")
+
 // Service search service using Bleve
 type Service struct {
+	// buildMu serializes builds so they never interleave; it is never held
+	// together with readers, which only wait on mu for the swap.
+	buildMu  sync.Mutex
 	mu       sync.RWMutex
 	settings config.SearchSettings
+	index    searchIndex
+	indexDir string
+	closed   bool
+	prepared map[*PreparedIndex]struct{}
+	// closing ends when Close is called, cancelling builds in progress so a
+	// build waiting on a stalled stream does not outlive the service.
+	closing    context.Context
+	endClosing context.CancelFunc
+}
+
+// PreparedIndex is a complete index that searches do not see until it is
+// published. Exactly one of Publish, Discard or the service's Close releases
+// it.
+type PreparedIndex struct {
+	service  *Service
 	index    searchIndex
 	indexDir string
 }
@@ -78,36 +101,187 @@ var _ Searcher = (*Service)(nil)
 
 // NewService creates a new search service
 func NewService(settings config.SearchSettings) *Service {
-	return &Service{settings: settings}
+	closing, endClosing := context.WithCancel(context.Background())
+	return &Service{
+		settings:   settings,
+		prepared:   map[*PreparedIndex]struct{}{},
+		closing:    closing,
+		endClosing: endClosing,
+	}
 }
 
-// Index rebuilds the index from a stream of chunks.
+// Index rebuilds the index from a stream of chunks. Searches keep answering
+// from the previous index until the new one is complete, and a failed build
+// leaves the previous index in place. Close cancels a build in progress, which
+// then returns ErrClosed.
 func (s *Service) Index(ctx context.Context, chunks <-chan domain.Chunk) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.buildMu.Lock()
+	defer s.buildMu.Unlock()
 
-	index, indexDir, err := s.newIndex()
+	index, indexDir, err := s.build(ctx, chunks)
 	if err != nil {
 		return err
 	}
-	if err := batchIndex(ctx, index, chunks, defaultBatchSize); err != nil {
-		_ = index.Close()
-		if indexDir != "" {
-			_ = removeAll(indexDir)
-		}
-		return err
+
+	var retired retiredIndex
+	defer func() { retired.release() }()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	retired, err = s.swapLocked(ctx, index, indexDir)
+	return err
+}
+
+// PrepareIndex builds an index from a stream of chunks without publishing it.
+// Searches keep answering from the published index until the returned index
+// is published. A failed build leaves nothing behind.
+func (s *Service) PrepareIndex(ctx context.Context, chunks <-chan domain.Chunk) (*PreparedIndex, error) {
+	s.buildMu.Lock()
+	defer s.buildMu.Unlock()
+
+	index, indexDir, err := s.build(ctx, chunks)
+	if err != nil {
+		return nil, err
 	}
 
-	oldIndex, oldIndexDir := s.index, s.indexDir
-	s.index = index
-	s.indexDir = indexDir
-	if oldIndex != nil {
-		_ = oldIndex.Close()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.publicationErrLocked(ctx); err != nil {
+		discardIndex(index, indexDir)
+		return nil, err
 	}
-	if oldIndexDir != "" && oldIndexDir != indexDir {
-		_ = removeAll(oldIndexDir)
+	prepared := &PreparedIndex{service: s, index: index, indexDir: indexDir}
+	s.prepared[prepared] = struct{}{}
+	return prepared, nil
+}
+
+// Publish makes the prepared index the one searches answer from and runs
+// commit, when not nil, in the same critical section: no search runs between
+// the swap and commit, so state commit publishes is never seen paired with
+// the other index. commit must not call back into the service. Publish
+// returns ErrClosed, without running commit, when the service was closed or
+// the index was already released. The replaced index is released after
+// searches are let back in, before Publish returns.
+func (p *PreparedIndex) Publish(commit func()) error {
+	s := p.service
+	// Deferred before the unlock so it runs after it, and both run even when
+	// commit panics.
+	var retired retiredIndex
+	defer func() { retired.release() }()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.prepared[p]; !ok {
+		return ErrClosed
+	}
+	delete(s.prepared, p)
+	retired, err := s.swapLocked(context.Background(), p.index, p.indexDir)
+	if err == nil && commit != nil {
+		commit()
+	}
+	return err
+}
+
+// Discard closes and removes a prepared index that will not be published. It
+// is a no-op once the index was published or released.
+func (p *PreparedIndex) Discard() {
+	s := p.service
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.prepared[p]; !ok {
+		return
+	}
+	delete(s.prepared, p)
+	discardIndex(p.index, p.indexDir)
+}
+
+// build creates a new index and fills it from chunks, discarding it on
+// failure. It returns ErrClosed when the service is closed before or during
+// the build, and the caller's context error when that context ends first.
+func (s *Service) build(ctx context.Context, chunks <-chan domain.Chunk) (searchIndex, string, error) {
+	if s.closing.Err() != nil {
+		return nil, "", ErrClosed
+	}
+	buildCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stopCancelOnClose := context.AfterFunc(s.closing, cancel)
+	defer stopCancelOnClose()
+
+	index, indexDir, err := s.newIndex()
+	if err != nil {
+		return nil, "", err
+	}
+	err = batchIndex(buildCtx, index, chunks, defaultBatchSize)
+	// The final flush does not poll the context, so a cancellation during it
+	// is only seen here.
+	if err == nil {
+		err = buildCtx.Err()
+	}
+	if err != nil {
+		discardIndex(index, indexDir)
+		return nil, "", s.buildErr(ctx, err)
+	}
+	return index, indexDir, nil
+}
+
+// buildErr reports why a build failed: the caller's context ending wins, then
+// Close, then the build's own failure.
+func (s *Service) buildErr(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if s.closing.Err() != nil {
+		return ErrClosed
+	}
+	return err
+}
+
+// publicationErrLocked reports why a built index must not be published. It
+// must be called with mu held.
+func (s *Service) publicationErrLocked(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.closed {
+		return ErrClosed
 	}
 	return nil
+}
+
+// retiredIndex is an index detached from the service that still needs
+// releasing.
+type retiredIndex struct {
+	index    searchIndex
+	indexDir string
+}
+
+// release closes and removes the index. It must be called without mu held,
+// so searches are not stalled while the index is torn down.
+func (r retiredIndex) release() {
+	if r.index != nil {
+		discardIndex(r.index, r.indexDir)
+	}
+}
+
+// swapLocked swaps in a built index and returns the one it replaces for the
+// caller to release once mu is unlocked. Readers hold mu.RLock for the whole
+// of their use of s.index, so the old index is unreferenced once detached
+// under the write lock. When the index cannot be published, it is returned
+// for release instead, with the reason. It must be called with mu held.
+func (s *Service) swapLocked(ctx context.Context, index searchIndex, indexDir string) (retiredIndex, error) {
+	if err := s.publicationErrLocked(ctx); err != nil {
+		return retiredIndex{index: index, indexDir: indexDir}, err
+	}
+	retired := retiredIndex{index: s.index, indexDir: s.indexDir}
+	s.index, s.indexDir = index, indexDir
+	return retired, nil
+}
+
+func discardIndex(index searchIndex, indexDir string) {
+	_ = index.Close()
+	if indexDir != "" {
+		_ = removeAll(indexDir)
+	}
 }
 
 func (s *Service) newIndex() (searchIndex, string, error) {
@@ -298,7 +472,7 @@ func (s *Service) Search(ctx context.Context, queryStr string, candidateLimit in
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	// The context may have ended while waiting behind an index rebuild.
+	// The context may have ended while waiting for an index swap.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -451,11 +625,19 @@ func fieldInt(fields map[string]interface{}, field string) int {
 	}
 }
 
-// Close cleans up resources
+// Close cleans up resources, including prepared indexes not yet published.
+// It cancels builds in progress without waiting for them; each releases its
+// index and returns ErrClosed.
 func (s *Service) Close() {
+	s.endClosing()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.closed = true
+	for prepared := range s.prepared {
+		discardIndex(prepared.index, prepared.indexDir)
+	}
+	clear(s.prepared)
 	if s.index != nil {
 		_ = s.index.Close()
 		s.index = nil
