@@ -1,7 +1,9 @@
 (function () {
   "use strict";
 
-  const { api, el, labelElement, enhanceProse, lastSearch } = window.ACDC;
+  const { api, describeApiError, el, labelElement, enhanceProse, lastSearch } = window.ACDC;
+
+  const COPY_FEEDBACK_MS = 2500;
 
   const dom = {
     back: document.getElementById("backToSearch"),
@@ -50,22 +52,23 @@
   function showFailure(err, uri) {
     if (err.status === 404) {
       dom.missingURI.textContent = uri;
-      dom.searchLink.href = searchURLFor(uri);
+      const term = searchTermFor(uri);
+      dom.searchLink.href = term ? `/ui/?${new URLSearchParams({ q: term })}` : "/ui/";
+      dom.searchLink.textContent = term ? `Search for “${term}”` : "Go to search";
       document.title = "Document not found · ACDC";
       setState("not-found");
       return;
     }
     dom.errorMessage.textContent = err.status === 0
       ? "The server could not be reached. Check that it is still running, then try again."
-      : `The server answered: ${err.message}.`;
+      : describeApiError(err);
     document.title = "Document unavailable · ACDC";
     setState("error");
   }
 
-  function searchURLFor(uri) {
+  function searchTermFor(uri) {
     const segment = uri.replace(/[?#].*$/, "").split("/").filter(Boolean).pop() || "";
-    const term = segment.endsWith(":") ? "" : segment.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").trim();
-    return term ? `/ui/?${new URLSearchParams({ q: term })}` : "/ui/";
+    return segment.endsWith(":") ? "" : segment.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").trim();
   }
 
   function render(doc) {
@@ -74,7 +77,7 @@
     dom.topbarTitle.textContent = doc.title || doc.path;
     dom.path.textContent = doc.path;
     dom.labels.replaceChildren(...doc.labels.map((label) =>
-      labelElement("a", label, { href: `/ui/?${new URLSearchParams({ label })}`, title: `Search label ${label}` })));
+      labelElement("a", label, { href: `/ui/?${new URLSearchParams({ label })}`, title: `Show results with label ${label}` })));
     dom.labels.hidden = doc.labels.length === 0;
     dom.content.innerHTML = doc.content_html;
     enhanceProse(dom.content);
@@ -97,21 +100,31 @@
       const anchor = el("a", {
         className: "heading-anchor",
         href: `#${encodeURIComponent(heading.id)}`,
-        "aria-label": `Link to section ${text}`,
-        title: "Copy link to this section",
+        "aria-label": `Copy link to section ${text}`,
+        title: `Copy link to section ${text}`,
       }, el("span", { "aria-hidden": "true", text: "#" }));
-      anchor.addEventListener("click", () => copyLink(anchor.href));
+      anchor.addEventListener("click", () => copyLink(anchor.href, heading));
       heading.append(anchor);
     }
   }
 
-  async function copyLink(url) {
+  async function copyLink(url, heading) {
+    let message = "Section link copied";
     try {
       await navigator.clipboard.writeText(url);
-      announce("Link copied to the clipboard");
     } catch (_) {
-      announce("Section link is in the address bar");
+      message = "Copy the section link from the address bar";
     }
+    announce(message);
+    showCopyFeedback(heading, message);
+  }
+
+  // Visible next to the heading for sighted users; the live region already announces it.
+  function showCopyFeedback(heading, message) {
+    for (const old of dom.content.querySelectorAll(".anchor-feedback")) old.remove();
+    const feedback = el("span", { className: "anchor-feedback", "aria-hidden": "true", text: message });
+    heading.append(feedback);
+    window.setTimeout(() => feedback.remove(), COPY_FEEDBACK_MS);
   }
 
   function announce(message) {

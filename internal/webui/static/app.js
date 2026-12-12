@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const { api, el, icon, labelElement, labelHue, normaliseLabel, enhanceProse, rememberSearch } = window.ACDC;
+  const { api, describeApiError, el, icon, isTextField, labelElement, labelHue, normaliseLabel, enhanceProse, rememberSearch } = window.ACDC;
 
   const SEARCH_DEBOUNCE_MS = 250;
   const SUGGEST_DEBOUNCE_MS = 100;
@@ -12,6 +12,8 @@
   const RESTORE_KEY = "acdc-ui-search-restore";
   const ANNOUNCE_IDLE_MS = 1000;
   const SCORE_STEPS = 4;
+  const QUOTES = /["“”]/;
+  const WORD_CHAR = /[\p{L}\p{N}]/u;
 
   const dom = {
     main: document.getElementById("mainContent"),
@@ -123,7 +125,7 @@
     values.add(config.default_limit);
     values.add(state.limit);
     const options = [...values].sort((a, b) => a - b).map((n) =>
-      el("option", { value: String(n), selected: n === state.limit, text: `${n} results` }));
+      el("option", { value: String(n), selected: n === state.limit, text: n === 1 ? "1 result" : `${n} results` }));
     dom.limit.replaceChildren(...options);
     dom.limit.value = String(state.limit);
   }
@@ -142,7 +144,7 @@
   }
 
   function renderChip(label) {
-    const remove = el("button", { type: "button", className: "chip-remove", "aria-label": `Remove label ${label}` }, icon("close"));
+    const remove = el("button", { type: "button", className: "chip-remove", "aria-label": `Remove label filter ${label}` }, icon("close"));
     remove.addEventListener("click", () => {
       removeLabel(label);
       dom.input.focus();
@@ -351,8 +353,7 @@
 
   function onGlobalKeydown(event) {
     if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
-    const target = event.target;
-    if (target.closest && target.closest("input, textarea, select, [contenteditable]")) return;
+    if (isTextField(event.target) || document.querySelector("dialog[open]")) return;
     event.preventDefault();
     dom.input.focus();
     dom.input.select();
@@ -415,17 +416,7 @@
   function showIdle() {
     lastResponse = null;
     dom.results.replaceChildren();
-    setStatus("idle", el("p", { className: "status-hint", "aria-hidden": "true" }, [
-      kbd("/"), " to focus", sep(), kbd("↑"), kbd("↓"), " pick a label", sep(), kbd("Enter"), " search", sep(), kbd("Esc"), " dismiss",
-    ]));
-  }
-
-  function kbd(text) {
-    return el("kbd", { text });
-  }
-
-  function sep() {
-    return el("span", { className: "status-sep", "aria-hidden": "true", text: "·" });
+    setStatus("idle");
   }
 
   function showLoading() {
@@ -473,40 +464,54 @@
       return;
     }
     const noun = response.total === 1 ? "result" : "results";
-    const capped = response.total >= response.limit ? el("span", { className: "status-cap", text: ` · top ${response.limit}` }) : null;
+    const count = `${response.total >= response.limit ? "Showing " : ""}${response.total} ${noun}`;
     setStatus("results", el("p", { className: "status-summary" }, [
-      el("strong", { text: `${response.total} ${noun}` }), ...describeCriteria(response), capped,
+      el("strong", { text: count }), ...describeCriteria(response),
     ]));
     const topScore = Math.max(...response.results.map((r) => r.score));
     dom.results.replaceChildren(...response.results.map((result, index) => renderResult(result, index, topScore)));
-    announce(`${response.total} ${noun}${describeCriteriaText(response)}`, committed);
+    announce(`${count}${describeCriteriaText(response)}`, committed);
     applyPendingRestore();
+  }
+
+  // Mirrors parseQuery in internal/search/query.go: any two quotes pair up, an
+  // unpaired last quote is ignored, and a phrase needs a letter or digit.
+  function hasExactPhrase(query) {
+    const parts = query.split(QUOTES);
+    const pairedQuotes = (parts.length - 1) - ((parts.length - 1) % 2);
+    return parts.some((part, index) => index % 2 === 1 && index < pairedQuotes && WORD_CHAR.test(part));
   }
 
   function showNoResults(response, committed) {
     const tips = [];
     if (response.labels.length > 0) {
-      const clear = el("button", { type: "button", className: "button button-quiet", text: response.labels.length === 1 ? "Remove the label" : "Clear all labels" });
+      const clear = el("button", { type: "button", className: "button button-quiet", text: response.labels.length === 1 ? "Remove the label filter" : "Remove all label filters" });
       clear.addEventListener("click", () => {
         state.labels = [];
         renderChips();
         searchNow();
         dom.input.focus();
       });
-      tips.push(el("li", {}, ["Labels combine with AND, so each one narrows the search. ", clear]));
+      tips.push(el("li", {}, [`${labelAdvice(response)} `, clear]));
     }
+    if (hasExactPhrase(response.query)) tips.push(el("li", { text: "Quoted words must appear together in this order. Try removing the quotes." }));
     if (response.query) tips.push(el("li", { text: "Check the spelling, or try fewer or more general words." }));
     setStatus("no-results",
       el("p", { className: "status-summary" }, [el("strong", { text: "No results" }), ...describeCriteria(response)]),
       el("div", { className: "notice" }, [
         icon("search"),
         el("div", { className: "notice-body" }, [
-          el("p", { className: "notice-title", text: "Nothing matched" }),
+          el("p", { className: "notice-title", text: "Try a broader search" }),
           tips.length > 0 ? el("ul", { className: "notice-tips" }, tips) : null,
         ]),
       ]));
     dom.results.replaceChildren();
     announce(`No results${describeCriteriaText(response)}`, committed);
+  }
+
+  function labelAdvice(response) {
+    if (response.labels.length > 1) return "Results must have every selected label. Remove a filter to include more results.";
+    return response.query ? "Results must have the selected label." : "No chunk carries this label.";
   }
 
   function showError(err) {
@@ -516,15 +521,11 @@
       searchNow();
       dom.input.focus();
     });
-    setStatus("error",
-      el("p", { className: "status-summary" }, [
-        el("strong", { text: "Search failed" }),
-        el("span", { className: "status-time", text: ` · ${formatTime(new Date())}` }),
-      ]),
+    setStatus("error", null,
       el("div", { className: "notice notice-danger", role: "alert" }, [
         icon("alert"),
         el("div", { className: "notice-body" }, [
-          el("p", { className: "notice-title", text: "The search could not be completed" }),
+          el("p", { className: "notice-title", text: `Search failed · ${formatTime(new Date())}` }),
           el("p", { className: "notice-text", text: describeError(err) }),
           el("p", { className: "notice-actions" }, retry),
         ]),
@@ -538,8 +539,7 @@
 
   function describeError(err) {
     if (err.status === 0) return "The server could not be reached. Check that it is still running.";
-    if (err.status === 401 || err.status === 403) return "The server refused the request. You may need to sign in again.";
-    return `The server answered: ${err.message}.`;
+    return describeApiError(err);
   }
 
   // ---------- results ----------
@@ -562,12 +562,18 @@
         el("span", { className: "result-path", text: result.path }),
         renderScore(result.score, topScore),
       ]),
-      icon("chevron"),
+      // Hidden from assistive technology: aria-expanded already conveys the state, and the
+      // header's accessible name must stay the result title.
+      el("span", { className: "result-toggle", "aria-hidden": "true" }, [
+        icon("chevron"),
+      ]),
     ]);
     header.addEventListener("click", () => toggleResult(article, result, index));
     const snippet = el("p", { className: "result-snippet" });
     snippet.innerHTML = result.snippet;
-    article.append(el("h2", { className: "result-heading" }, header), snippet, renderResultLabels(result.labels));
+    const open = el("a", { className: "result-open", href: result.document_url }, ["Open document", icon("arrow")]);
+    article.append(el("h2", { className: "result-heading" }, header), snippet,
+      el("div", { className: "result-foot" }, [renderResultLabels(result.labels), open]));
     article.addEventListener("keydown", (event) => onResultKeydown(event, article));
     return article;
   }
@@ -597,7 +603,7 @@
     const share = score / topScore;
     const level = Math.max(1, Math.ceil(share * SCORE_STEPS));
     const steps = Array.from({ length: SCORE_STEPS }, (_, i) => el("span", { className: i < level ? "score-step is-on" : "score-step" }));
-    return el("span", { className: "result-score", title: `Relevance score ${score}, ${Math.round(share * 100)}% of the top result` }, [
+    return el("span", { className: "result-score", title: `Score ${formatScore(score)} (${Math.round(share * 100)}% of the highest score in this search)` }, [
       el("span", { className: "score-meter", "aria-hidden": "true" }, steps),
       `score ${formatScore(score)}`,
       el("span", { className: "visually-hidden", text: `, relevance ${level} of ${SCORE_STEPS}` }),
@@ -652,17 +658,13 @@
 
   function renderPreview(result, id, headerId) {
     const lines = result.start_line === result.end_line
-      ? `Line ${result.start_line}`
-      : `Lines ${result.start_line}–${result.end_line}`;
+      ? `Line ${result.start_line} of ${result.path}`
+      : `Lines ${result.start_line}–${result.end_line} of ${result.path}`;
     const content = el("div", { className: "prose prose-compact preview-content" });
     content.innerHTML = result.content_html;
     enhanceProse(content);
     return el("div", { className: "result-preview", id, role: "region", "aria-labelledby": headerId }, [
-      el("div", { className: "preview-bar" }, [
-        el("a", { className: "preview-title", href: result.document_url, text: result.title || result.path }),
-        el("span", { className: "preview-lines", text: lines }),
-        el("a", { className: "open-document", href: result.document_url }, ["Open document", icon("arrow")]),
-      ]),
+      el("div", { className: "preview-bar" }, el("span", { className: "preview-lines", text: lines })),
       content,
     ]);
   }
@@ -676,23 +678,41 @@
 
   // ---------- browse labels (idle) ----------
 
+  let browseLabelsPending = false;
+
+  // Single-flight: a retry activated while a request is pending is ignored,
+  // so no late response can overwrite a newer one.
   async function loadBrowseLabels() {
+    if (browseLabelsPending) return;
+    browseLabelsPending = true;
     try {
       const data = await api("/api/v1/labels", new URLSearchParams({ limit: String(BROWSE_LIMIT) }));
       renderBrowseLabels(data.labels);
     } catch (_) {
-      dom.browse.replaceChildren(el("p", { className: "browse-empty", text: "Labels could not be loaded." }));
+      renderBrowseLabelsError();
+    } finally {
+      browseLabelsPending = false;
     }
+  }
+
+  function renderBrowseLabelsError() {
+    const retry = el("button", { type: "button", className: "button button-quiet", text: "Try again" });
+    retry.addEventListener("click", () => {
+      retry.disabled = true;
+      loadBrowseLabels();
+    });
+    dom.browse.replaceChildren(el("p", { className: "browse-empty" }, ["Couldn’t load labels. ", retry]));
   }
 
   function renderBrowseLabels(labels) {
     if (labels.length === 0) {
-      dom.browse.replaceChildren(el("p", { className: "browse-empty", text: "This index has no labels yet. Searches still work on text." }));
+      dom.browse.replaceChildren(el("p", { className: "browse-empty", text: "No labels available. You can still search by text." }));
       return;
     }
     dom.browse.replaceChildren(...labels.map((item) => {
-      const button = labelElement("button", item.name, { type: "button", title: `${item.count} chunks` });
-      button.append(el("span", { className: "label-count", text: String(item.count) }));
+      const unit = item.count === 1 ? "chunk" : "chunks";
+      const button = labelElement("button", item.name, { type: "button", title: `Filter by label ${item.name} (${item.count} ${unit})` });
+      button.append(el("span", { className: "label-count", text: String(item.count) }), el("span", { className: "visually-hidden", text: ` ${unit}` }));
       button.addEventListener("click", () => {
         addLabel(item.name);
         dom.input.focus();

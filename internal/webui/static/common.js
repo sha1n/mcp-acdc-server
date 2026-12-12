@@ -185,6 +185,14 @@
     return body;
   }
 
+  // Describes a failed request the server answered; callers word the unreachable case
+  // (status 0) themselves because the advice depends on the page.
+  function describeApiError(err) {
+    if (err.status === 401) return "Authentication required (401). Check your credentials.";
+    if (err.status === 403) return "Access denied (403). Check the server address and your access permissions.";
+    return err.message;
+  }
+
   function enhanceProse(container) {
     for (const table of container.querySelectorAll("table")) {
       const wrapper = el("div", { className: "table-scroll", tabindex: "0", role: "region", "aria-label": "Table" });
@@ -251,16 +259,92 @@
     }
   }
 
+  // The help panel is built here rather than written into each page, so the
+  // search and document pages share one copy of its text.
+  // Each section is a heading followed by blocks: a paragraph ({ text }) or a shortcut list ({ keys }).
+  const HELP_SECTIONS = [
+    { title: "Queries", blocks: [{ keys: [
+      [["release notes"], "Ranks results by how well they match the words. Word endings are ignored."],
+      [["\"release notes\""], "Exact phrase: the words must appear together, in this order. The last word also matches longer words that start with it."],
+    ] }] },
+    { title: "Label filters", blocks: [{ text: "Labels come from a document’s path and keywords. Results must have every selected label. Click a label, or type its first letters and choose a suggestion." }] },
+    { title: "Results", blocks: [{ text: "Each result is one chunk of a document, usually a section, so a document can appear more than once. Click a result’s title to preview its chunk; Open document shows the full document at that section. Label counts are numbers of chunks." }] },
+    { title: "Keyboard", blocks: [
+      { text: "On the search page:" },
+      { keys: [
+        [["/"], "Focus the search box"],
+        [["↑", "↓"], "Highlight a suggested label"],
+        [["Enter"], "Add the highlighted label, otherwise search now"],
+        [["Tab"], "Add the highlighted label or the first suggestion"],
+        [["Backspace"], "In an empty box, remove the last label filter"],
+        [["Esc"], "Close suggestions or a preview"],
+      ] },
+      { text: "On every page:" },
+      { keys: [
+        [["?"], "Open this help"],
+        [["Esc"], "Close this help"],
+      ] },
+    ] },
+  ];
+
+  function renderHelpBlock(block) {
+    if (block.text) return el("p", { text: block.text });
+    const rows = block.keys.flatMap(([keys, description]) => [
+      el("dt", null, keys.map((key) => el("kbd", { text: key }))),
+      el("dd", { text: description }),
+    ]);
+    return el("dl", { className: "help-list" }, rows);
+  }
+
+  function renderHelpSection(section) {
+    return [el("h3", { text: section.title }), ...section.blocks.map(renderHelpBlock)];
+  }
+
+  function renderHelpDialog() {
+    const close = el("button", { type: "button", className: "help-close", "aria-label": "Close help" }, icon("close"));
+    const dialog = el("dialog", { id: "helpDialog", className: "help-dialog", "aria-labelledby": "helpTitle" }, [
+      el("div", { className: "help-head" }, [el("h2", { id: "helpTitle", className: "help-title", text: "Search help" }), close]),
+      el("div", { className: "help-body" }, HELP_SECTIONS.flatMap(renderHelpSection)),
+    ]);
+    close.addEventListener("click", () => dialog.close());
+    // A click on the dialog element itself lands on its backdrop; clicks on the content hit its children.
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+    return dialog;
+  }
+
+  function isTextField(target) {
+    return Boolean(target.closest && target.closest("input, textarea, select, [contenteditable]"));
+  }
+
+  function initHelp() {
+    const button = document.getElementById("helpOpen");
+    if (!button) return;
+    const dialog = renderHelpDialog();
+    document.body.append(dialog);
+    button.addEventListener("click", () => dialog.showModal());
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "?" || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (dialog.open || isTextField(event.target)) return;
+      event.preventDefault();
+      dialog.showModal();
+    });
+  }
+
   applyTheme();
   document.addEventListener("DOMContentLoaded", initThemeToggle);
+  document.addEventListener("DOMContentLoaded", initHelp);
   sendHeartbeat();
   window.setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
 
   window.ACDC = Object.freeze({
     ApiError,
     api,
+    describeApiError,
     el,
     icon,
+    isTextField,
     labelElement,
     labelHue,
     normaliseLabel,

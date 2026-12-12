@@ -86,7 +86,29 @@ There is no login page and no session; the UI relies entirely on what the browse
 
 ## Using the page
 
-**Search page — `/ui/`.** Type a query to search: results update once typing pauses for a quarter of a second, and `Enter` searches immediately. As you type, labels that start with the current word are suggested alongside. Suggestions are optional and never hold back the text search; pick one with the arrow keys and `Enter`, or with `Tab`, to add it as a filter chip, and press `Backspace` in an empty box to remove the last one. Before anything is typed, the page shows the label list. Each result is one chunk — a preamble, a section, or one part of a long one — with its title, path, heading path, labels, and a snippet. Expanding a result previews the chunk's rendered Markdown and links to the full document at that section. A result-count selector offers 5, 10, 20, 50, and 100, plus the configured default if it is not one of those.
+**Search page — `/ui/`.** Type a query to search: results update once typing pauses for a quarter of a second, and `Enter` searches immediately. Plain words rank results by how well they match; a double-quoted phrase, such as `"release notes"`, matches only those words together, in that order, and its last word also matches longer words that start with it, so `"release not"` finds "release notes". As you type, labels that start with the current word are suggested alongside. Suggestions are optional and never hold back the text search; pick one with the arrow keys and `Enter`, or with `Tab`, to add it as a label filter chip, and press `Backspace` in an empty box to remove the last one. While no search is active (the box is empty and no label filter is set), **Filter by label** under the search box lists up to 16 labels, the most used first, with their counts; clicking one adds it as a label filter. Each result is one chunk — a preamble, a section, or one part of a long one — with its title, path, heading path, labels, and a snippet. Clicking a result's title expands the result, and the chevron turns, to preview the chunk's rendered Markdown and the line range it covers; clicking the title again collapses it; **Open document** on every result opens the full document at that chunk's section. A result-count selector offers 5, 10, 20, 50, and 100, plus the configured default if it is not one of those.
+
+The result count reads `Showing 20 results for …` when the number returned reaches the selected limit, and `7 results for …` otherwise: the page cannot tell whether more matches exist beyond the limit. A search that returns nothing suggests how to broaden it, such as removing label filters or quotes. A failed search shows `Search failed` with the time it failed and the reason, for example `Authentication required (401)` or `Access denied (403)`, and offers to try again.
+
+**Help.** The **Help** button in the top bar of the search and document pages, or the `?` key when focus is not in a text field, opens a help panel that explains queries, label filters, results, and the keyboard shortcuts. `Esc`, the close button, or a click outside the panel closes it.
+
+**Keyboard.** On the search page:
+
+| Key | Action |
+|-----|--------|
+| `/` | Focus the search box |
+| `↑` `↓` | Highlight a suggested label |
+| `Enter` | Add the highlighted label, otherwise search now |
+| `Tab` | Add the highlighted label or the first suggestion |
+| `Backspace` | In an empty box, remove the last label filter |
+| `Esc` | Close suggestions or a preview |
+
+On every page:
+
+| Key | Action |
+|-----|--------|
+| `?` | Open the help panel |
+| `Esc` | Close the help panel |
 
 Unlike the MCP `search` tool, the Web UI does not cap results per document: several chunks of the same document can appear in one result list.
 
@@ -96,7 +118,7 @@ The search state lives in the URL, so a search can be bookmarked or shared:
 /ui/?q=deployment&label=guides&label=docker&limit=50
 ```
 
-**Document page — `/ui/doc?uri=<document URI>`.** Renders a whole document. Headings carry ids, so `/ui/doc?uri=acdc%3A%2F%2Fguides%2Fsetup#installation` opens at that heading, and search results link straight to the section they matched. The content is exactly what the MCP `read` tool returns for the same URI, so `--cross-ref` applies here too. Clicking a label on this page starts a label-only search.
+**Document page — `/ui/doc?uri=<document URI>`.** Renders a whole document. Headings carry ids, so `/ui/doc?uri=acdc%3A%2F%2Fguides%2Fsetup#installation` opens at that heading, and search results link straight to the section they matched. The content is exactly what the MCP `read` tool returns for the same URI, so `--cross-ref` applies here too. Each heading has a `#` anchor that copies a link to its section and confirms with `Section link copied`; where the clipboard is unavailable, the section link is in the address bar. Clicking a label on this page starts a label-only search; **Back to search** returns to the search page. A `uri` that is not in the catalog shows `Document not found`, with a link that searches for a term taken from the URI; a page without a `uri` shows `No document specified`.
 
 **Theme.** A toggle switches between the system theme, light, and dark. The choice is stored in the browser's local storage.
 

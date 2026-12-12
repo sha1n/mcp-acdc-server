@@ -58,7 +58,7 @@ func TestBrowser_SelectingResultExpandsPreview(t *testing.T) {
 
 	s.run(
 		chromedp.WaitReady(chromedp.CSS(article+` button.result-header[aria-expanded="true"]`)),
-		chromedp.WaitVisible(chromedp.CSS(article+` .result-preview a.open-document`)),
+		chromedp.WaitVisible(chromedp.CSS(article+` .result-preview`)),
 	)
 }
 
@@ -68,11 +68,9 @@ func TestBrowser_OpenDocumentLandsOnHeadingAndBackRestoresResults(t *testing.T) 
 	s.typeQuery("zephyr")
 	s.waitForResultCount(1)
 	before := s.resultChunkIDs()
-	article := resultSelector(before[0])
-	s.run(chromedp.Click(chromedp.CSS(article + ` button.result-header`)))
-	s.run(chromedp.WaitVisible(chromedp.CSS(article + ` .result-preview a.open-document`)))
+	open := s.requireOpenDocumentLink(before[0])
 
-	s.run(chromedp.Click(chromedp.CSS(article + ` .result-preview a.open-document`)))
+	s.run(chromedp.Click(chromedp.Search(open)))
 
 	s.waitForDocumentState("ready")
 	loc := s.location()
@@ -319,9 +317,9 @@ func TestBrowser_BackFromDocumentReRunsSearchAndKeepsExpandedResult(t *testing.T
 	s.waitForResultCount(1)
 	article := resultSelector(s.resultChunkIDs()[0])
 	s.run(chromedp.Click(chromedp.CSS(article + ` button.result-header`)))
-	s.run(chromedp.WaitVisible(chromedp.CSS(article + ` .result-preview a.open-document`)))
+	s.run(chromedp.WaitVisible(chromedp.CSS(article + ` .result-preview`)))
 	searches := s.recordRequests("/api/v1/search")
-	s.run(chromedp.Click(chromedp.CSS(article + ` .result-preview a.open-document`)))
+	s.run(chromedp.Click(chromedp.Search(s.requireOpenDocumentLink(s.resultChunkIDs()[0]))))
 	s.waitForDocumentState("ready")
 	before := len(searches.urls())
 
