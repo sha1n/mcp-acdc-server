@@ -222,6 +222,7 @@ Every response, success or error, has `Content-Type: application/json; charset=u
 | Status | `error` | When |
 |--------|---------|------|
 | `400` | `limit must be an integer between 1 and 100` | `limit` is not an integer, or is outside `1`–`100` |
+| `400` | `query exceeds the 16384-byte limit` | The untrimmed `q` value on `/api/v1/search` exceeds 16 KiB |
 | `400` | `uri is required` | `/api/v1/document` without a non-blank `uri` |
 | `400` | `viewer_id must be 1 to 64 letters, digits, '-' or '_'` | Heartbeat body is not exactly one JSON object, or its `viewer_id` is invalid |
 | `404` | `not found` | Unknown path under `/api/v1/` (checked before the method) |
@@ -258,7 +259,7 @@ Ordered by `count` descending, then `name` ascending. `count` is the number of c
 
 | Parameter | Description |
 |-----------|-------------|
-| `q` | Text query, trimmed. Matched the same way as the MCP `search` tool. |
+| `q` | Text query. The decoded value must be at most 16,384 bytes before trimming. Non-blank queries are matched the same way as in the MCP `search` tool. |
 | `label` | Label filter. Repeatable; values are trimmed and lower-cased, empty values are dropped, duplicates removed. All given labels must match. |
 | `limit` | `1`–`100`. Default `--ui-max-results`. |
 

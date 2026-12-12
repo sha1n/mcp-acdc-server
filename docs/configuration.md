@@ -129,15 +129,16 @@ them`, only chunks containing "double quotes" are retrieved, and the unquoted wo
 them. Several phrases in one query must all match. A single quoted word is a one-word phrase.
 Malformed quotes are never an error: an unterminated quote is ignored and the rest of the query
 is treated as unquoted words, and empty quotes are dropped. A query left with nothing to search
-is treated as a blank query.
+is treated as a blank query. The MCP `search` tool reports `query must not be empty`.
+The Web UI search API returns an empty result for a blank query without label filters.
 
 Repeating a word or a phrase in a query raises its weight, up to a point: a search builds at most
 8 clauses per distinct analysed term and 8 per identical exact phrase. Occurrences are counted
 after analysis, so `token`, `Tokens` and `TOKEN` are one term, and `"Token Rotation"` and
 `“token rotation”` are one phrase. Repeating a word or a phrase beyond that neither changes the
 results nor adds search work, and the query is never rejected for it. Every distinct term still
-adds work, so a query's size is bounded instead: a query longer than 16,384 bytes (16 KiB) is
-rejected before it is parsed or analysed, never truncated, because truncation could split a quoted
+adds work, so a query's size is bounded instead: a raw query longer than 16,384 bytes (16 KiB) is
+rejected before trimming or parsing. Queries are not truncated, since that could split a quoted
 phrase. The limit applies to the MCP `search` tool, which returns an error naming it, and to the
 Web UI search API, which responds with HTTP 400. It is fixed and cannot be configured. 16 KiB holds
 about 2,500 English words or 5,400 Chinese or Japanese characters.
