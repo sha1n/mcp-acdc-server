@@ -439,9 +439,11 @@ func NewSSEServer(logger *slog.Logger, s *mcp.Server, settings *config.Settings,
 	options := newSSEOptions(opts)
 
 	// Factory function returns the server instance for each request
+	// hostguard.ForListener (applied in ServeSSEServer) owns the Host check so
+	// /sse follows the same rule as every other route on the listener.
 	sseHandler := mcp.NewSSEHandler(func(r *http.Request) *mcp.Server {
 		return s
-	}, nil)
+	}, &mcp.SSEOptions{DisableLocalhostProtection: true})
 
 	mux := http.NewServeMux()
 	mux.HandleFunc(healthPath, func(w http.ResponseWriter, r *http.Request) {
