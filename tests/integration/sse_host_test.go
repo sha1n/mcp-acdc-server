@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"net/http"
@@ -8,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sha1n/mcp-acdc-server/internal/app"
+	"github.com/sha1n/mcp-acdc-server/internal/sharedserver/identity"
 	"github.com/sha1n/mcp-acdc-server/tests/integration/testkit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,4 +69,23 @@ func TestSSEServer_IPv4AndHostnameHosts(t *testing.T) {
 			assert.Equal(t, http.StatusOK, statusWithHost(t, baseURL+"/health", ""))
 		})
 	}
+}
+
+func TestSSEServer_BindFailureExitsWithoutListeningRecord(t *testing.T) {
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = occupied.Close() })
+	port := occupied.Addr().(*net.TCPAddr).Port
+	flags := testkit.NewTestFlags(t, testkit.CreateTestContentDir(t, nil), &testkit.FlagOptions{Host: "127.0.0.1", Port: port})
+	var stderr bytes.Buffer
+	params := app.DefaultRunParams()
+	params.Stderr = &stderr
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	err = app.RunWithDeps(ctx, params, flags, identity.Binary{Version: "test"})
+
+	require.ErrorContains(t, err, "failed to listen")
+	require.Contains(t, stderr.String(), "Starting MCP Acdc server", "the log must be captured")
+	assert.NotContains(t, stderr.String(), "Server listening (HTTP)")
 }

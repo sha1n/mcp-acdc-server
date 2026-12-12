@@ -249,10 +249,32 @@ func TestStartSSEServer_LogsListeningOnceWithBoundAddress(t *testing.T) {
 	host, port, err := net.SplitHostPort(addr)
 	require.NoError(t, err, "addr %q", addr)
 	assert.Equal(t, "127.0.0.1", host)
-	assert.NotEqual(t, "0", port, "addr must be the bound address, got %q", addr)
+	require.NotEqual(t, "0", port, "addr must be the bound address, got %q", addr)
 	assert.Equal(t, string(config.AuthTypeAPIKey), record["auth_type"])
-	if port != "0" {
-		awaitHealthyAt(t, "http://"+addr, done)
-	}
+	awaitHealthyAt(t, "http://"+addr, done)
 	assert.Len(t, listeningRecords(t, logs.String()), 1, "listening must be logged once")
+}
+
+func TestStartSSEServer_LogsUnspecifiedBoundAddressForWildcardHost(t *testing.T) {
+	logs := &lockedBuffer{}
+	logger := slog.New(slog.NewJSONHandler(logs, nil))
+	settings := &config.Settings{Host: "0.0.0.0", Port: 0, Auth: config.AuthSettings{Type: config.AuthTypeNone}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := startSSEForTest(ctx, logger, settings)
+	t.Cleanup(func() {
+		cancel()
+		_ = awaitSSEReturn(t, done, promptShutdown)
+	})
+
+	record := awaitListeningRecord(t, logs, nil)
+
+	addr, _ := record["addr"].(string)
+	host, port, err := net.SplitHostPort(addr)
+	require.NoError(t, err, "addr %q", addr)
+	// Go binds 0.0.0.0 dual-stack where IPv6 is available, so the bound
+	// address reads [::]:port there and 0.0.0.0:port elsewhere.
+	ip := net.ParseIP(host)
+	require.NotNil(t, ip, "addr %q", addr)
+	assert.True(t, ip.IsUnspecified(), "addr %q must have an unspecified host", addr)
+	assert.NotEqual(t, "0", port, "addr must be the bound address, got %q", addr)
 }
