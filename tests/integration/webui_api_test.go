@@ -297,37 +297,9 @@ func requireHealthUnchanged(t *testing.T, baseURL string) {
 }
 
 func TestWebUIAPI_RoutesRequireAuth(t *testing.T) {
-	tests := []struct {
-		name      string
-		authType  string
-		flags     map[string]string
-		authorize func(*http.Request)
-	}{
-		{
-			name:      "basic",
-			authType:  "basic",
-			flags:     map[string]string{"auth-basic-username": "user", "auth-basic-password": "password"},
-			authorize: func(r *http.Request) { r.SetBasicAuth("user", "password") },
-		},
-		{
-			name:      "apikey",
-			authType:  "apikey",
-			flags:     map[string]string{"auth-api-keys": "key-A"},
-			authorize: func(r *http.Request) { r.Header.Set("X-API-Key", "key-A") },
-		},
-	}
-	for _, tt := range tests {
+	for _, tt := range webUIAuthCases() {
 		t.Run(tt.name, func(t *testing.T) {
-			contentDir := testkit.CreateTestContentDir(t, &testkit.ContentDirOptions{Resources: webUIFixture()})
-			flags := testkit.NewTestFlags(t, contentDir, &testkit.FlagOptions{AuthType: tt.authType, UIEnabled: true})
-			for name, value := range tt.flags {
-				require.NoError(t, flags.Set(name, value))
-			}
-			env := testkit.NewTestEnv(testkit.NewACDCService("acdc", flags))
-			props, err := env.Start()
-			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, env.Stop()) })
-			baseURL := props["acdc.baseURL"].(string)
+			baseURL := startAuthenticatedSSE(t, tt, true)
 
 			for _, path := range []string{"/ui/", "/ui/doc?uri=acdc://guide", "/api/v1/config", "/api/v1/search?q=guide", "/api/v1/labels", "/api/v1/document?uri=acdc://guide"} {
 				require.Equal(t, http.StatusUnauthorized, doGet(t, baseURL+path, func(*http.Request) {}), "unauthenticated %s", path)
