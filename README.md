@@ -55,6 +55,67 @@ brew install sha1n/tap/acdc-mcp
 
 Linux and Windows users can download a release archive or use the Docker image. To build from source, see the [Development Guide](docs/development.md).
 
+## Usage examples
+
+### A repository's own documentation
+
+Register the server once, with no content directory and no configuration:
+
+```bash
+claude mcp add --scope user --transport stdio acdc -- acdc-mcp
+```
+
+In every repository you open, the agent can now search that repository's `README.md` and `docs/**/*.md`. See [Client registration](#client-registration) for other MCP hosts and [Content layout](#content-layout) to index other files.
+
+Asked a question about the project, the agent calls `search`. In this repository:
+
+```text
+search  {"query": "zero-config defaults"}
+
+- **Authoring Content** · [acdc://docs/authoring-resources#zero-config-defaults-no-manifest](acdc://docs/authoring-resources#zero-config-defaults-no-manifest)
+  - docs/authoring-resources.md > Authoring Content > Zero-Config Defaults (No Manifest) · lines 5-9 · score 0.71
+  - <mark>Zero</mark>-<mark>Config</mark> <mark>Defaults</mark> (No Manifest) — .acdc/config.yaml is optional. Point --content-dir at any repository that has no manifest and the server starts anyway, indexing README.md and docs/**/*.md with a…
+```
+
+Each result is one chunk: its title, URI, heading path, line range, score and a snippet. The agent then calls `read` with as much of the URI as it needs:
+
+| URI | Returns |
+|-----|---------|
+| `acdc://docs/authoring-resources#zero-config-defaults-no-manifest` | that section |
+| `acdc://docs/authoring-resources` | the whole document |
+
+To see what the agent sees, run `acdc-mcp browse` in the repository. It opens the same index in a browser.
+
+### One corpus for every repository
+
+A second server can serve one directory of Markdown — decisions, preferences, lessons, research notes — to every repository. Give the directory a manifest that indexes all of its Markdown:
+
+```yaml
+# ~/corpus/.acdc/config.yaml
+server:
+  name: acdc-corpus
+  version: "1.0.0"
+  instructions: >
+    Global document corpus: decisions, preferences, lessons and digested
+    research that apply across repositories. Search here before researching
+    a familiar topic from scratch.
+
+index:
+  include:
+    - "**/*.md"
+```
+
+Then register it next to the per-repository server, under its own name and URI scheme:
+
+```bash
+claude mcp add --scope user --transport stdio acdc-corpus -- \
+  acdc-mcp --content-dir "$HOME/corpus" --uri-scheme corpus --cross-ref
+```
+
+The agent now has two servers: `acdc` answers with `acdc://…` URIs from the current repository, and `acdc-corpus` with `corpus://…` URIs from the corpus. `--cross-ref` turns relative links between corpus documents into URIs the agent can follow.
+
+The [Global Corpus example](examples/global-corpus/) has a working sample, the document format, and a full `search` and `read` exchange.
+
 ## Running
 
 **Stdio (default).** The content directory defaults to the current working directory:
@@ -228,6 +289,7 @@ The [examples/](examples/) directory holds working setups:
 - [Local Content Demo](examples/docker-local-content/) — direct volume mount for fast iteration.
 - [Remote Image Demo](examples/docker-image-content/) — content delivered by an init container.
 - [Repository Docs Demo](examples/repository-docs/) — a selection over an existing `docs/` directory.
+- [Global Corpus](examples/global-corpus/) — one directory of notes served to every repository.
 
 ## Development
 
