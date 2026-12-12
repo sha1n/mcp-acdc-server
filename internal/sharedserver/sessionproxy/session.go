@@ -20,6 +20,9 @@ type session struct {
 	cfg    Config
 	input  *hostInput
 	ledger *ledger
+	// beforeServerWrite, nil outside tests, runs once the forwarder has taken
+	// a line and before its write to the shared server starts.
+	beforeServerWrite func()
 }
 
 type relayEnd struct {
@@ -44,7 +47,7 @@ func (s *session) relay(ctx context.Context, att *attachment) (*connectionLost, 
 	forwarding, stopForwarding := context.WithCancel(ctx)
 	defer stopForwarding()
 	ends := make(chan relayEnd, 2)
-	toServer := trackingWriter{conn: att.conn, ledger: s.ledger}
+	toServer := trackingWriter{conn: att.conn, ledger: s.ledger, bound: &s.input.finalWrites, beforeWrite: s.beforeServerWrite}
 	go func() { ends <- relayEnd{toServer: true, err: s.input.forwardTo(forwarding, toServer)} }()
 	go func() { ends <- relayEnd{err: s.copyLines(att.fromServer)} }()
 	select {
@@ -202,8 +205,10 @@ func (s *session) copyLines(fromServer *bufio.Reader) error {
 // is resolved before the write for the same reason, and withdrawn with the
 // registration when the line was not fully written.
 type trackingWriter struct {
-	conn   net.Conn
-	ledger *ledger
+	conn        net.Conn
+	ledger      *ledger
+	bound       *writeBound
+	beforeWrite func()
 }
 
 func (w trackingWriter) Write(raw []byte) (int, error) {
@@ -211,7 +216,10 @@ func (w trackingWriter) Write(raw []byte) (int, error) {
 	cancellation := w.ledger.cancellationTarget(line)
 	request := w.ledger.register(line)
 	initialized := w.ledger.recordInitialized(line)
-	n, err := w.conn.Write(raw)
+	if w.beforeWrite != nil {
+		w.beforeWrite()
+	}
+	n, err := w.write(raw)
 	if err != nil {
 		w.ledger.undo(request)
 		w.ledger.withdraw(cancellation)
@@ -220,4 +228,11 @@ func (w trackingWriter) Write(raw []byte) (int, error) {
 	}
 	w.ledger.cancel(cancellation)
 	return n, nil
+}
+
+func (w trackingWriter) write(raw []byte) (int, error) {
+	if err := w.bound.start(w.conn); err != nil {
+		return 0, err
+	}
+	return w.conn.Write(raw)
 }
