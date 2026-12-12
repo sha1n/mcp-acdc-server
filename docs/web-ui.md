@@ -83,7 +83,7 @@ A requested UI is a required UI. `browse` prints `Error: ...` and exits `1`, and
 
 - the UI cannot bind; on a shared server, other attached sessions are unaffected, and the next `browse` tries again;
 - no shared server can be reached or started within the connect wait (shared server mode only);
-- the index build fails;
+- the index build fails; if a newly started shared server exits before it is ready, the error includes the path to its log when available;
 - `--transport sse` is set;
 - `--pid` names no running shared server of yours, or is combined with a flag other than `--no-open` and `--ui-max-results`.
 

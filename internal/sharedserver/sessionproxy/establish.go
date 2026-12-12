@@ -41,6 +41,13 @@ func (e *connectionSetupError) Error() string { return e.err.Error() }
 
 func (e *connectionSetupError) Unwrap() error { return e.err }
 
+// IsSharedServerStartupFailure reports whether a granted candidate exited
+// with an error before it was ready.
+func IsSharedServerStartupFailure(err error) bool {
+	var setup *connectionSetupError
+	return errors.As(err, &setup) && setup.cause == causeSharedServerFailed
+}
+
 var errBrokeBeforeReady = errors.New("shared server connection broke before the ready line")
 
 type attachment struct {

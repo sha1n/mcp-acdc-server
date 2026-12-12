@@ -167,6 +167,23 @@ func TestBrowse_FailsWithoutAPerSessionFallbackWhenNoSharedServerCanBeReached(t 
 
 	require.Error(t, r.Err)
 	assert.Contains(t, r.Err.Error(), "connect wait")
+	assert.NotContains(t, r.Err.Error(), "shared server log:")
 	assert.Empty(t, r.Stdout)
 	assert.Equal(t, 0, h.Builds())
+}
+
+func TestBrowse_StartupFailurePointsAtItsSharedLog(t *testing.T) {
+	h := testkit.NewSharedServerHarness(t)
+	contentDir := testkit.CreateTestContentDir(t, &testkit.ContentDirOptions{
+		Metadata: "server:\n  name: demo\n",
+	})
+	args := testkit.SharedLaunchArgs(contentDir)
+	r := h.Browse(args...)
+	require.Error(t, r.Err)
+	assert.Empty(t, r.Stdout)
+	assert.Empty(t, r.Opened)
+	log := filepath.Join(h.LogDir, h.Identity(args)+".log")
+	require.FileExists(t, log)
+	assert.Contains(t, r.Err.Error(), "exited before it was ready")
+	assert.Contains(t, r.Err.Error(), "(shared server log: "+log+")")
 }

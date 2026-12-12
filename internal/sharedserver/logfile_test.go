@@ -197,3 +197,16 @@ func TestPruneLogs_DeletesStaleLogsAndKeepsEverythingElse(t *testing.T) {
 	}
 	assert.DirExists(t, staleDir, "only regular files are pruned")
 }
+
+func TestExistingStartupLogPath_OnlyNamesAnAvailableRegularLog(t *testing.T) {
+	dir, endpointDir := t.TempDir(), t.TempDir()
+	assert.Empty(t, ExistingStartupLogPath(dir, endpointDir, otherLogTestIdentity))
+	log := logPath(dir, otherLogTestIdentity)
+	require.NoError(t, os.Mkdir(log, 0o700))
+	assert.Empty(t, ExistingStartupLogPath(dir, endpointDir, otherLogTestIdentity))
+	require.NoError(t, os.Remove(log))
+	require.NoError(t, os.WriteFile(log, nil, 0o600))
+	assert.Equal(t, log, ExistingStartupLogPath(dir, endpointDir, otherLogTestIdentity))
+	assert.Empty(t, ExistingStartupLogPath(dir, dir, otherLogTestIdentity))
+	assert.Empty(t, ExistingStartupLogPath(".", endpointDir, otherLogTestIdentity))
+}

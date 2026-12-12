@@ -61,6 +61,19 @@ func logPath(dir, identity string) string {
 	return filepath.Join(dir, identity+logSuffix)
 }
 
+// ExistingStartupLogPath names the regular per-identity log, if available,
+// without opening it. Logs are never written in the endpoint directory.
+func ExistingStartupLogPath(dir, endpointDir, identity string) string {
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) == filepath.Clean(endpointDir) {
+		return ""
+	}
+	path := logPath(dir, identity)
+	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+		return path
+	}
+	return ""
+}
+
 // rotateLog keeps one previous generation: an oversized log replaces any
 // existing <id>.log.1.
 func rotateLog(dir, identity string) error {

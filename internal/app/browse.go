@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"runtime"
 	"slices"
+	"time"
 
 	"github.com/sha1n/mcp-acdc-server/internal/config"
 	"github.com/sha1n/mcp-acdc-server/internal/sharedserver"
@@ -94,15 +95,45 @@ func RunBrowse(ctx context.Context, params RunParams, flags *pflag.FlagSet, bina
 		return errors.New("browse requires an endpoint directory and a shared server spawn")
 	}
 
+	return runSharedBrowse(ctx, params, flags, binary, logger, settings)
+}
+
+func runSharedBrowse(ctx context.Context, params RunParams, flags *pflag.FlagSet, binary identity.Binary, logger *slog.Logger, settings *config.Settings) error {
+	var startedIdentity string
+	var ambiguousIdentity bool
 	ready, err := browseShared(ctx, params, sessionproxy.BrowseConfig{
-		EndpointDir:  params.EndpointDir,
-		Identity:     func() (string, error) { return identity.Compute(settings, binary) },
-		ConnectWait:  settings.SharedServer.ConnectWait,
-		Spawn:        params.SpawnSharedServer,
+		EndpointDir: params.EndpointDir,
+		Identity:    func() (string, error) { return identity.Compute(settings, binary) },
+		ConnectWait: settings.SharedServer.ConnectWait,
+		Spawn: func(id string, grantBy time.Time) sessionproxy.Attempt {
+			if startedIdentity != "" && startedIdentity != id {
+				ambiguousIdentity = true
+			}
+			startedIdentity = id
+			return params.SpawnSharedServer(id, grantBy)
+		},
 		UIMaxResults: settings.UI.MaxResults,
 		Logger:       logger,
 	})
+	if ready.Log == "" && !ambiguousIdentity && sessionproxy.IsSharedServerStartupFailure(err) {
+		ready.Log = browseStartupLog(params, startedIdentity)
+	}
 	return presentWebUI(logger, params, flags, ready, err)
+}
+
+func browseStartupLog(params RunParams, id string) string {
+	if id == "" || params.LogDir == nil {
+		return ""
+	}
+	dir, err := params.LogDir()
+	if err != nil {
+		return ""
+	}
+	endpointDir, err := params.EndpointDir()
+	if err != nil {
+		return ""
+	}
+	return sharedserver.ExistingStartupLogPath(dir, endpointDir, id)
 }
 
 // presentWebUI ends a browse that asked a shared server for its Web UI: it
