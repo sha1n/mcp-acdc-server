@@ -132,7 +132,7 @@ func TestRunWithDeps_SharedServerWritesStartupAndBuildEntriesOnlyToItsLogFile(t 
 
 	logged := server.logged(t)
 	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Starting MCP Acdc shared server" version=9\.8\.7 pid=\d+$`, logged)
-	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Config: content_dir" value=`+regexp.QuoteMeta(contentDir)+`$`, logged)
+	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Config: content_dir" value=`+regexp.QuoteMeta(resolvedDir(t, contentDir))+`$`, logged)
 	assert.Regexp(t, loadedResourceEntry("Shared Guide"), logged)
 	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Registered tool" name=search$`, logged)
 	assert.Empty(t, readCapturedFile(t, stderr))

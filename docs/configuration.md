@@ -265,6 +265,8 @@ The SSE server, `browse` under the `session` server mode or on Windows, and the 
 
 #### Session proxy stderr
 
+All startup settings dumps, including the shared server log, show `content_dir` as an absolute path with symbolic links resolved, matching the path shown by [`acdc-mcp list`](#listing-shared-servers) when the server reports its status. An empty or unresolvable value is shown as configured.
+
 A session proxy writes the full settings dump of its own launch, as a per-session server does, and then:
 
 | Line | When |

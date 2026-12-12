@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 
 	"github.com/sha1n/mcp-acdc-server/internal/config"
 )
@@ -86,15 +85,7 @@ func canonicalInput(s *config.Settings, bin Binary) ([]byte, error) {
 // ResolveContentDir returns dir as the server identity hashes it: absolute,
 // with symbolic links resolved, so two spellings of one directory are equal.
 func ResolveContentDir(dir string) (string, error) {
-	absolute, err := filepath.Abs(dir)
-	if err != nil {
-		return "", fmt.Errorf("resolve content directory %q: %w", dir, err)
-	}
-	resolved, err := filepath.EvalSymlinks(absolute)
-	if err != nil {
-		return "", fmt.Errorf("resolve content directory %q: %w", dir, err)
-	}
-	return resolved, nil
+	return config.ResolveContentDir(dir)
 }
 
 func binaryRecords(bin Binary) ([]record, error) {
