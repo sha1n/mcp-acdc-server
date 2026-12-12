@@ -40,7 +40,8 @@ func startBarrierTestAcceptor(t *testing.T, finish func(*sessionAcceptor)) *barr
 	ep, err := endpoint.OpenEndpoint(filepath.Dir(socketPath))
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
-	acceptor := startAccepting(ctx, slog.New(slog.DiscardHandler), listener, ep, testIdentity, time.Hour)
+	acceptor := newSessionAcceptor(ctx, slog.New(slog.DiscardHandler), listener, ep, testIdentity, time.Hour)
+	acceptor.start()
 	t.Cleanup(func() {
 		cancel()
 		joined := make(chan struct{})

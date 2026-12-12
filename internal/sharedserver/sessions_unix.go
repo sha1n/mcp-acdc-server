@@ -84,12 +84,6 @@ type sessionAcceptor struct {
 	err          error
 }
 
-func startAccepting(ctx context.Context, logger *slog.Logger, listener *net.UnixListener, ep endpoint.Endpoint, identity string, linger time.Duration) *sessionAcceptor {
-	a := newSessionAcceptor(ctx, logger, listener, ep, identity, linger)
-	a.start()
-	return a
-}
-
 // newSessionAcceptor returns an acceptor that does not accept until start,
 // so a test may change its fields first.
 func newSessionAcceptor(ctx context.Context, logger *slog.Logger, listener *net.UnixListener, ep endpoint.Endpoint, identity string, linger time.Duration) *sessionAcceptor {
@@ -280,9 +274,9 @@ func (a *sessionAcceptor) handle(conn *net.UnixConn, accepted time.Time) {
 // by deadline is refused; one cut short by shutdown is dropped silently. A
 // peer that closes without sending a byte is not warned about: that is how a
 // client that only reads this server's peer PID, or one that went away,
-// leaves. The
-// hello deadline is set before the shutdown interrupt is installed, so it can
-// never replace the immediate deadline the interrupt sets.
+// leaves. The hello deadline is set before the shutdown interrupt is
+// installed, so it can never replace the immediate deadline the interrupt
+// sets.
 func (a *sessionAcceptor) awaitHello(conn *net.UnixConn, deadline time.Time) (HelloLine, bool) {
 	_ = conn.SetReadDeadline(deadline)
 	stopOnCancel := context.AfterFunc(a.sessionCtx, func() { _ = conn.SetReadDeadline(time.Now()) })
