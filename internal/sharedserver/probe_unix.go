@@ -111,6 +111,7 @@ func probeSocket(ctx context.Context, ep endpoint.Endpoint, identity string) *Pr
 	probe := &Probe{Identity: identity, State: ProbeNoStatus, PID: pid}
 	status, err := requestStatusLine(ctx, conn)
 	if err != nil || status.Identity != identity {
+		probe.ProcessStartedAt, probe.ProcessContentDir = processInfo(pid)
 		return probe
 	}
 	probe.State = status.State
