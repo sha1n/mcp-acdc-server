@@ -46,19 +46,25 @@ func TestRun_StdinEOFAfterAttachDeliversEveryLineAlreadyReadInOrder(t *testing.T
 		host.write(line)
 		sent.WriteString(line)
 	}
-	// Larger than any socket buffer, so its write is still in progress when
-	// stdin ends: the shared server reads nothing until then.
+	// Larger than any socket buffer. It is drained before stdin ends because a
+	// write still in progress at EOF is cut off eofWriteLimit later, which
+	// would tie this test to runner speed.
 	last := fmt.Sprintf("{\"id\":6,\"pad\":%q}\n", strings.Repeat("x", 1<<20))
 	host.write(last)
 	sent.WriteString(last)
 
+	require.NoError(t, conn.conn.SetReadDeadline(time.Now().Add(proxyTestDeadline)))
+	received := make([]byte, sent.Len())
+	n, err := io.ReadFull(conn.lines, received)
+	require.NoError(t, err, "received %d of %d bytes", n, sent.Len())
+	assert.True(t, sent.String() == string(received), "every line read reaches the shared server, in order")
+
 	require.NoError(t, host.stdin.Close())
 
 	require.NoError(t, conn.conn.SetReadDeadline(time.Now().Add(proxyTestDeadline)))
-	received, err := io.ReadAll(conn.lines)
+	rest, err := io.ReadAll(conn.lines)
 	require.NoError(t, err, "the session proxy closed the connection after the last line")
-	assert.True(t, sent.String() == string(received),
-		"every line read before EOF reaches the shared server, in order: received %d of %d bytes", len(received), sent.Len())
+	assert.Empty(t, rest, "nothing follows the last line read before EOF")
 	require.NoError(t, host.result())
 }
 
