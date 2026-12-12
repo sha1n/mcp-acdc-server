@@ -47,13 +47,26 @@ func words(array []uint64, firstPos uint64, text string) []phraseLocation {
 	return locations
 }
 
+// prefixPhrase is terms with its last word expanded to every term of tlm that
+// starts with it, as if the dictionary held exactly those terms.
+func prefixPhrase(terms []string, tlm search.TermLocationMap) exactPhrase {
+	var last []string
+	for term := range tlm {
+		if strings.HasPrefix(term, terms[len(terms)-1]) {
+			last = append(last, term)
+		}
+	}
+	slices.Sort(last)
+	return exactPhrase{terms: terms, last: last}
+}
+
 // occurrencesOf checks that each occurrence phraseEnds reports spans
 // len(terms) locations at consecutive positions of one array element, holding
 // the words before the last in order and then a term that starts with the
 // last word, and returns the occurrences.
 func occurrencesOf(t *testing.T, terms []string, tlm search.TermLocationMap) []phraseOccurrence {
 	t.Helper()
-	tokens, ends := phraseEnds(terms, tlm)
+	tokens, ends := phraseEnds(prefixPhrase(terms, tlm), tlm)
 	var occurrences []phraseOccurrence
 	for _, end := range ends {
 		require.GreaterOrEqual(t, end, len(terms)-1)
@@ -231,10 +244,9 @@ func bleveIndexOf(t *testing.T, service *Service) bleve.Index {
 }
 
 // lastWordExpansion lists, independently of the code under test, the terms
-// the last word of a phrase stands for in field: the first maxPrefixExpansion
-// indexed terms that start with it, in dictionary order, then any earlier
-// phrase word that starts with it and was cut off.
-func lastWordExpansion(t *testing.T, index bleve.Index, field string, terms []string) []string {
+// the last word of a phrase stands for in field: the first limit indexed terms
+// that start with it, in dictionary order, or the word itself when none does.
+func lastWordExpansion(t *testing.T, index bleve.Index, field string, terms []string, limit int) []string {
 	t.Helper()
 	last := terms[len(terms)-1]
 	reader := indexReaderOf(t, index)
@@ -249,12 +261,7 @@ func lastWordExpansion(t *testing.T, index bleve.Index, field string, terms []st
 		}
 	}
 	slices.Sort(indexed)
-	expansion := indexed[:min(len(indexed), maxPrefixExpansion)]
-	for _, term := range terms[:len(terms)-1] {
-		if strings.HasPrefix(term, last) && !slices.Contains(expansion, term) {
-			expansion = append(expansion, term)
-		}
-	}
+	expansion := indexed[:min(len(indexed), limit)]
 	if len(expansion) == 0 {
 		return []string{last}
 	}
@@ -305,9 +312,9 @@ func TestAdjacentPhrase_BleveParity(t *testing.T) {
 		var bleveClauses, adjacentClauses []query.Query
 		for _, f := range service.boostedFields() {
 			field := exactFields[f.name]
-			expansion := lastWordExpansion(t, index, field, terms)
+			expansion := lastWordExpansion(t, index, field, terms, maxPrefixExpansion)
 			bleveQuery := bleveMultiPhrase(terms, expansion, field, f.boost)
-			adjacentQuery := &adjacentPhraseQuery{terms: terms, field: field, boost: f.boost}
+			adjacentQuery := &adjacentPhraseQuery{exactPhrase: exactPhrase{terms: terms, last: expansion}, field: field, boost: f.boost}
 			bleveClauses = append(bleveClauses, bleveQuery)
 			adjacentClauses = append(adjacentClauses, adjacentQuery)
 
@@ -337,7 +344,9 @@ func TestAdjacentPhrase_BleveParity(t *testing.T) {
 
 func adjacentHits(t *testing.T, service *Service, field, phrase string) map[string]search.FieldTermLocationMap {
 	t.Helper()
-	request := bleve.NewSearchRequest(&adjacentPhraseQuery{terms: exactTerms(phrase), field: field, boost: 1})
+	terms := exactTerms(phrase)
+	last := lastWordExpansion(t, bleveIndexOf(t, service), field, terms, maxPrefixExpansion)
+	request := bleve.NewSearchRequest(&adjacentPhraseQuery{exactPhrase: exactPhrase{terms: terms, last: last}, field: field, boost: 1})
 	request.Size = 100
 	request.IncludeLocations = true
 	result, err := bleveIndexOf(t, service).SearchInContext(context.Background(), request)

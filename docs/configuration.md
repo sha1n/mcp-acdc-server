@@ -96,7 +96,10 @@ that starts with it, so `"environment variable"` matches both "environment varia
 "variance". Every earlier word must match whole, so `"environment variable"` does not match
 "environments variable". A last word matches at most the first 50 words of a field that start
 with it, in byte order of their case-folded form; the word itself always comes first, so it
-always matches when it is indexed, and a longer word past the first 50 is not matched. Case is ignored, and every character that is not a letter or digit separates words, so
+always matches when it is indexed, and a longer word past the first 50 is not matched. A query
+with more than 8 phrases (repetitions included, up to 8 per identical phrase) shares 400 such
+words per field among them, so each last word matches fewer, at least one: with 41 phrases,
+each last word matches the first 9. Case is ignored, and every character that is not a letter or digit separates words, so
 `"node.js"`, `"node js"` and `"node-js"` match each other. The words must appear in the same
 order, next to each other, inside one field of one chunk. In Markdown content, a phrase never crosses a block, table cell or
 table row boundary. The path labels field reads the whole source path

@@ -2,9 +2,7 @@ package search
 
 import (
 	"context"
-	"slices"
 	"sort"
-	"strings"
 
 	"github.com/blevesearch/bleve/v2/mapping"
 	"github.com/blevesearch/bleve/v2/search"
@@ -15,34 +13,38 @@ import (
 // maxPrefixExpansion bounds the indexed terms the last word of an exact phrase
 // expands to in one field. Every term adds a searcher over its postings, so
 // without a bound a short prefix such as "a" would cost a searcher per term of
-// the field's dictionary. Past the bound the first maxPrefixExpansion terms in
-// dictionary order are kept, as Elasticsearch's match_phrase_prefix keeps its
-// default 50 expansions; the word itself sorts before every longer word that
-// starts with it, so it is always kept when it is indexed.
+// the field's dictionary. Past the bound the first terms in dictionary order
+// are kept, as Elasticsearch's match_phrase_prefix keeps its default 50
+// expansions; the word itself sorts before every longer word that starts with
+// it, so it is always kept when it is indexed. prefixExpansionLimit lowers the
+// bound for a query with many phrases.
 const maxPrefixExpansion = 50
 
-// adjacentPhraseQuery matches the words of an exact phrase at consecutive
-// positions of one field value. Every word but the last matches a whole term;
-// the last matches any term of its expansion (lastWordTerms). It matches and
-// scores as Bleve's multi-phrase query with that expansion at the last
-// position: a last word that expands to one term scores as that term, so a
-// word that expands only to itself scores exactly as Bleve's phrase query, and
-// a last word with several terms scores as their disjunction, coordination
-// factor included. Bleve's phrase searcher enumerates every path through
-// overlapping occurrences, which is quadratic or worse on long runs of a
-// repeated word; this one finds the occurrences in a single linear scan.
-type adjacentPhraseQuery struct {
+// exactPhrase is an exact phrase as one exact field matches it: the words
+// before the last match whole terms, and the last word matches any term of
+// last, its expansion in that field.
+type exactPhrase struct {
 	terms []string
+	last  []string
+}
+
+// adjacentPhraseQuery matches the words of an exact phrase at consecutive
+// positions of one field value. It matches and scores as Bleve's multi-phrase
+// query with the expansion of the last word at the last position: a last word
+// that expands to one term scores as that term, so a word that expands only to
+// itself scores exactly as Bleve's phrase query, and a last word with several
+// terms scores as their disjunction, coordination factor included. Bleve's
+// phrase searcher enumerates every path through overlapping occurrences, which
+// is quadratic or worse on long runs of a repeated word; this one finds the
+// occurrences in a single linear scan.
+type adjacentPhraseQuery struct {
+	exactPhrase
 	field string
 	boost float64
 }
 
 func (q *adjacentPhraseQuery) Searcher(ctx context.Context, reader index.IndexReader, _ mapping.IndexMapping, options search.SearcherOptions) (search.Searcher, error) {
-	lastTerms, err := q.lastWordTerms(ctx, reader)
-	if err != nil {
-		return nil, err
-	}
-	positionSearchers, err := q.positionSearchers(ctx, reader, lastTerms, options)
+	positionSearchers, err := q.positionSearchers(ctx, reader, options)
 	if err != nil {
 		return nil, err
 	}
@@ -53,53 +55,51 @@ func (q *adjacentPhraseQuery) Searcher(ctx context.Context, reader index.IndexRe
 		closeSearchers(positionSearchers)
 		return nil, err
 	}
+	// The matcher is built for the first candidate document and reused, so a
+	// searcher that never reaches one costs nothing to prepare.
+	var matcher *phraseMatcher
 	var buffer []search.Location
 	return searcher.NewFilteringSearcher(ctx, conjunction, func(_ *search.SearchContext, d *search.DocumentMatch) bool {
+		if matcher == nil {
+			matcher = newPhraseMatcher(q.exactPhrase)
+		}
 		buffer = d.Complete(buffer)
 		locations := d.Locations
 		d.Locations = nil
 		for field, tlm := range locations {
-			d.FieldTermLocations = appendPhraseLocations(d.FieldTermLocations, field, q.terms, tlm)
+			d.FieldTermLocations = appendPhraseLocations(d.FieldTermLocations, field, matcher, tlm)
 		}
 		return len(d.FieldTermLocations) > 0
 	}), nil
 }
 
-// lastWordTerms returns the terms the last word stands for in the field: its
-// expansion, then any earlier phrase word that starts with it and that the
-// cap cut off, because phraseEnds accepts every reported term that starts
-// with the last word. A last word that starts no indexed term stands for
-// itself, which matches nothing.
-func (q *adjacentPhraseQuery) lastWordTerms(ctx context.Context, reader index.IndexReader) ([]string, error) {
-	last := q.terms[len(q.terms)-1]
-	dict, err := reader.FieldDictPrefix(q.field, []byte(last))
+// lastWordTerms returns the terms word stands for as the last word of a
+// phrase in field: the first limit indexed terms that start with it, in
+// dictionary order. A word that starts no indexed term stands for itself,
+// which matches nothing.
+func lastWordTerms(ctx context.Context, reader index.IndexReader, field, word string, limit int) ([]string, error) {
+	dict, err := reader.FieldDictPrefix(field, []byte(word))
 	if err != nil {
 		return nil, err
 	}
-	terms, err := expandPrefix(ctx, dict)
+	terms, err := expandPrefix(ctx, dict, limit)
 	if closeErr := dict.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
 		return nil, err
 	}
-	for _, term := range q.terms[:len(q.terms)-1] {
-		if strings.HasPrefix(term, last) && !slices.Contains(terms, term) {
-			terms = append(terms, term)
-		}
-	}
 	if len(terms) == 0 {
-		return []string{last}, nil
+		return []string{word}, nil
 	}
 	return terms, nil
 }
 
-// expandPrefix reads at most maxPrefixExpansion terms from a prefix
-// dictionary, in its order, so a prefix's cost never grows with the size of
-// the dictionary beyond the cap.
-func expandPrefix(ctx context.Context, dict index.FieldDict) ([]string, error) {
+// expandPrefix reads at most limit terms from a prefix dictionary, in its
+// order, so a prefix's cost never grows with the size of the dictionary.
+func expandPrefix(ctx context.Context, dict index.FieldDict, limit int) ([]string, error) {
 	var terms []string
-	for len(terms) < maxPrefixExpansion {
+	for len(terms) < limit {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -119,8 +119,8 @@ func expandPrefix(ctx context.Context, dict index.FieldDict) ([]string, error) {
 // position, as Bleve's multi-phrase searcher does. Only the first searcher of
 // each distinct term reads term vectors; a duplicate would report the same
 // locations again.
-func (q *adjacentPhraseQuery) positionSearchers(ctx context.Context, reader index.IndexReader, lastTerms []string, options search.SearcherOptions) ([]search.Searcher, error) {
-	seen := make(map[string]bool, len(q.terms)+len(lastTerms))
+func (q *adjacentPhraseQuery) positionSearchers(ctx context.Context, reader index.IndexReader, options search.SearcherOptions) ([]search.Searcher, error) {
+	seen := make(map[string]bool, len(q.terms)+len(q.last))
 	termSearcher := func(term string) (search.Searcher, error) {
 		termOptions := options
 		termOptions.IncludeTermVectors = !seen[term]
@@ -136,7 +136,7 @@ func (q *adjacentPhraseQuery) positionSearchers(ctx context.Context, reader inde
 		}
 		searchers = append(searchers, ts)
 	}
-	last, err := lastPositionSearcher(ctx, reader, lastTerms, termSearcher, options)
+	last, err := lastPositionSearcher(ctx, reader, q.last, termSearcher, options)
 	if err != nil {
 		closeSearchers(searchers)
 		return nil, err
@@ -176,12 +176,12 @@ func closeSearchers(searchers []search.Searcher) {
 }
 
 // appendPhraseLocations appends each location that belongs to an occurrence
-// of terms once, even where occurrences overlap.
-func appendPhraseLocations(out []search.FieldTermLocation, field string, terms []string, tlm search.TermLocationMap) []search.FieldTermLocation {
-	tokens, ends := phraseEnds(terms, tlm)
+// of the matcher's phrase once, even where occurrences overlap.
+func appendPhraseLocations(out []search.FieldTermLocation, field string, m *phraseMatcher, tlm search.TermLocationMap) []search.FieldTermLocation {
+	tokens, ends := m.ends(tlm)
 	next := 0
 	for _, end := range ends {
-		for i := max(next, end-len(terms)+1); i <= end; i++ {
+		for i := max(next, end-m.length+1); i <= end; i++ {
 			out = append(out, search.FieldTermLocation{Field: field, Term: tokens[i].name, Location: *tokens[i].loc})
 		}
 		next = end + 1
@@ -191,8 +191,7 @@ func appendPhraseLocations(out []search.FieldTermLocation, field string, terms [
 
 // phraseToken is one location of a phrase term. lead is the id of the
 // distinct earlier phrase word the term equals, or -1; last reports whether
-// the term starts with the phrase's last word. array is the location's
-// arrayKey.
+// the term is in the last word's expansion. array is the location's arrayKey.
 type phraseToken struct {
 	loc   *search.Location
 	array string
@@ -201,64 +200,93 @@ type phraseToken struct {
 	name  string
 }
 
-// phraseEnds finds every occurrence of terms at consecutive positions of one
+// phraseMatcher is an exactPhrase prepared once for matching against the term
+// locations of many documents. lead is the words before the last as distinct
+// word ids, ids maps each of those words to its id, fail is lead's
+// Knuth-Morris-Pratt failure table and expansion is the set of terms the last
+// word stands for.
+type phraseMatcher struct {
+	length    int
+	ids       map[string]int
+	lead      []int
+	fail      []int
+	expansion map[string]bool
+}
+
+func newPhraseMatcher(phrase exactPhrase) *phraseMatcher {
+	words := phrase.terms[:len(phrase.terms)-1]
+	m := &phraseMatcher{
+		length:    len(phrase.terms),
+		ids:       make(map[string]int, len(words)),
+		lead:      make([]int, len(words)),
+		expansion: make(map[string]bool, len(phrase.last)),
+	}
+	for i, word := range words {
+		id, ok := m.ids[word]
+		if !ok {
+			id = len(m.ids)
+			m.ids[word] = id
+		}
+		m.lead[i] = id
+	}
+	m.fail = failureTable(m.lead)
+	for _, term := range phrase.last {
+		m.expansion[term] = true
+	}
+	return m
+}
+
+// phraseEnds finds every occurrence of phrase at consecutive positions of one
 // array element, overlapping occurrences included: the words before the last
-// as whole terms, in order, then any term that starts with the last word. It
+// as whole terms, in order, then any term of the last word's expansion. It
 // returns the locations of the phrase's terms in position order and, for each
 // occurrence, the index of its last token; occurrence i spans
-// tokens[end-len(terms)+1..end]. The query and the snippet share it, so every
-// occurrence the query matches is marked.
-func phraseEnds(terms []string, tlm search.TermLocationMap) ([]phraseToken, []int) {
-	tokens, lead := phraseTokens(terms, tlm)
-	fail := failureTable(lead)
+// tokens[end-len(phrase.terms)+1..end]. The query and the snippet share it
+// and the expansion, so the snippet marks exactly the occurrences the query
+// matched.
+func phraseEnds(phrase exactPhrase, tlm search.TermLocationMap) ([]phraseToken, []int) {
+	return newPhraseMatcher(phrase).ends(tlm)
+}
+
+// ends is phraseEnds for the matcher's phrase.
+func (m *phraseMatcher) ends(tlm search.TermLocationMap) ([]phraseToken, []int) {
+	tokens := m.tokens(tlm)
 	var ends []int
 	matched := 0
 	for i, token := range tokens {
 		if i > 0 && !follows(tokens[i-1], token) {
 			matched = 0
 		}
-		if token.last && matched == len(lead) {
+		if token.last && matched == len(m.lead) {
 			ends = append(ends, i)
 		}
-		matched = advance(lead, fail, matched, token.lead)
+		matched = m.advance(matched, token.lead)
 	}
 	return tokens, ends
 }
 
 // advance extends a Knuth-Morris-Pratt match of matched words of lead by the
 // word id, falling back past a complete match so occurrences may overlap.
-func advance(lead, fail []int, matched, id int) int {
-	if len(lead) == 0 {
+func (m *phraseMatcher) advance(matched, id int) int {
+	if len(m.lead) == 0 {
 		return 0
 	}
-	for matched > 0 && (matched == len(lead) || lead[matched] != id) {
-		matched = fail[matched-1]
+	for matched > 0 && (matched == len(m.lead) || m.lead[matched] != id) {
+		matched = m.fail[matched-1]
 	}
-	if lead[matched] == id {
+	if m.lead[matched] == id {
 		matched++
 	}
 	return matched
 }
 
-// phraseTokens returns the sorted locations of every term that is an earlier
-// phrase word or starts with the last word, and the words before the last as
-// a sequence of word ids.
-func phraseTokens(terms []string, tlm search.TermLocationMap) ([]phraseToken, []int) {
-	words, lastWord := terms[:len(terms)-1], terms[len(terms)-1]
-	ids := make(map[string]int, len(words))
-	lead := make([]int, len(words))
-	for i, word := range words {
-		id, ok := ids[word]
-		if !ok {
-			id = len(ids)
-			ids[word] = id
-		}
-		lead[i] = id
-	}
+// tokens returns the sorted locations of every term that is an earlier
+// phrase word or in the last word's expansion.
+func (m *phraseMatcher) tokens(tlm search.TermLocationMap) []phraseToken {
 	var tokens []phraseToken
 	for term, locations := range tlm {
-		id, isLead := ids[term]
-		isLast := strings.HasPrefix(term, lastWord)
+		id, isLead := m.ids[term]
+		isLast := m.expansion[term]
 		if !isLead && !isLast {
 			continue
 		}
@@ -275,7 +303,7 @@ func phraseTokens(terms []string, tlm search.TermLocationMap) ([]phraseToken, []
 		}
 		return tokens[a].loc.Pos < tokens[b].loc.Pos
 	})
-	return tokens, lead
+	return tokens
 }
 
 func follows(previous, token phraseToken) bool {

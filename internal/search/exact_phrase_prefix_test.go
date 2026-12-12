@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
-	"github.com/blevesearch/bleve/v2/search"
 	index "github.com/blevesearch/bleve_index_api"
 	"github.com/sha1n/mcp-acdc-server/internal/domain"
 	"github.com/stretchr/testify/require"
@@ -144,41 +144,127 @@ func (d *countingFieldDict) Close() error      { return nil }
 func (d *countingFieldDict) Cardinality() int  { return 0 }
 func (d *countingFieldDict) BytesRead() uint64 { return 0 }
 
-// A short prefix costs at most maxPrefixExpansion dictionary reads, however
-// many indexed terms share it.
-func TestExpandPrefix_ReadsAtMostTheCap(t *testing.T) {
-	dict := &countingFieldDict{}
-	terms, err := expandPrefix(context.Background(), dict)
-	require.NoError(t, err)
-	require.Len(t, terms, maxPrefixExpansion)
-	require.LessOrEqual(t, dict.reads, maxPrefixExpansion)
-	require.True(t, slices.IsSorted(terms))
+// A short prefix costs at most limit dictionary reads, however many indexed
+// terms share it.
+func TestExpandPrefix_ReadsAtMostTheLimit(t *testing.T) {
+	for _, limit := range []int{1, 3, maxPrefixExpansion} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) {
+			dict := &countingFieldDict{}
+			terms, err := expandPrefix(context.Background(), dict, limit)
+			require.NoError(t, err)
+			require.Len(t, terms, limit)
+			require.LessOrEqual(t, dict.reads, limit)
+			require.True(t, slices.IsSorted(terms))
+		})
+	}
 }
 
 func TestExpandPrefix_StopsOnDoneContext(t *testing.T) {
 	for _, done := range doneContexts() {
 		t.Run(done.name, func(t *testing.T) {
 			dict := &countingFieldDict{}
-			terms, err := expandPrefix(done.ctx(t), dict)
+			terms, err := expandPrefix(done.ctx(t), dict, maxPrefixExpansion)
 			require.ErrorIs(t, err, done.want)
 			require.Empty(t, terms)
 		})
 	}
 }
 
-func TestAdjacentPhraseQuery_SearcherStopsOnDoneContext(t *testing.T) {
+func TestExpandPhrases_StopsOnDoneContext(t *testing.T) {
 	service := phraseService(t, testSettings(), phraseChunk("doc", "Set environment variables first."))
-	reader, err := bleveIndexOf(t, service).Advanced()
-	require.NoError(t, err)
-	r, err := reader.Reader()
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = r.Close() })
-
 	for _, done := range doneContexts() {
 		t.Run(done.name, func(t *testing.T) {
-			q := &adjacentPhraseQuery{terms: exactTerms("environment var"), field: domain.FieldContentExact, boost: 1}
-			_, err := q.Searcher(done.ctx(t), r, nil, search.SearcherOptions{})
+			_, err := service.expandPhrases(done.ctx(t), parseQuery(`"environment var"`))
 			require.ErrorIs(t, err, done.want)
 		})
 	}
+}
+
+// The per-phrase expansion limit shares maxQueryPrefixExpansion among the
+// query's required phrase clauses, so a query's expansion cost is bounded
+// however many phrases it holds. Every phrase keeps at least its first term.
+func TestPrefixExpansionLimit(t *testing.T) {
+	tests := []struct {
+		clauses int
+		want    int
+	}{
+		{clauses: 1, want: maxPrefixExpansion},
+		{clauses: maxQueryPrefixExpansion / maxPrefixExpansion, want: maxPrefixExpansion},
+		{clauses: maxQueryPrefixExpansion/maxPrefixExpansion + 1, want: maxQueryPrefixExpansion / (maxQueryPrefixExpansion/maxPrefixExpansion + 1)},
+		{clauses: maxQueryPrefixExpansion, want: 1},
+		{clauses: 10 * maxQueryPrefixExpansion, want: 1},
+	}
+	for _, tt := range tests {
+		require.Equal(t, tt.want, prefixExpansionLimit(tt.clauses), "clauses=%d", tt.clauses)
+	}
+}
+
+// A query with many phrases shares the expansion budget: its last words
+// expand to fewer terms, still the first ones in dictionary order.
+func TestSearch_ExactPhrasePrefixBudgetIsSharedByTheQuery(t *testing.T) {
+	var dictionary, others strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&dictionary, "pfx%03d ", i)
+	}
+	var query strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&others, "alpha%02d ", i)
+		fmt.Fprintf(&query, `"alpha%02d" `, i)
+	}
+	query.WriteString(`"pfx"`)
+	limit := prefixExpansionLimit(41)
+	require.Less(t, limit, maxPrefixExpansion, "the case must shrink the limit")
+
+	inside := fmt.Sprintf("pfx%03d", limit-2)
+	outside := fmt.Sprintf("pfx%03d", limit-1)
+	service := phraseService(t, testSettings(),
+		phraseChunk("dictionary", "pfx "+dictionary.String()),
+		phraseChunk("inside", others.String()+inside),
+		phraseChunk("outside", others.String()+outside),
+	)
+
+	results, err := service.Search(context.Background(), `"pfx"`, 10)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"dictionary", "inside", "outside"}, resultIDs(results))
+
+	results, err = service.Search(context.Background(), query.String(), 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{"inside"}, resultIDs(results))
+}
+
+// Past the cap, a word that another phrase reports is still not an
+// occurrence of a phrase whose expansion stopped before it, so the snippet
+// marks only the occurrences the query matched.
+func TestSearch_SnippetMarksOnlyOccurrencesTheQueryMatched(t *testing.T) {
+	var dictionary strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&dictionary, "zz%03d ", i)
+	}
+	service := phraseService(t, testSettings(),
+		phraseChunk("dictionary", "zz "+dictionary.String()),
+		phraseChunk("doc", "Say y x zz055 then x zz now."),
+	)
+
+	for name, spans := range map[string][]SnippetSpan{
+		"search":          onlySearchSnippetOf(t, service, `"x zz" "y x" "zz055"`),
+		"labelled search": onlySnippet(t, service, `"x zz" "y x" "zz055"`, nil),
+	} {
+		requireCanonicalSpans(t, spans)
+		require.Equal(t, []string{"y x", "zz055", "x zz"}, spanTexts(spans, true), "%s snippet %q", name, joinedSpans(spans))
+	}
+}
+
+func onlySearchSnippetOf(t *testing.T, service *Service, query string) []SnippetSpan {
+	t.Helper()
+	results, err := service.Search(context.Background(), query, 10)
+	require.NoError(t, err)
+	var ids []string
+	for _, result := range results {
+		ids = append(ids, result.ChunkID)
+		if result.ChunkID == "doc" {
+			return result.Snippet
+		}
+	}
+	t.Fatalf("no result for doc among %v", ids)
+	return nil
 }

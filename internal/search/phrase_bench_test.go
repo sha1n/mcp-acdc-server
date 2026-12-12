@@ -49,20 +49,22 @@ func oversizedBlockChunks(b *testing.B, tokens int) []domain.Chunk {
 	return chunks
 }
 
-// benchPhraseQuery builds the service's query for queryStr and runs it on the
-// index directly, bypassing the entry points' query checks.
+// benchPhraseQuery builds the service's query for queryStr, expanding its
+// phrases' last words, and runs it on the index directly, bypassing the entry
+// points' query checks. Each iteration builds the query, since the expansion
+// reads the index.
 func benchPhraseQuery(b *testing.B, service *Service, queryStr string) {
 	b.Helper()
 	index, ok := service.index.(bleve.Index)
 	require.True(b, ok, "expected a Bleve index")
-	request := bleve.NewSearchRequest(service.parsedTextQuery(parseQuery(queryStr)))
-	request.Size = 10
-	request.Fields = []string{"*"}
-	request.IncludeLocations = true
-	request.SortBy(rankedSortOrder)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
+		request := bleve.NewSearchRequest(service.textQuery(queryStr))
+		request.Size = 10
+		request.Fields = []string{"*"}
+		request.IncludeLocations = true
+		request.SortBy(rankedSortOrder)
 		result, err := index.SearchInContext(context.Background(), request)
 		require.NoError(b, err)
 		require.NotEmpty(b, result.Hits)

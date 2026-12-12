@@ -46,7 +46,8 @@ func scoredHits(results []SearchResult) []scoredHit {
 // implementation" the parity criterion of #295 compares against, so it is
 // assembled here from Bleve's constructors and must not call the production
 // query builders.
-func matchQueryReference(service *Service, queryStr string) bleveQuery.Query {
+func matchQueryReference(t *testing.T, service *Service, queryStr string) bleveQuery.Query {
+	t.Helper()
 	parsed := parseQuery(queryStr)
 	fields := service.boostedFields()
 
@@ -62,11 +63,14 @@ func matchQueryReference(service *Service, queryStr string) bleveQuery.Query {
 	}
 
 	reference := bleve.NewBooleanQuery()
+	limit := prefixExpansionLimit(len(parsed.phrases))
 	for _, phrase := range parsed.phrases {
 		terms := exactTerms(phrase)
 		clauses := make([]bleveQuery.Query, 0, len(fields))
 		for _, f := range fields {
-			clauses = append(clauses, &adjacentPhraseQuery{terms: terms, field: exactFields[f.name], boost: f.boost})
+			field := exactFields[f.name]
+			last := lastWordExpansion(t, bleveIndexOf(t, service), field, terms, limit)
+			clauses = append(clauses, &adjacentPhraseQuery{exactPhrase: exactPhrase{terms: terms, last: last}, field: field, boost: f.boost})
 		}
 		reference.AddMust(bleve.NewDisjunctionQuery(clauses...))
 	}
@@ -78,7 +82,7 @@ func matchQueryReference(service *Service, queryStr string) bleveQuery.Query {
 
 func referenceHits(t *testing.T, service *Service, queryStr string, limit int) []scoredHit {
 	t.Helper()
-	request := bleve.NewSearchRequest(matchQueryReference(service, queryStr))
+	request := bleve.NewSearchRequest(matchQueryReference(t, service, queryStr))
 	request.Size = limit
 	request.SortBy(rankedSortOrder)
 	result, err := service.index.SearchInContext(context.Background(), request)
@@ -297,7 +301,8 @@ func clampedLeaves(t *testing.T, fields []boostedField, parsed parsedQuery) map[
 // clampK per identical phrase. Fewer clauses than that would change scores;
 // more is the unbounded cost of #295.
 func TestParsedTextQuery_BoundsSearchersPerDistinctTermAndPhrase(t *testing.T) {
-	service := NewService(testSettings())
+	// Phrases are expanded from an index, so the query needs one.
+	service := phraseService(t, testSettings(), phraseChunk("doc", "Access token rotation."))
 	fields := service.boostedFields()
 	require.Len(t, fields, 5)
 
@@ -355,19 +360,18 @@ func TestParsedTextQuery_BoundsSearchersPerDistinctTermAndPhrase(t *testing.T) {
 			}
 
 			got := map[searcherLeaf]int{}
-			searcherLeaves(t, service.parsedTextQuery(parsed), got)
+			searcherLeaves(t, service.textQuery(tt.query), got)
 			require.Equal(t, want, got)
 		})
 	}
 }
 
 // TestRequiredPhraseQueries_KeepsAtMostClampPerIdenticalPhrase pins the
-// required-clause count of requiredPhraseQueries directly: each clause adds to
-// the score and runs its own adjacency scan, so an identical phrase keeps its
+// required-clause count directly, through keptPhraseClauses, from which
+// requiredPhraseQueries builds one clause each: each clause adds to the score
+// and runs its own adjacency scan, so an identical phrase keeps its
 // repetitions up to clampK and no more.
 func TestRequiredPhraseQueries_KeepsAtMostClampPerIdenticalPhrase(t *testing.T) {
-	service := NewService(testSettings())
-
 	cases := []struct {
 		name  string
 		query string
@@ -384,7 +388,7 @@ func TestRequiredPhraseQueries_KeepsAtMostClampPerIdenticalPhrase(t *testing.T) 
 
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, len(service.requiredPhraseQueries(parseQuery(tt.query))))
+			require.Equal(t, tt.want, len(keptPhraseClauses(parseQuery(tt.query))))
 		})
 	}
 }

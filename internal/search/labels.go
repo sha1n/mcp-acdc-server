@@ -97,7 +97,11 @@ func (s *Service) LabelledSearch(ctx context.Context, queryStr string, labels []
 		return []LabelledResult{}, nil
 	}
 
-	request := s.labelledSearchRequest(parsed, labels)
+	expansions, err := s.expandPhrases(ctx, parsed)
+	if err := backendError(ctx, "labelled search failed", err); err != nil {
+		return nil, err
+	}
+	request := s.labelledSearchRequest(parsed, expansions, labels)
 	request.Size = s.resultLimit(limit)
 	searchResult, err := s.index.SearchInContext(ctx, request)
 	if err := backendError(ctx, "labelled search failed", err); err != nil {
@@ -107,14 +111,14 @@ func (s *Service) LabelledSearch(ctx context.Context, queryStr string, labels []
 	scored := !parsed.blank()
 	results := make([]LabelledResult, 0, len(searchResult.Hits))
 	for _, hit := range searchResult.Hits {
-		results = append(results, labelledResult(hit, parsed.terms, scored))
+		results = append(results, labelledResult(hit, expansions[domain.FieldContentExact], scored))
 	}
 	return unlessDone(ctx, results)
 }
 
 // labelledSearchRequest filters at boost 0 so that a text query scores and
 // ranks exactly as Search does over the chunks that survive the filter.
-func (s *Service) labelledSearchRequest(parsed parsedQuery, labels []string) *bleve.SearchRequest {
+func (s *Service) labelledSearchRequest(parsed parsedQuery, expansions phraseExpansions, labels []string) *bleve.SearchRequest {
 	filters := make([]query.Query, 0, len(labels)+1)
 	for _, label := range labels {
 		filter := bleve.NewTermQuery(label)
@@ -130,7 +134,7 @@ func (s *Service) labelledSearchRequest(parsed parsedQuery, labels []string) *bl
 		return request
 	}
 
-	q := s.parsedTextQuery(parsed)
+	q := s.parsedTextQuery(parsed, expansions)
 	if len(filters) > 0 {
 		q = bleve.NewConjunctionQuery(append([]query.Query{q}, filters...)...)
 	}
@@ -141,7 +145,7 @@ func (s *Service) labelledSearchRequest(parsed parsedQuery, labels []string) *bl
 	return request
 }
 
-func labelledResult(hit *search.DocumentMatch, phrases [][]string, scored bool) LabelledResult {
+func labelledResult(hit *search.DocumentMatch, phrases []exactPhrase, scored bool) LabelledResult {
 	markdown := fieldString(hit.Fields, markdownField)
 	title := fieldString(hit.Fields, domain.FieldSourceTitle)
 	result := LabelledResult{
