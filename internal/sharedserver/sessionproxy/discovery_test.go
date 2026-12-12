@@ -290,6 +290,18 @@ func TestDiscoveryConnect_HoldsSpawningWhileAFreshlyGrantedCandidateRuns(t *test
 		a.Grant()
 		return a
 	}
+	// The grant happens at the spawn, before the timer of the wait that
+	// follows it, so that wait is claimed. Otherwise both select cases are
+	// ready, the timer may win several times in a row, and the grant is seen
+	// late enough that its hold outlasts the connect wait.
+	seen := 0
+	c.script = func(*eventClock, time.Duration) bool {
+		if len(spawnedAt) > seen {
+			seen = len(spawnedAt)
+			return true
+		}
+		return false
+	}
 
 	_, err := d.connect(context.Background(), nil)
 
