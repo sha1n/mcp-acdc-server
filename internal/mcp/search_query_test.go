@@ -250,6 +250,8 @@ func TestSearchTool_QueryDescriptionStatesExactPhraseMatching(t *testing.T) {
 	require.Contains(t, description, "The search query. Use natural language or keywords.")
 	require.Contains(t, description,
 		"Text between double quotes is matched as an exact phrase, and every result contains each exact phrase.")
+	require.Contains(t, description,
+		"The last word of a phrase also matches longer words that start with it")
 }
 
 // The jsonschema tag cannot reference search.MaxQueryBytes, so this guards the

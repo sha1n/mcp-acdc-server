@@ -37,11 +37,11 @@ type textRange struct {
 // snippetSpans cuts the plain-text projection of a chunk's markdown around
 // its densest run of content-field hits. The content field indexes that same
 // projection, so its term locations are offsets into the projection's text and
-// follow its analyzer (stemming) exactly. The exact content field
-// indexes the same projection too; each occurrence of a whole phrase in it
-// becomes one hit, including the punctuation between its words. Without hits
-// it shows the start of the projection, or the title when the projection is
-// blank.
+// follow its analyzer (stemming) exactly. The exact content field indexes
+// the same projection too; each occurrence of a whole phrase in it becomes one
+// hit, including the punctuation between its words and the whole word its last
+// word expanded to. Without hits it shows the start of the projection, or the
+// title when the projection is blank.
 func snippetSpans(locations search.FieldTermLocationMap, phrases [][]string, markdown, title string) []SnippetSpan {
 	plain := content.ProjectPlainText(markdown)
 	if strings.TrimSpace(plain.Text) == "" {
@@ -69,8 +69,9 @@ func arrayKey(arrayPositions search.ArrayPositions) string {
 
 // phraseOccurrences returns the range of every occurrence of a whole phrase
 // among the exact field's term locations: its words at consecutive positions
-// of one field value. Occurrences may overlap, and unlike term hits they are
-// kept inside a prose URL, since the phrase is marked wherever it occurs.
+// of one field value, the last matching as a prefix (see phraseEnds).
+// Occurrences may overlap, and unlike term hits they are kept inside a prose
+// URL, since the phrase is marked wherever it occurs.
 func phraseOccurrences(plain content.PlainText, terms search.TermLocationMap, phrases [][]string) []textRange {
 	var occurrences []textRange
 	for _, words := range phrases {

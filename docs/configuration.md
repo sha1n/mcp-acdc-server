@@ -78,7 +78,7 @@ An unquoted query term matches an indexed term when both reduce to the same stem
 analyzer, in any of the five indexed fields. Plural and tense differences are therefore handled:
 `configure` matches `configured` and `configuring`, and `running` matches `run`. Nothing else is
 bridged: a misspelling such as `authentcation` does not find `authentication`, there is no prefix
-matching (`config` does not match `configuration`), and spelling variants such as `authorisation`
+matching outside the last word of an exact phrase (`config` does not match `configuration`), and spelling variants such as `authorisation`
 and `authorization` do not match each other.
 
 There is no typo tolerance. The server's clients are AI agents, which rarely mistype, and matching
@@ -90,7 +90,13 @@ to the size limit in [How much of a query has to match](#how-much-of-a-query-has
 Exact phrases are stricter still — words between double quotes, such as `"double quotes"`.
 A phrase is matched word for word, without stemming, so `"double quotes"` does
 not match "double quote"; stop words are kept, so `"cats and dogs"` does not match "cats or
-dogs". Case is ignored, and every character that is not a letter or digit separates words, so
+dogs". The last word of a phrase is the one exception to word for word: it matches any word
+that starts with it, so `"environment variable"` matches both "environment variable" and
+"environment variables", and a single quoted word such as `"var"` matches "variable" and
+"variance". Every earlier word must match whole, so `"environment variable"` does not match
+"environments variable". A last word matches at most the first 50 words of a field that start
+with it, in byte order of their case-folded form; the word itself always comes first, so it
+always matches when it is indexed, and a longer word past the first 50 is not matched. Case is ignored, and every character that is not a letter or digit separates words, so
 `"node.js"`, `"node js"` and `"node-js"` match each other. The words must appear in the same
 order, next to each other, inside one field of one chunk. In Markdown content, a phrase never crosses a block, table cell or
 table row boundary. The path labels field reads the whole source path

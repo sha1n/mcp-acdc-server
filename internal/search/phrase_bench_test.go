@@ -110,3 +110,23 @@ func BenchmarkPhraseQuery_ManyPhrases(b *testing.B) {
 		benchPhraseQuery(b, service, strings.Repeat(`"w1 w2" `, 100))
 	})
 }
+
+// A one-letter phrase over a dictionary of many words that start with it: the
+// expansion cap keeps the cost independent of the dictionary's size.
+func BenchmarkPhraseQuery_ShortPrefixOverLargeDictionary(b *testing.B) {
+	for _, words := range []int{1_000, 20_000} {
+		b.Run(fmt.Sprintf("words=%d", words), func(b *testing.B) {
+			contents := make([]string, 0, words/100)
+			for chunk := range words / 100 {
+				var text strings.Builder
+				text.WriteString("a")
+				for i := range 100 {
+					fmt.Fprintf(&text, " a%05d", chunk*100+i)
+				}
+				contents = append(contents, text.String())
+			}
+			service := phraseBenchService(b, phraseBenchChunks(contents...)...)
+			benchPhraseQuery(b, service, `"a"`)
+		})
+	}
+}

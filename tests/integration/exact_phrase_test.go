@@ -86,7 +86,12 @@ func TestSearchTool_ExactPhraseFiltersResults(t *testing.T) {
 		{name: "curly quotes", query: "\u201cdouble quotes\u201d", want: exactPhraseMatches},
 		{name: "phrase mixed with unquoted words", query: `look for "double quotes" and only them`, want: exactPhraseMatches},
 		{name: "every phrase is required", query: `"double quotes" "before saving"`, want: []string{"acdc://exact"}},
-		{name: "single quoted word is exact", query: `"quote"`, want: []string{"acdc://stemmed"}},
+		{name: "single quoted word is not stemmed", query: `"quotes"`, want: []string{
+			"acdc://apart", "acdc://bleed", "acdc://exact", "acdc://punct", "acdc://reordered", "acdc://upper",
+		}},
+		{name: "single quoted word is a prefix", query: `"quote"`, want: []string{
+			"acdc://apart", "acdc://bleed", "acdc://exact", "acdc://punct", "acdc://reordered", "acdc://stemmed", "acdc://upper",
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
