@@ -82,7 +82,7 @@ Every setting is available as a CLI flag or an `ACDC_MCP_*` environment variable
 |---|---|---|
 | `ACDC_MCP_CONTENT_DIR` | Path to the content directory | `/app/content` (in image) |
 | `ACDC_MCP_TRANSPORT` | `stdio` or `sse` | `stdio` |
-| `ACDC_MCP_HOST` | Bind host (SSE only) | `0.0.0.0` |
+| `ACDC_MCP_HOST` | Bind host (SSE only). An IPv6 address may be given bare or in brackets: `::1` and `[::1]` are equivalent | `0.0.0.0` |
 | `ACDC_MCP_PORT` | Bind port (SSE only) | `8080` |
 | `ACDC_MCP_URI_SCHEME` | URI scheme, e.g. `myorg` (URIs like `myorg://guides/setup`) | `acdc` |
 | `ACDC_MCP_CROSS_REF` | Rewrite relative Markdown links into document URIs | `false` |

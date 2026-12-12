@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -147,7 +150,9 @@ func (s *acdcService) awaitSSEReady(readinessMarker string) (map[string]any, err
 	if host == "" || host == "0.0.0.0" {
 		host = "localhost"
 	}
-	baseURL := fmt.Sprintf("http://%s:%d", host, port)
+	// --host accepts an IPv6 literal with or without brackets.
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	baseURL := "http://" + net.JoinHostPort(host, strconv.Itoa(port))
 
 	deadline := time.NewTimer(s.StartTimeout)
 	defer deadline.Stop()

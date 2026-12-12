@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -26,6 +27,10 @@ type sseOptions struct {
 	// readHeaderTimeout and idleTimeout are test seams; see withHTTPTimeouts.
 	readHeaderTimeout time.Duration
 	idleTimeout       time.Duration
+	// logListening is opt-in so direct ServeSSEServer callers stay silent;
+	// StartSSEServer enables it via withListeningLog.
+	logListening      bool
+	listeningAuthType string
 }
 
 // sseReadHeaderTimeout and sseIdleTimeout bound slow header senders and idle
@@ -73,6 +78,15 @@ func withHTTPTimeouts(readHeader, idle time.Duration) SSEOption {
 	}
 }
 
+// withListeningLog makes ServeSSEServer log "Server listening (HTTP)" with
+// the bound address and authType once it has bound its listener.
+func withListeningLog(authType string) SSEOption {
+	return func(o *sseOptions) {
+		o.logListening = true
+		o.listeningAuthType = authType
+	}
+}
+
 func newSSEOptions(opts []SSEOption) sseOptions {
 	options := sseOptions{readHeaderTimeout: sseReadHeaderTimeout, idleTimeout: sseIdleTimeout}
 	for _, opt := range opts {
@@ -114,7 +128,7 @@ func StartSSEServer(ctx context.Context, logger *slog.Logger, s *mcp.Server, set
 		return err
 	}
 
-	logger.Info("Server listening (HTTP)", "addr", srv.Addr, "auth_type", settings.Auth.Type)
+	opts = append(opts[:len(opts):len(opts)], withListeningLog(settings.Auth.Type))
 	return ServeSSEServer(ctx, logger, srv, opts...)
 }
 
@@ -143,6 +157,9 @@ func ServeSSEServer(ctx context.Context, logger *slog.Logger, srv *http.Server, 
 		return fmt.Errorf("SSE server failed to listen on %s: %w", srv.Addr, err)
 	}
 	options := newSSEOptions(opts)
+	if options.logListening {
+		logger.Info("Server listening (HTTP)", "addr", inner.Addr().String(), "auth_type", options.listeningAuthType)
+	}
 	unused := newUnusedConnCloser()
 	listener := newStoppableListener(inner, unused.accepted)
 	listener.afterInnerAccept = options.afterInnerAccept
@@ -462,7 +479,7 @@ func NewSSEServer(logger *slog.Logger, s *mcp.Server, settings *config.Settings,
 	}
 
 	handler := authMiddleware(mux)
-	addr := fmt.Sprintf("%s:%d", settings.Host, settings.Port)
+	addr := net.JoinHostPort(unbracketHost(settings.Host), strconv.Itoa(settings.Port))
 
 	return &http.Server{
 		Addr:              addr,
@@ -470,4 +487,13 @@ func NewSSEServer(logger *slog.Logger, s *mcp.Server, settings *config.Settings,
 		ReadHeaderTimeout: options.readHeaderTimeout,
 		IdleTimeout:       options.idleTimeout,
 	}, nil
+}
+
+// unbracketHost strips one surrounding bracket pair so that an IPv6 host such
+// as "[::1]" and its bare form "::1" yield the same listen address.
+func unbracketHost(host string) string {
+	if len(host) >= 2 && host[0] == '[' && host[len(host)-1] == ']' {
+		return host[1 : len(host)-1]
+	}
+	return host
 }

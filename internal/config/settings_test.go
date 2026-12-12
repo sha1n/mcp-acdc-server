@@ -151,6 +151,32 @@ func TestLoadSettings_EnvFile(t *testing.T) {
 	}
 }
 
+// TestLoadSettings_IPv6HostLoadedVerbatim pins that IPv6 host forms reach
+// Settings.Host unchanged; bracket normalization belongs to the SSE server.
+func TestLoadSettings_IPv6HostLoadedVerbatim(t *testing.T) {
+	for _, host := range []string{"::1", "[::1]"} {
+		t.Run("env "+host, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv("ACDC_MCP_HOST", host)
+
+			settings, err := LoadSettings()
+
+			require.NoError(t, err)
+			require.Equal(t, host, settings.Host)
+		})
+		t.Run("file "+host, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			unsetEnvForTest(t, "ACDC_MCP_HOST")
+			require.NoError(t, os.WriteFile(".env", []byte("host="+host+"\n"), 0o644))
+
+			settings, err := LoadSettings()
+
+			require.NoError(t, err)
+			require.Equal(t, host, settings.Host)
+		})
+	}
+}
+
 func TestLoadSettings_InvalidConfig(t *testing.T) {
 	// Create invalid env var type (Port expects int)
 	t.Setenv("ACDC_MCP_PORT", "not-a-number")
