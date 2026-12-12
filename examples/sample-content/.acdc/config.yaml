@@ -26,7 +26,7 @@ tools:
 
   - name: read
     description: |
-      Read the full content of a development document, or a single chunk within it. This tool allows you to retrieve markdown content using a URI returned by search or a resource listing.
+      Read the full content of a development document, or a single chunk within it.
 
       WHEN TO USE: Use this after you have found a relevant URI (e.g., via the search tool or by listing resources) and need to read its content to understand specific standards, guidelines, or instructions.
 

@@ -34,7 +34,7 @@ type Manifest struct {
 var DefaultToolMetadata = map[string]ManifestTool{
 	"search": {
 		Name: "search",
-		Description: `Search across all indexed documentation using full-text search to find relevant standards, guidelines, and documentation.
+		Description: `Find relevant standards and guidelines with a full-text search across all indexed documentation.
 
 WHEN TO USE: Use this as your first step before generating code or reviewing implementations. Search for relevant topics to discover which resources apply to your task.
 
