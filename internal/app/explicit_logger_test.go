@@ -45,7 +45,7 @@ func TestRunWithDeps_OrdinaryLaunchLogsToTheInjectedStderr(t *testing.T) {
 
 	logged := stderr.String()
 	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Starting MCP Acdc server" version=9\.8\.7$`, logged)
-	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Config: content_dir" value=`+regexp.QuoteMeta(contentDir)+`$`, logged)
+	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Config: content_dir" value=`+regexp.QuoteMeta(resolvedDir(t, contentDir))+`$`, logged)
 	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Config: transport" value=stdio$`, logged)
 	assert.Regexp(t, loadedResourceEntry("Injected Guide"), logged)
 	assert.Same(t, previous, slog.Default(), "an ordinary launch must not install a process default")

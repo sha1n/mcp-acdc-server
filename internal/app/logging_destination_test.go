@@ -103,7 +103,7 @@ func TestRunWithDeps_OrdinaryStdioLaunchWritesTextEntriesToStderr(t *testing.T) 
 
 	logged := readCapturedFile(t, stderr)
 	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Starting MCP Acdc server" version=9\.8\.7$`, logged)
-	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Config: content_dir" value=`+regexp.QuoteMeta(contentDir)+`$`, logged)
+	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Config: content_dir" value=`+regexp.QuoteMeta(resolvedDir(t, contentDir))+`$`, logged)
 	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Config: transport" value=stdio$`, logged)
 	assert.Regexp(t, loadedResourceEntry("Stderr Guide"), logged)
 	assert.Regexp(t, `(?m)^time=\S+ level=INFO msg="Registered tool" name=search$`, logged)

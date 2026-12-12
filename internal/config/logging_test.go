@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -271,6 +273,38 @@ level=INFO msg="Config: search.title_boost" value=1.5
 level=INFO msg="Config: search.content_boost" value=1
 level=INFO msg="Config: search.result_mode" value=references
 `
+
+func TestStartupDumps_ReportContentDir(t *testing.T) {
+	base := t.TempDir()
+	absolute := filepath.Join(base, "content")
+	require.NoError(t, os.Mkdir(absolute, 0o700))
+	canonical, err := filepath.EvalSymlinks(absolute)
+	require.NoError(t, err)
+	t.Chdir(base)
+
+	check := func(t *testing.T, input, want string) {
+		settings := &Settings{ContentDir: input}
+		line := dumpTestOutput(func(logger *slog.Logger) {
+			logger.Info("Config: content_dir", "value", want)
+		})
+		for name, dump := range map[string]func(*Settings, *slog.Logger){
+			"full": LogWithLogger, "shared": LogIdentitySettings,
+		} {
+			got := dumpTestOutput(func(logger *slog.Logger) { dump(settings, logger) })
+			assert.Contains(t, got, line, name)
+		}
+		assert.Equal(t, input, settings.ContentDir, "logging must not mutate settings")
+	}
+	t.Run("relative", func(t *testing.T) { check(t, "content", canonical) })
+	t.Run("symlink", func(t *testing.T) {
+		if err := os.Symlink("content", "alias"); err != nil {
+			t.Skipf("cannot create symlink: %v", err)
+		}
+		check(t, "alias", canonical)
+	})
+	t.Run("missing", func(t *testing.T) { check(t, "missing", "missing") })
+	t.Run("empty", func(t *testing.T) { check(t, "", "") })
+}
 
 func TestLogWithLogger_DumpIsByteIdentical(t *testing.T) {
 	tests := []struct {

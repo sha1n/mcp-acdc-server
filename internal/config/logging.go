@@ -35,7 +35,7 @@ type dumpLine struct {
 // dumpLines is the settings dump in output order. A line is identityScope
 // exactly when the setting it reports takes part in the server identity.
 var dumpLines = []dumpLine{
-	valueLine(identityScope, "content_dir", func(s *Settings) any { return s.ContentDir }),
+	valueLine(identityScope, "content_dir", loggedContentDir),
 	valueLine(identityScope, "uri_scheme", func(s *Settings) any { return s.Scheme }),
 	valueLine(identityScope, "cross_ref", func(s *Settings) any { return s.CrossRef }),
 	valueLine(sessionScope, "transport", func(s *Settings) any { return s.Transport }),
@@ -90,6 +90,17 @@ func onlyIf(condition func(*Settings) bool, line dumpLine) dumpLine {
 			line.write(ctx, logger, s)
 		}
 	}}
+}
+
+func loggedContentDir(s *Settings) any {
+	if s.ContentDir == "" {
+		return ""
+	}
+	resolved, err := ResolveContentDir(s.ContentDir)
+	if err != nil {
+		return s.ContentDir
+	}
+	return resolved
 }
 
 func usesSSE(s *Settings) bool { return s.Transport == "sse" }
