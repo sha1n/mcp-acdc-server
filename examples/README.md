@@ -32,6 +32,14 @@ This example indexes an existing repository's `docs/` directory directly via the
 - **Pattern**: A selection (`index.include`/`index.exclude`) over an arbitrary directory.
 - **Guide**: [Repository Docs Guide](repository-docs/README.md)
 
+### 4. Global Corpus (One corpus for every repository)
+**Location:** [`global-corpus/`](global-corpus/)
+
+This example serves one directory of notes — decisions, preferences, lessons, research — to every repository, as a second MCP server next to the per-repository one. No Docker required.
+
+- **Pattern**: A selection over all Markdown in a dedicated directory, registered with its own name and URI scheme.
+- **Guide**: [Global Corpus Guide](global-corpus/README.md)
+
 ---
 
 ## 📂 Sample Content
@@ -41,7 +49,7 @@ The Docker examples (`docker-local-content/` and `docker-image-content/`) use th
 - `.acdc/resources/`: Documents (with frontmatter and keywords).
 - `.acdc/prompts/`: Parameterised prompts the agent can invoke.
 
-`repository-docs/` is self-contained and instead points at an existing repository's own `docs/` directory — see its guide for setup.
+`global-corpus/` carries its own sample under `corpus/`. `repository-docs/` is self-contained and instead points at an existing repository's own `docs/` directory — see its guide for setup.
 
 ## 📖 Related Guides
 

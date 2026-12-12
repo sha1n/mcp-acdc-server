@@ -1,0 +1,11 @@
+server:
+  name: acdc-corpus
+  version: "1.0.0"
+  instructions: >
+    Global document corpus: decisions, preferences, lessons and digested
+    research that apply across repositories. Search here before researching
+    a familiar topic from scratch.
+
+index:
+  include:
+    - "**/*.md"
