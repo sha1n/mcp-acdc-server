@@ -48,8 +48,9 @@ func Execute(version, build, programName string, args []string) error {
 	rootCmd.SetVersionTemplate(`{{.Version}}
 `)
 
-	// Only the commands this program documents: no shell completion command.
-	rootCmd.CompletionOptions.DisableDefaultCmd = true
+	// Help lists only the commands this program documents; completion stays
+	// callable because releases up to v0.9.0 accepted it.
+	rootCmd.CompletionOptions.HiddenDefaultCmd = true
 	app.RegisterFlags(rootCmd.Flags())
 	rootCmd.AddCommand(browseCommand(version, build))
 	rootCmd.AddCommand(listCommand())
