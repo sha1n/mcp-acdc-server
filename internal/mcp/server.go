@@ -42,7 +42,18 @@ func CreateServer(
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    metadata.Server.Name,
 		Version: metadata.Server.Version,
-	}, &mcp.ServerOptions{Instructions: metadata.Server.Instructions})
+	}, &mcp.ServerOptions{
+		Instructions: metadata.Server.Instructions,
+		// The tool set is fixed for the life of the process, so the SDK default
+		// tools.listChanged=true would promise notifications that never come.
+		// Setting Capabilities replaces the SDK's logging-only default, so logging
+		// is restated; prompts and resources stay unset so the SDK still derives
+		// them from what is registered.
+		Capabilities: &mcp.ServerCapabilities{
+			Logging: &mcp.LoggingCapabilities{}, //nolint:staticcheck // still advertised by the SDK default; deprecated by SEP-2577
+			Tools:   &mcp.ToolCapabilities{ListChanged: false},
+		},
+	})
 
 	registrar := NewResourceRegistrar(logger, s, catalog, revalidator)
 	registrar.Sync(catalog)
