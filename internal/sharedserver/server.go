@@ -30,6 +30,17 @@ var ErrNotGranted = errors.New("shared server candidate not granted")
 // session ends.
 type BuildFunc func(context.Context, *slog.Logger) (*mcp.Server, func(), error)
 
+// StatusInfo is what a status line reports besides the live state of the
+// shared server. It is fixed at startup.
+type StatusInfo struct {
+	// Version is the version of the binary that serves.
+	Version string
+	// Settings are reported as they are, so the caller must leave out every
+	// setting that is not safe to show, such as credentials. The map is
+	// copied when Run starts and never modified.
+	Settings map[string]any
+}
+
 // Config describes one shared server.
 type Config struct {
 	Identity    string
@@ -67,4 +78,7 @@ type Config struct {
 	// Linger below config.MinSharedServerLinger is rejected before anything
 	// is created, as settings validation rejects it.
 	Linger time.Duration
+	// Status is what the shared server reports about itself in every status
+	// line, besides its live state.
+	Status StatusInfo
 }

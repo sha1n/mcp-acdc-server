@@ -170,7 +170,7 @@ _Avoid_: Primary, master, daemon, singleton
 
 **Session proxy**:
 The per-session process an **MCP host** launches over stdio, which relays that **session** to a **shared server** instead of owning a **catalog** and **search index** itself.
-_Avoid_: Client, secondary, follower
+_Avoid_: Client (a **client** is the **attached session** it carries), secondary, follower
 
 **Per-session server**:
 A server that owns its own **catalog** and **search index** for a single **session**; what a stdio launch is when the **server mode** is not shared, and what it becomes when a **shared server** cannot be used.
@@ -182,15 +182,23 @@ _Avoid_: Args hash, config hash, instance key
 
 **Session**:
 One MCP interaction between an **MCP host** and a server, covering the requests and notifications exchanged in it. A **session proxy** can carry a session across **recovery** onto a different **shared server**.
-_Avoid_: Connection, client
+_Avoid_: Connection, client (see **client**)
 
 **MCP host**:
 The application that runs an agent and launches or connects to a server to open a **session**.
-_Avoid_: MCP client, client
+_Avoid_: MCP client, client (see **client**)
 
 **Attached session**:
 A **session** currently connected to a **shared server**.
-_Avoid_: Client, connection, active session
+_Avoid_: Connection, active session; client outside `acdc-mcp list` (see **client**)
+
+**Client**:
+An **attached session** as `acdc-mcp list` reports it: the **session** together with the process ID of the **session proxy** that carries it and what its **MCP host** said about itself. The word belongs to that command's flags and output only; everywhere else the term is **attached session**. One client is one session, so an **MCP host** with two sessions is two clients. A **viewer** is not a client.
+_Avoid_: Using it for a **session proxy**, an **MCP host** or a **viewer** on its own
+
+**Status request**:
+The question `acdc-mcp list` asks a **shared server** over its socket: what it serves, with which settings, and which **sessions** are attached. It is not an **attached session** and does not hold off the **linger**.
+_Avoid_: Ping, health check
 
 **Linger**:
 The time a **shared server** stays up with no **attached sessions**, no **live viewers** and no pending `browse` before it shuts down. A pending `browse` holds off the linger like a **session**, and its release restarts the linger, so the page it opened has a whole linger to send its first heartbeat.

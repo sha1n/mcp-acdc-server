@@ -33,6 +33,21 @@ func OpenEndpoint(dir string) (Endpoint, error) {
 	if err := os.MkdirAll(dir, endpointDirMode); err != nil {
 		return Endpoint{}, fmt.Errorf("failed to create endpoint directory: %w", err)
 	}
+	return verifiedEndpoint(dir)
+}
+
+// OpenExistingEndpoint verifies dir exactly as OpenEndpoint does, but never
+// creates or changes it, so it suits a caller that only looks at what is
+// running. A missing dir returns an error for which
+// errors.Is(err, fs.ErrNotExist) holds.
+func OpenExistingEndpoint(dir string) (Endpoint, error) {
+	if !filepath.IsAbs(dir) {
+		return Endpoint{}, fmt.Errorf("endpoint directory %q is not an absolute path", dir)
+	}
+	return verifiedEndpoint(dir)
+}
+
+func verifiedEndpoint(dir string) (Endpoint, error) {
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return Endpoint{}, fmt.Errorf("failed to inspect endpoint directory: %w", err)

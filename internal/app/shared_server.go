@@ -104,6 +104,7 @@ func runSharedServer(ctx context.Context, params RunParams, settings *config.Set
 		UIListen:        params.ListenWebUI,
 		ViewerWindow:    params.ViewerWindow,
 		Gate:            gate,
+		Status:          sharedserver.StatusInfo{Version: binary.Version, Settings: statusSettings(settings)},
 	})
 	// Another process owns this identity, or the spawner did not grant this
 	// candidate: exit silently, since anything written here would reach the

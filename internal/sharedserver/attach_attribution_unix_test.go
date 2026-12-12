@@ -63,7 +63,7 @@ func (a *attributedAttach) start(t *testing.T) {
 	t.Cleanup(cancel)
 	go func() {
 		defer close(a.done)
-		attach(ctx, a.logger, a.serverConn, a.server, nil, "/var/log/acdc.log")
+		attach(ctx, a.logger, a.serverConn, a.server, nil, "/var/log/acdc.log", newClientRegistry())
 	}()
 }
 
@@ -188,7 +188,7 @@ func TestAttach_CancellationBeforeTheReadyLineIsNotLogged(t *testing.T) {
 	}
 	go func() {
 		defer close(a.done)
-		attach(ctx, a.logger, a.serverConn, a.server, func(ctx context.Context) bool { cancelBeforeReady(ctx); return true }, "/var/log/acdc.log")
+		attach(ctx, a.logger, a.serverConn, a.server, func(ctx context.Context) bool { cancelBeforeReady(ctx); return true }, "/var/log/acdc.log", newClientRegistry())
 	}()
 
 	logs := a.awaitLogs(t)
@@ -328,7 +328,7 @@ func TestAttach_PeerClosingBeforeTheReadyLineLogsNothing(t *testing.T) {
 	}
 	go func() {
 		defer close(a.done)
-		attach(ctx, a.logger, a.serverConn, a.server, func(ctx context.Context) bool { closePeerBeforeReady(ctx); return true }, "/var/log/acdc.log")
+		attach(ctx, a.logger, a.serverConn, a.server, func(ctx context.Context) bool { closePeerBeforeReady(ctx); return true }, "/var/log/acdc.log", newClientRegistry())
 	}()
 
 	logs := a.awaitLogs(t)

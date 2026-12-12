@@ -39,11 +39,12 @@ func RegisterFlags(flags *pflag.FlagSet) {
 const noOpenFlag = "no-open"
 
 // RegisterBrowseFlags registers the flags of the browse command: the
-// settings flags and --no-open. The settings flags browse ignores are
+// settings flags, --no-open and --pid. The settings flags browse ignores are
 // hidden from its help.
 func RegisterBrowseFlags(flags *pflag.FlagSet) {
 	RegisterFlags(flags)
 	flags.Bool(noOpenFlag, false, "Print the Web UI URL without opening the browser (default: false)")
+	flags.Int(pidFlag, 0, pidUsage)
 	for _, name := range browseIgnoredFlags {
 		_ = flags.MarkHidden(name)
 	}

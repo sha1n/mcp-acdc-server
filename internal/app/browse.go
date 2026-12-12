@@ -68,7 +68,14 @@ func BrowseSharedServerArgs(flags *pflag.FlagSet) []string {
 // catalog itself and serves the Web UI in the foreground on a loopback
 // ephemeral port until ctx is cancelled or the process is interrupted, then
 // returns nil.
+//
+// With --pid it instead asks the running shared server with that process ID
+// for its Web UI URL, whatever the settings: it starts no server, and fails
+// when --pid is combined with any flag but --no-open and --ui-max-results.
 func RunBrowse(ctx context.Context, params RunParams, flags *pflag.FlagSet, binary identity.Binary) error {
+	if browseByPIDRequested(flags) {
+		return runBrowseByPID(ctx, params, flags)
+	}
 	settings, err := params.LoadSettings(flags)
 	if err != nil {
 		return fmt.Errorf("failed to load settings: %w", err)
@@ -95,6 +102,13 @@ func RunBrowse(ctx context.Context, params RunParams, flags *pflag.FlagSet, bina
 		UIMaxResults: settings.UI.MaxResults,
 		Logger:       logger,
 	})
+	return presentWebUI(logger, params, flags, ready, err)
+}
+
+// presentWebUI ends a browse that asked a shared server for its Web UI: it
+// fails with the server's log path when the request failed, and otherwise
+// prints the URL on stdout and opens the browser unless --no-open is set.
+func presentWebUI(logger *slog.Logger, params RunParams, flags *pflag.FlagSet, ready sharedserver.ReadyLine, err error) error {
 	if err != nil {
 		if ready.Log != "" {
 			return fmt.Errorf("failed to get the Web UI URL: %w (shared server log: %s)", err, ready.Log)

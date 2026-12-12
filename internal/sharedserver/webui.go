@@ -37,6 +37,8 @@ type webUI struct {
 	heartbeat func(viewerID string)
 	server    *http.Server
 	url       string
+	// maxResults is the ui.max_results the running UI was started with.
+	maxResults int
 	// failure is why the running UI stopped serving. The next request gets
 	// it, and the one after starts the UI again.
 	failure error
@@ -101,6 +103,7 @@ func (u *webUI) start(maxResults int) (string, error) {
 	}
 	u.server = &http.Server{Handler: hostguard.ForListener(listener.Addr(), handler), ReadHeaderTimeout: UIReadHeaderTimeout, IdleTimeout: UIIdleTimeout}
 	u.url = fmt.Sprintf("http://%s/ui/", listener.Addr())
+	u.maxResults = maxResults
 	go u.serve(u.server, listener)
 	u.logger.Info("Web UI started", "url", u.url, "max_results", maxResults)
 	return u.url, nil
@@ -120,7 +123,20 @@ func (u *webUI) serve(server *http.Server, listener net.Listener) {
 	_ = server.Close()
 	u.server = nil
 	u.url = ""
+	u.maxResults = 0
 	u.failure = fmt.Errorf("web UI stopped serving: %w", err)
+}
+
+// running returns the URL of the running Web UI and the max results it was
+// started with, or an empty URL when no Web UI is running. It never starts
+// one.
+func (u *webUI) running() (url string, maxResults int) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.closed {
+		return "", 0
+	}
+	return u.url, u.maxResults
 }
 
 // close stops the Web UI for good; later requests get no UI.

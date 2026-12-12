@@ -27,7 +27,8 @@ func TestSessionAcceptor_AConnectionCancelledByTheTimeTheBuildCompletesGetsNoRea
 		ep, err := endpoint.OpenEndpoint(filepath.Dir(socketPath))
 		require.NoError(t, err)
 		ctx, cancel := context.WithCancel(context.Background())
-		acceptor := startAccepting(ctx, slog.New(slog.DiscardHandler), listener, ep, testIdentity, time.Hour)
+		acceptor := newSessionAcceptor(ctx, slog.New(slog.DiscardHandler), listener, ep, testIdentity, time.Hour)
+		acceptor.start()
 
 		client, reader := dialRawAcceptorTestSocket(t, socketPath)
 		sendTestHello(t, client)
@@ -68,7 +69,8 @@ func TestSessionAcceptor_AnAcceptFailureDuringTheBuildCancelsTheBuildAndIsReturn
 			listener, socketPath := bindTestEndpoint(t)
 			ep, err := endpoint.OpenEndpoint(filepath.Dir(socketPath))
 			require.NoError(t, err)
-			acceptor := startAccepting(context.Background(), slog.New(slog.DiscardHandler), listener, ep, testIdentity, time.Hour)
+			acceptor := newSessionAcceptor(context.Background(), slog.New(slog.DiscardHandler), listener, ep, testIdentity, time.Hour)
+			acceptor.start()
 			buildCtx := acceptor.buildContext()
 
 			// An expired deadline makes AcceptUnix fail with a non-context error

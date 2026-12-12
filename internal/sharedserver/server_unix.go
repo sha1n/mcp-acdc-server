@@ -55,7 +55,9 @@ func Run(ctx context.Context, cfg Config) (err error) {
 
 	// The acceptor owns the listener from here: every return below waits for
 	// its stop sequence, which closes the listener.
-	sessions := startAccepting(ctx, logger, listener, ep, cfg.Identity, cfg.Linger)
+	sessions := newSessionAcceptor(ctx, logger, listener, ep, cfg.Identity, cfg.Linger)
+	sessions.setStatus(cfg.Status)
+	sessions.start()
 	server, cleanup, err := cfg.Build(sessions.buildContext(), logger)
 	if err != nil {
 		return sessions.abandon(err)
@@ -191,10 +193,13 @@ func bind(ep endpoint.Endpoint, identity string) (*net.UnixListener, error) {
 	return listener, nil
 }
 
-func attach(ctx context.Context, logger *slog.Logger, conn *net.UnixConn, server *mcp.Server, admit func(context.Context) bool, logPath string) {
+// attach lists the session in clients from its ready line until it ends.
+func attach(ctx context.Context, logger *slog.Logger, conn *net.UnixConn, server *mcp.Server, admit func(context.Context) bool, logPath string, clients *clientRegistry) {
 	defer func() { _ = conn.Close() }()
 	stopOnCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stopOnCancel()
+	// Read first: macOS no longer reports the PID of a peer that has closed.
+	proxyPID, _ := peerPID(conn)
 
 	session := NewSessionID()
 	sessionCtx := withSession(ctx, session)
@@ -213,6 +218,8 @@ func attach(ctx context.Context, logger *slog.Logger, conn *net.UnixConn, server
 		logger.ErrorContext(sessionCtx, "Failed to send ready line", "error", err)
 		return
 	}
+	client := clients.add(session, proxyPID)
+	defer clients.remove(client)
 	logger.InfoContext(sessionCtx, "Session attached")
 	defer logger.InfoContext(sessionCtx, "Session detached")
 
@@ -223,6 +230,7 @@ func attach(ctx context.Context, logger *slog.Logger, conn *net.UnixConn, server
 		logger.ErrorContext(sessionCtx, "Failed to connect session", "error", err)
 		return
 	}
+	clients.connected(client, serverSession)
 	if err := serverSession.Wait(); err != nil && !peerDisconnected(err) && ctx.Err() == nil {
 		logger.WarnContext(sessionCtx, "Session ended with an error", "error", err)
 	}

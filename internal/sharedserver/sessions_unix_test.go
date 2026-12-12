@@ -52,7 +52,8 @@ func TestSessionAcceptor_AWakeLosingToAnAttachKeepsAccepting(t *testing.T) {
 	ep, epErr := endpoint.OpenEndpoint(filepath.Dir(socketPath))
 	require.NoError(t, epErr)
 	ctx, cancel := context.WithCancel(context.Background())
-	acceptor := startAccepting(ctx, slog.New(slog.DiscardHandler), listener, ep, testIdentity, time.Hour)
+	acceptor := newSessionAcceptor(ctx, slog.New(slog.DiscardHandler), listener, ep, testIdentity, time.Hour)
+	acceptor.start()
 	done := make(chan error, 1)
 	go func() {
 		done <- acceptor.serve(mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1.0"}, nil), nil, "")

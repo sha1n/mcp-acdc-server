@@ -52,6 +52,7 @@ func Execute(version, build, programName string, args []string) error {
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 	app.RegisterFlags(rootCmd.Flags())
 	rootCmd.AddCommand(browseCommand(version, build))
+	rootCmd.AddCommand(listCommand())
 	rootCmd.SetArgs(args)
 
 	return rootCmd.Execute()
@@ -70,7 +71,10 @@ func browseCommand(version, build string) *cobra.Command {
 			"on 127.0.0.1 on an ephemeral port, prints its URL, and runs until interrupted. " +
 			"On Windows browse prints the URL and does not open a browser. " +
 			"The SSE and authentication flags of an MCP launch (--host, --port, --ui-enabled and the auth flags) " +
-			"are accepted and ignored.",
+			"are accepted and ignored. " +
+			"With --pid, browse instead opens the Web UI of the running shared server with that process ID " +
+			"(see acdc-mcp list), whatever settings it runs with: it never starts a shared server, and only " +
+			"--no-open and --ui-max-results may accompany --pid.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -80,6 +84,29 @@ func browseCommand(version, build string) *cobra.Command {
 		},
 	}
 	app.RegisterBrowseFlags(cmd.Flags())
+	return cmd
+}
+
+// listCommand takes no settings flags: it reads no settings and no content
+// directory, only the sockets of the per-user endpoint directory.
+func listCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List this user's shared servers and the clients on them",
+		Long: "List the shared servers this user is running and the clients (attached sessions) on them. " +
+			"--servers, --clients and --settings select the sections to list; with none of them, servers and " +
+			"clients are listed. What a selected section could not get from a server is listed under UNAVAILABLE. " +
+			"--format selects a table (the default) or json. On a terminal the table abbreviates IDs, times and " +
+			"paths to fit; --no-trunc prints them in full, as a table that is piped always does. " +
+			"Per-session servers (server mode session) and SSE servers are not listed. " +
+			"list is not available on Windows.",
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return app.RunList(cmd.Context(), app.DefaultListParams(), cmd.Flags())
+		},
+	}
+	app.RegisterListFlags(cmd.Flags())
 	return cmd
 }
 

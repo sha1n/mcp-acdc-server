@@ -201,7 +201,7 @@ change briefly holds two complete indexes at once.
 
 The `.env` keys are `ui.enabled` and `ui.max_results`. The UI shares the SSE server's host, port, and authentication. Under `--transport stdio`, `--ui-enabled` is ignored and the server logs a warning instead of failing. See [Web UI](web-ui.md) for routes, the API, and authentication behaviour.
 
-`acdc-mcp browse` takes the same settings as an MCP launch and prints the URL of a Web UI served by the [shared server](#server-mode) for their [server identity](#server-identity), starting the shared server and its UI on demand, and opens the browser on that URL; `--no-open` only prints it. A browser that cannot be opened is a warning on stderr, not a failure. An open page is a viewer that keeps the shared server alive: with no session attached, no page open and no `browse` pending, the shared server exits once its [linger](#detached-shared-server-process) runs out. That UI listens on `127.0.0.1` on an ephemeral port with no authentication; `--ui-enabled`, `--host`, `--port` and `auth.*` are ignored, and the `ui.max_results` of the `browse` that started the UI applies for the life of its shared server. Under the `session` server mode, and on Windows, `browse` instead builds the index itself, serves the UI on `127.0.0.1` on an ephemeral port, prints the URL, opens the browser unless `--no-open` is set (on Windows it only prints the URL and logs a warning that the browser was not opened), and runs until `SIGINT` or `SIGTERM`, then exits `0` (a later signal during that exit ends it at once, see [Lifecycle](#lifecycle)); it starts no shared server and writes no endpoint files, and exits `1` when the UI cannot bind or the index build fails. `browse` exits `1` under `--transport sse`. See [`acdc-mcp browse`](web-ui.md#acdc-mcp-browse).
+`acdc-mcp browse` takes the same settings as an MCP launch and prints the URL of a Web UI served by the [shared server](#server-mode) for their [server identity](#server-identity), starting the shared server and its UI on demand, and opens the browser on that URL; `--no-open` only prints it. A browser that cannot be opened is a warning on stderr, not a failure. An open page is a viewer that keeps the shared server alive: with no session attached, no page open and no `browse` pending, the shared server exits once its [linger](#detached-shared-server-process) runs out. That UI listens on `127.0.0.1` on an ephemeral port with no authentication; `--ui-enabled`, `--host`, `--port` and `auth.*` are ignored, and the `ui.max_results` of the `browse` that started the UI applies for the life of its shared server. Under the `session` server mode, and on Windows, `browse` instead builds the index itself, serves the UI on `127.0.0.1` on an ephemeral port, prints the URL, opens the browser unless `--no-open` is set (on Windows it only prints the URL and logs a warning that the browser was not opened), and runs until `SIGINT` or `SIGTERM`, then exits `0` (a later signal during that exit ends it at once, see [Lifecycle](#lifecycle)); it starts no shared server and writes no endpoint files, and exits `1` when the UI cannot bind or the index build fails. `browse` exits `1` under `--transport sse`. `browse --pid <PID>` instead opens the Web UI of the running shared server with that process ID and never starts one; see [By process ID](web-ui.md#by-process-id). See [`acdc-mcp browse`](web-ui.md#acdc-mcp-browse).
 
 ## Server Mode
 
@@ -293,6 +293,116 @@ There is no limit on successive recoveries. A connection lost while the session 
 
 A recovery fails when no shared server can be reached or started within the connect wait (or for any other reason that makes a first launch [fall back to a per-session server](#falling-back-to-a-per-session-server)), when the connection is lost again before the replay and the re-opened streams complete, or when the new shared server answers the replayed `initialize` with an error or with a different `protocolVersion` (both with the cause `protocol_version`). The session proxy then answers every held request with the `-32000` error, in the order received; an open listen stream gets no error, while a held listen request does. This answering has no time limit of its own, and stdin end of file does not cut it short: only a signal ending the session does. The session proxy writes no line of its own; the one error line on stderr is the command's `Error: failed to recover the shared server connection (<cause>): ...`, and the exit code is `1`. A session proxy never becomes a per-session server mid-session.
 
+### Listing Shared Servers
+
+`acdc-mcp list` shows the shared servers you are running and the clients on them. A **client** is one [attached session](../GLOSSARY.md): the session, the session proxy that carries it and the MCP host that launched that proxy.
+
+```bash
+acdc-mcp list [--servers] [--clients] [--settings] [--format table|json] [--no-trunc]
+```
+
+It reads the sockets in the per-user endpoint directory ([Files and directories](#files-and-directories)) and asks each one for its status. It loads no settings, reads no content directory, and changes nothing: it creates no file or directory, never opens a lock file, and deletes nothing, including sockets nobody answers. Asking a shared server for its status does not attach a session and does not hold off its linger, so listing never keeps a server alive, and a server that is still building its index answers at once.
+
+**What is listed.** Only shared servers of the current user, found in the endpoint directory this command resolves (on Linux that depends on `XDG_RUNTIME_DIR`, so a launch made with a different value is not found). Per-session servers (`--server-mode session`, every launch on Windows, and launches that fell back) and SSE servers register nowhere and are not listed. On Windows, `list` fails with `shared server is not supported on windows`.
+
+**Sections.** `--servers`, `--clients` and `--settings` each select a section. With none of them, servers and clients are listed; with any of them, exactly the selected ones. A fourth section, unavailable, is always present: it names each server from which a selected clients or settings section could not be obtained, so an empty clients section means no client only when the server is not listed there.
+
+| Flag | Effect |
+|------|--------|
+| `--servers` | List the shared servers |
+| `--clients` | List the clients (attached sessions) |
+| `--settings` | List the settings each shared server runs with |
+| `--format` | `table` (default, also when piped) or `json` |
+| `--no-trunc` | Print a table in full on a terminal, as a piped table always is |
+
+The selection decides the result; the format only decides how that result is written. A table and its JSON contain the same records, with the same fields, in the same order.
+
+**Server states.**
+
+| State | Meaning |
+|-------|---------|
+| `ready` | The shared server answered and serves sessions |
+| `building` | The shared server answered and is still building its catalog and index |
+| `no-status` | Something accepted the connection but gave no status in time: a shared server started by a version that predates `list`, or a process that is not responding. Its PID is known; its version, settings and clients are not |
+| `stale` | A socket file nobody listens on, left by a shared server that did not exit cleanly ([Logging, files and credentials](#logging-files-and-credentials)) |
+| `unreachable` | The socket could not be dialed for another reason |
+
+Newer versions may report other states.
+
+**Fields.**
+
+| Section | Table columns | JSON fields |
+|---------|---------------|-------------|
+| servers | `PID`, `STATE`, `CLIENTS`, `STARTED`, `VERSION`, `WEB UI`, `LIVE VIEWERS`, `LOG PATH`, `ID`, `CONTENT DIR` | `server_id`, `pid`, `state`, `version`, `started_at`, `client_count`, `viewers_live`, `ui_url`, `log_path`, `content_dir` |
+| clients | `SESSION`, `PROXY PID`, `MCP HOST`, `ATTACHED`, `SERVER PID`, `ID` | `server_id`, `server_pid`, `session_id`, `proxy_pid`, `host_name`, `host_version`, `attached_at` |
+| settings | `PID`, `ID`, `KEY`, `VALUE`, one row per setting | `server_id`, `pid`, `values` (an object keyed by setting) |
+| unavailable | `PID`, `ID`, `SECTION`, `REASON` | `server_id`, `pid`, `section`, `reason` |
+
+- `pid` and `server_pid` are the process ID of the shared server, the value [`browse --pid`](web-ui.md#by-process-id) takes. It is read from the socket by the operating system, not reported by the server, so it is also known for a `no-status` server. A `stale` or `unreachable` server has none.
+- `server_id` is the [server identity](#server-identity), which also names the server's socket, lock and log files.
+- `session_id` is the session ID in the shared server's log and in the [session proxy's stderr](#session-proxy-stderr). `proxy_pid` is the process ID of the session proxy. `host_name` and `host_version` are what the MCP host said about itself when it initialized the session, and are unknown before that. One client is one session, not one distinct MCP host: a host that opens two sessions is two clients.
+- `ui_url` is set while the server's Web UI runs. `viewers_live` tells whether a [viewer](web-ui.md#acdc-mcp-browse) is holding off the linger.
+- `content_dir` is the resolved absolute path, as the server identity uses it.
+- `reason` is `no_status`, `stale` or `unreachable` for a server in that state, and `not_reported` for a server that answered without that section.
+
+**Settings reported.** `content_dir`, `uri_scheme`, `cross_ref`, every `search.*` setting and `shared_server.linger`, with the values that server runs with, plus `ui.max_results` while its Web UI runs. Authentication settings are never sent by a shared server or printed, and `transport`, `host`, `port`, `ui.enabled`, `server_mode` and `shared_server.connect_wait` are not reported because a shared server does not act on them.
+
+**Order.** Servers are ordered by content directory, then by identity, with servers whose content directory is unknown last. Clients follow the order of their servers, then attach time, then session ID. Settings and unavailable entries follow the order of their servers.
+
+**Table.** Each section is a title line, a header row and one row per record, with an empty line between sections; an empty section still prints its title and header. An unknown value is `-`. Non-printable characters in values are escaped. The table has no colour. When stdout is a terminal, the table abbreviates: `ID` is the first 12 characters of the identity (more when two listed identities share them), `STARTED` and `ATTACHED` are ages such as `3m ago`, the home directory is written `~`, and `CONTENT DIR` is cut on the left, marked with `…`, when a row is wider than the terminal. When stdout is not a terminal, or with `--no-trunc`, identities and paths are complete and times are UTC RFC 3339 timestamps.
+
+```text
+SERVERS
+PID    STATE  CLIENTS  STARTED  VERSION  WEB UI  LIVE VIEWERS  LOG PATH                           ID            CONTENT DIR
+82843  ready  1        2m ago   v0.11.0  -       no            ~/Library/Logs/acdc-mcp/5ce1….log  5ce1e19aa479  ~/code/content
+
+CLIENTS
+SESSION   PROXY PID  MCP HOST         ATTACHED  SERVER PID  ID
+987bf31c  82840      claude-code 2.1  2m ago    82843       5ce1e19aa479
+
+UNAVAILABLE
+PID  ID  SECTION  REASON
+```
+
+(The log path is shortened here for the page; `list` prints it whole.)
+
+**JSON.** One object with the keys `servers`, `clients`, `settings` and `unavailable`, in that order. The key of a section that is not selected is absent; a selected section with no record is `[]`; `unavailable` is always present. An unknown value is `null`, identities are complete and times are UTC RFC 3339 timestamps. Setting values keep their types; durations are strings such as `30s`. Later versions may add fields, sections, states and reasons, and will not rename or remove the ones listed here.
+
+```json
+{
+  "servers": [
+    {
+      "server_id": "5ce1e19aa4791575fb2e6082eb92f873",
+      "pid": 82843,
+      "state": "ready",
+      "version": "v0.11.0",
+      "started_at": "2026-12-12T08:41:12Z",
+      "client_count": 1,
+      "viewers_live": false,
+      "ui_url": null,
+      "log_path": "/Users/me/Library/Logs/acdc-mcp/5ce1e19aa4791575fb2e6082eb92f873.log",
+      "content_dir": "/Users/me/code/content"
+    }
+  ],
+  "clients": [
+    {
+      "server_id": "5ce1e19aa4791575fb2e6082eb92f873",
+      "server_pid": 82843,
+      "session_id": "987bf31c",
+      "proxy_pid": 82840,
+      "host_name": "claude-code",
+      "host_version": "2.1",
+      "attached_at": "2026-12-12T08:41:12Z"
+    }
+  ],
+  "unavailable": []
+}
+```
+
+**Exit status.** `0` whenever the scan completed, whatever it found: no endpoint directory, no server, and `stale`, `no-status` or `unreachable` servers are all results, not failures. `1` with `Error: ...` on stderr for an unknown `--format`, an endpoint directory that cannot be resolved, is not owned by you or does not have mode `0700`, a platform without shared servers, or a failed write. Stdout carries only the result.
+
+**Shared servers started by an older version.** A shared server started by a version without `list` does not know the status request. It is listed as `no-status`, and each `list` adds one `Refused shared server connection without a valid hello line` warning to its log; so does each `browse --pid` to the log of every such server it checks. Those servers serve their sessions unaffected. Once they have exited and been restarted by the current version, the warnings stop.
+
 ### Disclosures
 
 #### Detached shared server process
@@ -373,7 +483,7 @@ Every limitation below comes from sharing or proxying and is avoided by [opting 
 - A lost lock and lock I/O errors are not logged; the session proxy sees only a failed attempt to reach a shared server.
 - An existing log directory is used with whatever mode it has, a FIFO at `<id>.log` blocks the log open while the shared server holds its lock, and symbolic links among the log directory's ancestors are followed. Likewise for the endpoint directory, the replacement of an ancestor directory and setuid, setgid and sticky bits are not checked.
 - Under `search.in_memory=false`, a shared server that crashes or is ended by SIGTERM or SIGINT leaves its `acdc_search_*` directory in the system temp directory, one per occurrence; nothing cleans these up, and they are left to the operating system's temp cleaner.
-- A shared server that is killed with SIGKILL, crashes, or is ended at once by a second SIGTERM or SIGINT may leave its `<id>.sock` in the endpoint directory. It is harmless: the next shared server with that identity replaces it, and a socket whose identity does not recur is never dialed. Such a socket may be deleted while no `acdc-mcp` process runs.
+- A shared server that is killed with SIGKILL, crashes, or is ended at once by a second SIGTERM or SIGINT may leave its `<id>.sock` in the endpoint directory. It is harmless: the next shared server with that identity replaces it, and a socket whose identity does not recur is dialed only by [`acdc-mcp list`](#listing-shared-servers) and `browse --pid`, which report it as `stale` or pass over it. Nothing removes it. Such a socket may be deleted while no `acdc-mcp` process runs.
 - Credentials passed through the environment (for example `ACDC_MCP_AUTH_*`) remain in the shared server's environment until it exits, including the linger.
 
 #### Web UI from `browse`

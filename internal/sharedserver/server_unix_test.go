@@ -29,7 +29,9 @@ func TestServe_AcceptFailureClosesListenerAndIdleSessions(t *testing.T) {
 	require.NoError(t, epErr)
 	done := make(chan error, 1)
 	go func() {
-		done <- startAccepting(context.Background(), slog.New(slog.DiscardHandler), listener, ep, testIdentity, time.Hour).serve(server, nil, "")
+		acceptor := newSessionAcceptor(context.Background(), slog.New(slog.DiscardHandler), listener, ep, testIdentity, time.Hour)
+		acceptor.start()
+		done <- acceptor.serve(server, nil, "")
 	}()
 
 	client, err := net.Dial("unix", socketPath)
@@ -71,7 +73,9 @@ func TestServe_ContextCancellationReturnsNil(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- startAccepting(ctx, slog.New(slog.DiscardHandler), listener, ep, testIdentity, time.Hour).serve(mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1.0"}, nil), nil, "")
+		acceptor := newSessionAcceptor(ctx, slog.New(slog.DiscardHandler), listener, ep, testIdentity, time.Hour)
+		acceptor.start()
+		done <- acceptor.serve(mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1.0"}, nil), nil, "")
 	}()
 	cancel()
 
