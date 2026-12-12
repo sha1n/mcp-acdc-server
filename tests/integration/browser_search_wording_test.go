@@ -47,8 +47,8 @@ func TestBrowser_ResultCountWording(t *testing.T) {
 		want  string
 	}{
 		{name: "below the limit", query: url.Values{"q": {"orbit"}}, want: "3 results for orbit"},
-		{name: "reaches the limit", query: url.Values{"q": {"orbit"}, "limit": {"3"}}, want: "Showing 3 results for orbit"},
-		{name: "reaches a limit of one", query: url.Values{"q": {"orbit"}, "limit": {"1"}}, want: "Showing 1 result for orbit"},
+		{name: "all matches fill the limit", query: url.Values{"q": {"orbit"}, "limit": {"3"}}, want: "3 results for orbit"},
+		{name: "more matches than a limit of one", query: url.Values{"q": {"orbit"}, "limit": {"1"}}, want: "Showing 1 of 3 results for orbit"},
 		{name: "single result below the limit", query: url.Values{"q": {"zephyr"}}, want: "1 result for zephyr"},
 	}
 	for _, tc := range cases {
@@ -60,6 +60,23 @@ func TestBrowser_ResultCountWording(t *testing.T) {
 			assert.Equal(t, tc.want, s.textOf(`#searchStatus`))
 		})
 	}
+}
+
+func TestBrowser_ResultCountWordingWithMoreMatchesThanShown(t *testing.T) {
+	results := make([]string, 20)
+	for i := range results {
+		results[i] = fmt.Sprintf(`{"chunk_id":"c%[1]d","source_uri":"acdc://doc%[1]d","chunk_uri":"acdc://doc%[1]d#c%[1]d",`+
+			`"title":"Doc %[1]d","path":"doc%[1]d.md","heading_path":["Doc %[1]d"],"labels":[],"start_line":1,"end_line":2,`+
+			`"score":0.5,"document_url":"/ui/doc?uri=acdc%%3A%%2F%%2Fdoc%[1]d","snippet":"orbit","content":"orbit","content_html":"<p>orbit</p>"}`, i)
+	}
+	s := startBrowserSession(t)
+	s.openSearchPage()
+	s.answerRequests("*/api/v1/search*", 200,
+		`{"query":"orbit","labels":[],"limit":20,"total":143,"results":[`+strings.Join(results, ",")+`]}`)
+	s.typeQuery("orbit")
+	s.waitForResultCount(20)
+
+	assert.Equal(t, "Showing 20 of 143 results for orbit", s.textOf(`#searchStatus`))
 }
 
 func TestBrowser_LimitOptionsUseSingularForOne(t *testing.T) {

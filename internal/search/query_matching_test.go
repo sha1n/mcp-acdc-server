@@ -39,11 +39,13 @@ func searchEntryPoints() []searchEntryPoint {
 			return resultIDs(results), err
 		}},
 		{"LabelledSearch", func(ctx context.Context, service *Service, query string) ([]string, error) {
-			results, err := service.LabelledSearch(ctx, query, nil, 10)
+			resultsPage, err := service.LabelledSearch(ctx, query, nil, 10)
+			results := resultsPage.Hits
 			return labelledIDs(results), err
 		}},
 		{"LabelledSearch with labels", func(ctx context.Context, service *Service, query string) ([]string, error) {
-			results, err := service.LabelledSearch(ctx, query, []string{"guide"}, 10)
+			resultsPage, err := service.LabelledSearch(ctx, query, []string{"guide"}, 10)
+			results := resultsPage.Hits
 			return labelledIDs(results), err
 		}},
 	}
@@ -137,7 +139,8 @@ func TestSearch_StemmingStillMatches(t *testing.T) {
 func TestSearch_LabelOnlySearchIgnoresBlankQuery(t *testing.T) {
 	service := longQueryService(t)
 	for _, query := range []string{"", "   "} {
-		results, err := service.LabelledSearch(context.Background(), query, []string{"guide"}, 10)
+		resultsPage, err := service.LabelledSearch(context.Background(), query, []string{"guide"}, 10)
+		results := resultsPage.Hits
 		require.NoError(t, err)
 		require.Len(t, results, 1)
 	}

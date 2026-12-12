@@ -66,7 +66,8 @@ func TestLabelledSearch_SnippetMarksExactPhraseAsOneSpan(t *testing.T) {
 	service := phraseService(t, testSettings(), chunk)
 
 	for _, labels := range [][]string{nil, {"guide"}} {
-		results, err := service.LabelledSearch(context.Background(), `"node js"`, labels, 10)
+		resultsPage, err := service.LabelledSearch(context.Background(), `"node js"`, labels, 10)
+		results := resultsPage.Hits
 		require.NoError(t, err)
 		require.Len(t, results, 1)
 		spans := results[0].Snippet

@@ -32,7 +32,8 @@ func plainIndexEntryPoints() map[string]searchFunc {
 			return hits
 		},
 		"LabelledSearch": func(t *testing.T, service *Service, query string) []plainIndexHit {
-			results, err := service.LabelledSearch(context.Background(), query, nil, 10)
+			resultsPage, err := service.LabelledSearch(context.Background(), query, nil, 10)
+			results := resultsPage.Hits
 			require.NoError(t, err)
 			hits := make([]plainIndexHit, 0, len(results))
 			for _, r := range results {

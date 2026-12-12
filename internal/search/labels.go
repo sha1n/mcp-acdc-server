@@ -67,6 +67,14 @@ type LabelledResult struct {
 	Content     string
 }
 
+// LabelledResults is one page of a labelled search.
+type LabelledResults struct {
+	Hits []LabelledResult
+	// Total counts every chunk matching the query and labels, regardless of
+	// the limit that bounds Hits.
+	Total int
+}
+
 // LabelCount is the number of indexed chunks carrying a label.
 type LabelCount struct {
 	Name  string
@@ -76,14 +84,15 @@ type LabelCount struct {
 // LabelledSearch runs a text query narrowed to chunks carrying every label.
 // With label filters and no query it returns the matching chunks in document
 // order, unranked.
-func (s *Service) LabelledSearch(ctx context.Context, queryStr string, labels []string, limit int) ([]LabelledResult, error) {
+func (s *Service) LabelledSearch(ctx context.Context, queryStr string, labels []string, limit int) (LabelledResults, error) {
+	empty := LabelledResults{Hits: []LabelledResult{}}
 	parsed, err := validateAndParseQuery(ctx, queryStr)
 	if err != nil {
-		return nil, err
+		return LabelledResults{}, err
 	}
 	labels = domain.Labels(labels, nil)
 	if parsed.blank() && len(labels) == 0 {
-		return unlessDone(ctx, []LabelledResult{})
+		return unlessDone(ctx, empty)
 	}
 
 	s.mu.RLock()
@@ -91,27 +100,30 @@ func (s *Service) LabelledSearch(ctx context.Context, queryStr string, labels []
 
 	// The context may have ended while waiting behind an index rebuild.
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return LabelledResults{}, err
 	}
 	if s.index == nil {
-		return []LabelledResult{}, nil
+		return empty, nil
 	}
 
 	expansions, err := s.expandPhrases(ctx, parsed)
 	if err := backendError(ctx, "labelled search failed", err); err != nil {
-		return nil, err
+		return LabelledResults{}, err
 	}
 	request := s.labelledSearchRequest(parsed, expansions, labels)
 	request.Size = s.resultLimit(limit)
 	searchResult, err := s.index.SearchInContext(ctx, request)
 	if err := backendError(ctx, "labelled search failed", err); err != nil {
-		return nil, err
+		return LabelledResults{}, err
 	}
 
 	scored := !parsed.blank()
-	results := make([]LabelledResult, 0, len(searchResult.Hits))
+	results := LabelledResults{
+		Hits:  make([]LabelledResult, 0, len(searchResult.Hits)),
+		Total: int(searchResult.Total),
+	}
 	for _, hit := range searchResult.Hits {
-		results = append(results, labelledResult(hit, expansions[domain.FieldContentExact], scored))
+		results.Hits = append(results.Hits, labelledResult(hit, expansions[domain.FieldContentExact], scored))
 	}
 	return unlessDone(ctx, results)
 }

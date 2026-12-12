@@ -305,10 +305,10 @@ func newCancellationIgnoringBackend(t *testing.T) *cancellationIgnoringBackend {
 	return b
 }
 
-func (b *cancellationIgnoringBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
+func (b *cancellationIgnoringBackend) LabelledSearch(context.Context, string, []string, int) (search.LabelledResults, webui.DocumentSnapshot, error) {
 	b.once.Do(func() { close(b.entered) })
 	<-b.release
-	return nil, nil, nil
+	return search.LabelledResults{}, nil, nil
 }
 
 type recordingHandler struct {

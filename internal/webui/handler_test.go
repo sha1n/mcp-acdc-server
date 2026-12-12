@@ -52,13 +52,13 @@ type fakeBackend struct {
 	reader webui.DocumentReader
 }
 
-func (b *fakeBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
+func (b *fakeBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) (search.LabelledResults, webui.DocumentSnapshot, error) {
 	b.contexts = append(b.contexts, ctx)
 	b.searchCalls = append(b.searchCalls, searchCall{query: query, labels: labels, limit: limit})
 	if b.searchErr != nil || b.reader == nil {
-		return b.results, nil, b.searchErr
+		return search.LabelledResults{Hits: b.results, Total: len(b.results)}, nil, b.searchErr
 	}
-	return b.results, b.reader.Snapshot(ctx), nil
+	return search.LabelledResults{Hits: b.results, Total: len(b.results)}, b.reader.Snapshot(ctx), nil
 }
 
 func (b *fakeBackend) Labels(ctx context.Context, prefix string, limit int) ([]search.LabelCount, error) {

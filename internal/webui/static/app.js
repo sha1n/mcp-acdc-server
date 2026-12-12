@@ -464,7 +464,8 @@
       return;
     }
     const noun = response.total === 1 ? "result" : "results";
-    const count = `${response.total >= response.limit ? "Showing " : ""}${response.total} ${noun}`;
+    const shown = response.results.length;
+    const count = `${response.total > shown ? `Showing ${shown} of ` : ""}${response.total} ${noun}`;
     setStatus("results", el("p", { className: "status-summary" }, [
       el("strong", { text: count }), ...describeCriteria(response),
     ]));

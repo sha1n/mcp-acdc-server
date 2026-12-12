@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func (s *hookedSearcher) LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, error) {
+func (s *hookedSearcher) LabelledSearch(ctx context.Context, query string, labels []string, limit int) (search.LabelledResults, error) {
 	if hook := s.beforeLabelledSearch.Swap(nil); hook != nil {
 		(*hook)()
 	}

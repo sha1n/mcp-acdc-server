@@ -51,7 +51,8 @@ func TestSearch_QueryOverSizeLimitIsRejected(t *testing.T) {
 			require.Nil(t, results)
 
 			for _, labels := range [][]string{nil, {"guides"}} {
-				labelled, err := service.LabelledSearch(ctx, query, labels, 10)
+				labelledPage, err := service.LabelledSearch(ctx, query, labels, 10)
+				labelled := labelledPage.Hits
 				requireQueryTooLong(t, err)
 				require.Nil(t, labelled, "labels %v", labels)
 			}
@@ -68,7 +69,8 @@ func TestSearch_CJKQueryAtSizeLimitIsAccepted(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, results, "the query is searched, not truncated to nothing")
 
-	labelled, err := service.LabelledSearch(ctx, query, nil, 10)
+	labelledPage, err := service.LabelledSearch(ctx, query, nil, 10)
+	labelled := labelledPage.Hits
 	require.NoError(t, err)
 	require.NotEmpty(t, labelled)
 
