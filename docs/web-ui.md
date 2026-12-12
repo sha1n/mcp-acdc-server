@@ -53,6 +53,23 @@ acdc-mcp browse --content-dir ./content --no-open
 - **Lifetime.** A `browse` connection is not an attached session, but while it waits for its reply it holds off the [linger](configuration.md#detached-shared-server-process) like one, and once the URL is returned it is closed and, if the shared server is otherwise idle (no attached session and no live viewer), the linger restarts, as when the last session detaches. So even a cold start whose build outlasts the linger leaves the page it opened a whole linger to send its first heartbeat. Every open page is a [viewer](../GLOSSARY.md): it sends a [heartbeat](#post-apiv1viewersheartbeat) when it loads and about every 30 seconds after, and stays live for 2 minutes after its last one. The linger counts down only while the shared server has no attached session and no live viewer, and restarts from when the last of them goes away, so a page that `browse` opened keeps working for as long as it stays open, even with no session attached. The UI ends with its shared server, so once every page is closed (and has stopped being live) and no session is attached, the shared server exits when the linger runs out, and the URL changes whenever the shared server is replaced. The shared server's log records `Web UI started` with the URL.
 - **Ignored settings.** `--ui-enabled`, `--host`, `--port` and the authentication settings (`auth.*`) are accepted and ignored, are not listed in `acdc-mcp browse --help`, and are not passed to a shared server that `browse` starts. `--transport` accepts only `stdio`; set it to use `browse` where `ACDC_MCP_TRANSPORT` or the config file selects `sse`.
 
+### By process ID
+
+`acdc-mcp browse --pid <PID>` opens the Web UI of a shared server that is already running, chosen by its process ID as [`acdc-mcp list`](configuration.md#listing-shared-servers) prints it in the `PID` column. You do not need to repeat the settings that server was launched with.
+
+```bash
+acdc-mcp list --servers
+acdc-mcp browse --pid 82843
+acdc-mcp browse --pid 82843 --no-open
+```
+
+- **It never starts anything.** It does not start a shared server and never serves the UI in the foreground, under any server mode. A PID that is not a running shared server of yours fails with `no running shared server of this user has PID <PID>` and exit code `1`. On Windows it fails with `shared server is not supported on windows`.
+- **Flags.** Only `--no-open` and `--ui-max-results` may accompany `--pid`. Any other flag fails with an error naming it, for example `--pid cannot be combined with --content-dir`. Settings from the environment and the config file are ignored, except `ui.max_results`; the content directory is not read.
+- **`ui.max_results`.** Resolved as usual (flag, environment, config file, default `20`) and validated on every call. It applies only when this request starts the server's Web UI; a UI that already runs keeps its value.
+- **Waiting.** A shared server that is still building its index answers when the build is done; there is no time limit, and Ctrl+C ends the wait.
+- **How the server is found.** `browse` connects to each socket in the endpoint directory and asks the operating system for the process ID on the other end, then sends its request on that same connection. So it also works for a shared server that `list` shows as `no-status` because an older version started it, as long as that version has `browse`. Each such older server that is checked on the way logs one `Refused shared server connection without a valid hello line` warning.
+- The URL, the lifetime of the UI and the absence of authentication are as described above.
+
 ### Without a shared server
 
 When the effective server mode is `session` (`--server-mode session`, or any launch on Windows), there is no shared server to serve the UI, so `browse` serves it itself in the foreground. It builds the index, serves the UI on `127.0.0.1` on an ephemeral port, prints the URL on stdout and opens the browser on it unless `--no-open` is set, as above (on Windows it only prints the URL). It then runs until it gets `SIGINT` (Ctrl+C) or `SIGTERM`, and exits `0`; a second `SIGINT` or `SIGTERM` during that exit ends it at once with exit code `130` or `143` respectively (see [Lifecycle](configuration.md#lifecycle)). The URL stops working when it exits. The listener, `ui.max_results` and ignored settings are as above. It starts no shared server and writes no endpoint files, and pages open on it are not tied to any MCP session.
@@ -67,7 +84,8 @@ A requested UI is a required UI. `browse` prints `Error: ...` and exits `1`, and
 - the UI cannot bind; on a shared server, other attached sessions are unaffected, and the next `browse` tries again;
 - no shared server can be reached or started within the connect wait (shared server mode only);
 - the index build fails;
-- `--transport sse` is set.
+- `--transport sse` is set;
+- `--pid` names no running shared server of yours, or is combined with a flag other than `--no-open` and `--ui-max-results`.
 
 > [!CAUTION]
 > The UI started by `browse` binds loopback and rejects non-loopback `Host` authorities ([Host check](#host-check)). It is not authenticated; other users on the same machine can read the content through it while it runs.
