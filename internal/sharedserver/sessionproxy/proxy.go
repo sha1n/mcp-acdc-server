@@ -90,8 +90,11 @@ func sessionResult(ctx context.Context, err error) error {
 
 // eofWriteLimit bounds delivering the lines read before host stdin ended: a
 // shared server that stopped reading must not hold the exit beyond the 500 ms
-// of spec sections 5.6 and 6.5.
-const eofWriteLimit = 200 * time.Millisecond
+// of spec sections 5.6 and 6.5. The line in progress at EOF can be one the host
+// wrote in a single call of several MiB, and a loaded runner takes far longer
+// than 200 ms to drain it, so the limit leaves the exit inside that 500 ms
+// budget while still giving a slow server room to take the line (issue #314).
+const eofWriteLimit = 400 * time.Millisecond
 
 // finishInput delivers every line read before host stdin ended, as a
 // per-session server reads up to EOF; only a write the shared server does not
