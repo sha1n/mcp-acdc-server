@@ -323,7 +323,7 @@ The selection decides the result; the format only decides how that result is wri
 |-------|---------|
 | `ready` | The shared server answered and serves sessions |
 | `building` | The shared server answered and is still building its catalog and index |
-| `no-status` | Something accepted the connection but gave no status in time: a shared server started by a version that predates `list`, or a process that is not responding. Its PID is known; its version, settings and clients are not |
+| `no-status` | Something accepted the connection but gave no status in time: a shared server started by a version that predates `list`, or a process that is not responding. Its PID is known, and its start time and content directory are read from its process where possible; its version, settings and clients are not |
 | `stale` | A socket file nobody listens on, left by a shared server that did not exit cleanly ([Logging, files and credentials](#logging-files-and-credentials)) |
 | `unreachable` | The socket could not be dialed for another reason |
 
@@ -342,7 +342,9 @@ Newer versions may report other states.
 - `server_id` is the [server identity](#server-identity), which also names the server's socket, lock and log files.
 - `session_id` is the session ID in the shared server's log and in the [session proxy's stderr](#session-proxy-stderr). `proxy_pid` is the process ID of the session proxy. `host_name` and `host_version` are what the MCP host said about itself when it initialized the session, and are unknown before that. One client is one session, not one distinct MCP host: a host that opens two sessions is two clients.
 - `ui_url` is set while the server's Web UI runs. `viewers_live` tells whether a [viewer](web-ui.md#acdc-mcp-browse) is holding off the linger.
-- `content_dir` is the resolved absolute path, as the server identity uses it.
+- `started_at` and `content_dir` come from the server's status when it gave a valid one, and are unknown when that status leaves them out. A reported `content_dir` is the resolved absolute path, as the server identity uses it.
+- When a live server gives no valid status, which `list` shows as `no-status`, `started_at` and `content_dir` are read from the operating system for the process behind its PID instead. `started_at` is that process's start time, on macOS and Linux. `content_dir` is the value of the last `--content-dir` argument the process was started with, as it was given and only when it is an absolute path, not resolved; a relative value, or a content directory set through `ACDC_MCP_CONTENT_DIR` or a configuration file, stays unknown. Either is unknown when the operating system does not tell.
+- A `stale` or `unreachable` server has neither.
 - `reason` is `no_status`, `stale` or `unreachable` for a server in that state, and `not_reported` for a server that answered without that section.
 
 **Settings reported.** `content_dir`, `uri_scheme`, `cross_ref`, every `search.*` setting and `shared_server.linger`, with the values that server runs with, plus `ui.max_results` while its Web UI runs. Authentication settings are never sent by a shared server or printed, and `transport`, `host`, `port`, `ui.enabled`, `server_mode` and `shared_server.connect_wait` are not reported because a shared server does not act on them.
@@ -401,7 +403,7 @@ PID  ID  SECTION  REASON
 
 **Exit status.** `0` whenever the scan completed, whatever it found: no endpoint directory, no server, and `stale`, `no-status` or `unreachable` servers are all results, not failures. `1` with `Error: ...` on stderr for an unknown `--format`, an endpoint directory that cannot be resolved, is not owned by you or does not have mode `0700`, a platform without shared servers, or a failed write. Stdout carries only the result.
 
-**Shared servers started by an older version.** A shared server started by a version without `list` does not know the status request. It is listed as `no-status`, and each `list` adds one `Refused shared server connection without a valid hello line` warning to its log; so does each `browse --pid` to the log of every such server it checks. Those servers serve their sessions unaffected. Once they have exited and been restarted by the current version, the warnings stop.
+**Shared servers started by an older version.** A shared server started by a version without `list` does not know the status request. It is listed as `no-status`, with its PID and, where its process tells, its start time and content directory. Each `list` adds one `Refused shared server connection without a valid hello line` warning to its log; so does each `browse --pid` to the log of every such server it checks. Those servers serve their sessions unaffected. Once they have exited and been restarted by the current version, the warnings stop.
 
 ### Disclosures
 

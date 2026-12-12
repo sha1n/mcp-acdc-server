@@ -187,6 +187,10 @@ func serverOf(probe sharedserver.Probe) Server {
 	server := Server{ID: probe.Identity, PID: probe.PID, State: probe.State}
 	status := probe.Status
 	if status == nil {
+		if !probe.ProcessStartedAt.IsZero() {
+			server.StartedAt = utc(&probe.ProcessStartedAt)
+		}
+		server.ContentDir = probe.ProcessContentDir
 		return server
 	}
 	server.Version = status.Version

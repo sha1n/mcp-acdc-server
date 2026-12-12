@@ -1,6 +1,9 @@
 package sharedserver
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // Probe states. A probe that received a status line carries that line's own
 // state instead, which is ProbeReady, ProbeBuilding or a state a newer shared
@@ -26,6 +29,13 @@ type Probe struct {
 	// socket, never one the server claims. It is 0 when unknown, which it
 	// always is for ProbeStale and ProbeUnreachable.
 	PID int
+	// ProcessStartedAt is the start time the OS reports for the process
+	// PID, zero when unknown.
+	ProcessStartedAt time.Time
+	// ProcessContentDir is the absolute content directory named by the
+	// --content-dir flag in the arguments of the process PID, empty when
+	// unknown.
+	ProcessContentDir string
 	// Status is non-nil only when a valid status line for Identity was
 	// received.
 	Status *StatusLine

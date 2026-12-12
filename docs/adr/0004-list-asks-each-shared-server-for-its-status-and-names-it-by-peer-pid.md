@@ -20,7 +20,7 @@ The status line is a contract between binaries of different versions. It is one 
 
 ## Consequences
 
-- A shared server started by a binary that predates the status hello refuses it. `list` shows it with its PID and the state `no-status`, cannot list its clients or settings, and says so in its `unavailable` section. Each such probe writes one `Refused shared server connection without a valid hello line` warning to that server's log, because that server warns about any connection without a valid hello.
+- A shared server started by a binary that predates the status hello refuses it. `list` shows it with its PID and the state `no-status`, cannot list its clients or settings, and says so in its `unavailable` section. Each such probe writes one `Refused shared server connection without a valid hello line` warning to that server's log, because that server warns about any connection without a valid hello. Amended by ADR-0005: `list` also shows the start time and content dir of a `no-status` server, when available, read from its process.
 - A connection that closes before sending any hello byte is logged at Debug, not Warn, from this version on: that is what a `browse --pid` lookup does to every server whose PID does not match.
 - The peer PID must be read right after connecting and before anything is written. macOS no longer reports it once the peer has closed, and an older server closes as soon as it has refused the hello.
 - A platform without a peer PID lookup would list servers without a PID and could not browse by PID. Shared servers exist only on macOS and Linux today, which both have one.
