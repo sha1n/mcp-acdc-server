@@ -37,12 +37,12 @@ type textRange struct {
 // snippetSpans cuts the plain-text projection of a chunk's markdown around
 // its densest run of content-field hits. The content field indexes that same
 // projection, so its term locations are offsets into the projection's text and
-// follow its analyzer (stemming) exactly. The exact content field
-// indexes the same projection too; each occurrence of a whole phrase in it
-// becomes one hit, including the punctuation between its words. Without hits
-// it shows the start of the projection, or the title when the projection is
-// blank.
-func snippetSpans(locations search.FieldTermLocationMap, phrases [][]string, markdown, title string) []SnippetSpan {
+// follow its analyzer (stemming) exactly. The exact content field indexes
+// the same projection too; each occurrence of a whole phrase in it becomes one
+// hit, including the punctuation between its words and the whole word its last
+// word expanded to. Without hits it shows the start of the projection, or the
+// title when the projection is blank.
+func snippetSpans(locations search.FieldTermLocationMap, phrases []exactPhrase, markdown, title string) []SnippetSpan {
 	plain := content.ProjectPlainText(markdown)
 	if strings.TrimSpace(plain.Text) == "" {
 		return formatSnippet(content.PlainText{Text: title}, nil)
@@ -69,14 +69,15 @@ func arrayKey(arrayPositions search.ArrayPositions) string {
 
 // phraseOccurrences returns the range of every occurrence of a whole phrase
 // among the exact field's term locations: its words at consecutive positions
-// of one field value. Occurrences may overlap, and unlike term hits they are
-// kept inside a prose URL, since the phrase is marked wherever it occurs.
-func phraseOccurrences(plain content.PlainText, terms search.TermLocationMap, phrases [][]string) []textRange {
+// of one field value, the last matching its expansion (see phraseEnds).
+// Occurrences may overlap, and unlike term hits they are kept inside a prose
+// URL, since the phrase is marked wherever it occurs.
+func phraseOccurrences(plain content.PlainText, terms search.TermLocationMap, phrases []exactPhrase) []textRange {
 	var occurrences []textRange
-	for _, words := range phrases {
-		tokens, ends := phraseEnds(words, terms)
+	for _, phrase := range phrases {
+		tokens, ends := phraseEnds(phrase, terms)
 		for _, end := range ends {
-			first, last := tokens[end-len(words)+1].loc, tokens[end].loc
+			first, last := tokens[end-len(phrase.terms)+1].loc, tokens[end].loc
 			if inText(plain, int(first.Start), int(last.End)) {
 				occurrences = append(occurrences, textRange{start: int(first.Start), end: int(last.End), phrase: true})
 			}

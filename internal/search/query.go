@@ -72,6 +72,22 @@ func (p parsedQuery) blank() bool {
 // with its repetitions rather than with its distinct content.
 const maxRepeatedClauses = 8
 
+// maxQueryPrefixExpansion bounds the terms the last words of a query's exact
+// phrases expand to in one field, all phrase clauses together. Every expanded
+// term costs a searcher over its postings in each clause, so a per-phrase
+// bound alone lets a long query of many phrases multiply its cost by
+// maxPrefixExpansion. A query of up to maxRepeatedClauses phrase clauses
+// keeps the full per-phrase bound.
+const maxQueryPrefixExpansion = maxRepeatedClauses * maxPrefixExpansion
+
+// prefixExpansionLimit is the number of terms each last word of a query with
+// clauses phrase clauses expands to at most: an equal share of
+// maxQueryPrefixExpansion, no more than maxPrefixExpansion and at least one,
+// so every phrase can still match its first term in dictionary order.
+func prefixExpansionLimit(clauses int) int {
+	return min(maxPrefixExpansion, max(1, maxQueryPrefixExpansion/max(clauses, 1)))
+}
+
 // searchableAnalyzerName is the analyzer of every searchable field. Unquoted
 // query text is analysed with it once and shared by the fields' clauses.
 const searchableAnalyzerName = "en"
@@ -171,10 +187,51 @@ func isWordRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsNumber(r)
 }
 
+// phraseExpansions holds, for each boosted exact field, one exactPhrase per
+// distinct phrase of a parsed query, in the order of parsedQuery.terms. The
+// query and the snippets share it, so both apply the same expansion.
+type phraseExpansions map[string][]exactPhrase
+
+// expandPhrases expands the last word of each distinct phrase in every
+// boosted exact field (see lastWordTerms), sharing maxQueryPrefixExpansion
+// among the query's phrase clauses. It reads the index the search then runs
+// on; the caller holds the service's read lock, so the index cannot change in
+// between.
+func (s *Service) expandPhrases(ctx context.Context, parsed parsedQuery) (phraseExpansions, error) {
+	if len(parsed.terms) == 0 {
+		return nil, nil
+	}
+	advanced, err := s.index.Advanced()
+	if err != nil {
+		return nil, err
+	}
+	reader, err := advanced.Reader()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = reader.Close() }()
+
+	limit := prefixExpansionLimit(len(keptPhraseClauses(parsed)))
+	expansions := make(phraseExpansions, len(exactFields))
+	for _, f := range s.boostedFields() {
+		field := exactFields[f.name]
+		phrases := make([]exactPhrase, 0, len(parsed.terms))
+		for _, terms := range parsed.terms {
+			last, err := lastWordTerms(ctx, reader, field, terms[len(terms)-1], limit)
+			if err != nil {
+				return nil, err
+			}
+			phrases = append(phrases, exactPhrase{terms: terms, last: last})
+		}
+		expansions[field] = phrases
+	}
+	return expansions, nil
+}
+
 // parsedTextQuery matches the parsed query across the boosted fields, or every
 // chunk for "*". Every exact phrase is required; unquoted text only ranks the
-// chunks that contain them all.
-func (s *Service) parsedTextQuery(parsed parsedQuery) query.Query {
+// chunks that contain them all. expansions comes from expandPhrases.
+func (s *Service) parsedTextQuery(parsed parsedQuery, expansions phraseExpansions) query.Query {
 	if len(parsed.phrases) == 0 {
 		if parsed.text == "*" {
 			return bleve.NewMatchAllQuery()
@@ -183,40 +240,54 @@ func (s *Service) parsedTextQuery(parsed parsedQuery) query.Query {
 	}
 
 	phraseQuery := bleve.NewBooleanQuery()
-	phraseQuery.AddMust(s.requiredPhraseQueries(parsed)...)
+	phraseQuery.AddMust(s.requiredPhraseQueries(parsed, expansions)...)
 	if strings.TrimSpace(parsed.text) != "" {
 		phraseQuery.AddShould(bleve.NewDisjunctionQuery(s.boostedFieldQueries(parsed.text)...))
 	}
 	return phraseQuery
 }
 
-// requiredPhraseQueries returns one clause per phrase in the query, keeping at
-// most maxRepeatedClauses per identical phrase. A repeated phrase contributes
-// one clause per kept repetition, because each clause adds to the score, but
-// the repetitions share one built clause.
-func (s *Service) requiredPhraseQueries(parsed parsedQuery) []query.Query {
-	clauses := make([]query.Query, 0, len(parsed.terms))
-	for _, terms := range parsed.terms {
-		clauses = append(clauses, bleve.NewDisjunctionQuery(s.boostedPhraseQueries(terms)...))
-	}
-	kept := make([]int, len(clauses))
-	required := make([]query.Query, 0, min(len(parsed.phraseTerms), len(clauses)*maxRepeatedClauses))
+// keptPhraseClauses returns the index into parsed.terms of each phrase clause
+// a query keeps, in query order: every phrase, but at most
+// maxRepeatedClauses per identical phrase.
+func keptPhraseClauses(parsed parsedQuery) []int {
+	kept := make([]int, len(parsed.terms))
+	clauses := make([]int, 0, min(len(parsed.phraseTerms), len(parsed.terms)*maxRepeatedClauses))
 	for _, index := range parsed.phraseTerms {
 		if kept[index] == maxRepeatedClauses {
 			continue
 		}
 		kept[index]++
+		clauses = append(clauses, index)
+	}
+	return clauses
+}
+
+// requiredPhraseQueries returns one clause per kept phrase clause (see
+// keptPhraseClauses). A repeated phrase contributes one clause per kept
+// repetition, because each clause adds to the score, but the repetitions
+// share one built clause.
+func (s *Service) requiredPhraseQueries(parsed parsedQuery, expansions phraseExpansions) []query.Query {
+	clauses := make([]query.Query, 0, len(parsed.terms))
+	for i := range parsed.terms {
+		clauses = append(clauses, bleve.NewDisjunctionQuery(s.boostedPhraseQueries(expansions, i)...))
+	}
+	kept := keptPhraseClauses(parsed)
+	required := make([]query.Query, 0, len(kept))
+	for _, index := range kept {
 		required = append(required, clauses[index])
 	}
 	return required
 }
 
-// boostedPhraseQueries builds one phrase clause per exact field whose
-// searchable counterpart carries a positive boost (see boostedFieldQueries).
-func (s *Service) boostedPhraseQueries(terms []string) []query.Query {
+// boostedPhraseQueries builds one clause for distinct phrase i per exact field
+// whose searchable counterpart carries a positive boost (see
+// boostedFieldQueries).
+func (s *Service) boostedPhraseQueries(expansions phraseExpansions, i int) []query.Query {
 	queries := make([]query.Query, 0, len(exactFields))
 	for _, f := range s.boostedFields() {
-		queries = append(queries, &adjacentPhraseQuery{terms: terms, field: exactFields[f.name], boost: f.boost})
+		field := exactFields[f.name]
+		queries = append(queries, &adjacentPhraseQuery{exactPhrase: expansions[field][i], field: field, boost: f.boost})
 	}
 	return queries
 }

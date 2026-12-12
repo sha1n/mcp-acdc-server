@@ -12,6 +12,7 @@ import (
 	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/search"
 	"github.com/blevesearch/bleve/v2/search/query"
+	index "github.com/blevesearch/bleve_index_api"
 	"github.com/sha1n/mcp-acdc-server/internal/domain"
 	"github.com/stretchr/testify/require"
 )
@@ -46,12 +47,26 @@ func words(array []uint64, firstPos uint64, text string) []phraseLocation {
 	return locations
 }
 
+// prefixPhrase is terms with its last word expanded to every term of tlm that
+// starts with it, as if the dictionary held exactly those terms.
+func prefixPhrase(terms []string, tlm search.TermLocationMap) exactPhrase {
+	var last []string
+	for term := range tlm {
+		if strings.HasPrefix(term, terms[len(terms)-1]) {
+			last = append(last, term)
+		}
+	}
+	slices.Sort(last)
+	return exactPhrase{terms: terms, last: last}
+}
+
 // occurrencesOf checks that each occurrence phraseEnds reports spans
-// len(terms) locations holding terms in order at consecutive positions of one
-// array element, and returns the occurrences.
+// len(terms) locations at consecutive positions of one array element, holding
+// the words before the last in order and then a term that starts with the
+// last word, and returns the occurrences.
 func occurrencesOf(t *testing.T, terms []string, tlm search.TermLocationMap) []phraseOccurrence {
 	t.Helper()
-	tokens, ends := phraseEnds(terms, tlm)
+	tokens, ends := phraseEnds(prefixPhrase(terms, tlm), tlm)
 	var occurrences []phraseOccurrence
 	for _, end := range ends {
 		require.GreaterOrEqual(t, end, len(terms)-1)
@@ -59,7 +74,11 @@ func occurrencesOf(t *testing.T, terms []string, tlm search.TermLocationMap) []p
 		first := tokens[end-len(terms)+1].loc
 		for i, term := range terms {
 			token := tokens[end-len(terms)+1+i]
-			require.Equal(t, term, token.name)
+			if i == len(terms)-1 {
+				require.True(t, strings.HasPrefix(token.name, term), "%q does not start with %q", token.name, term)
+			} else {
+				require.Equal(t, term, token.name)
+			}
 			require.Equal(t, first.Pos+uint64(i), token.loc.Pos)
 			require.Equal(t, arrayKey(first.ArrayPositions), arrayKey(token.loc.ArrayPositions))
 		}
@@ -106,6 +125,11 @@ func TestPhraseEnds(t *testing.T) {
 			want: []phraseOccurrence{{"", 1}, {"", 8}},
 		},
 		{name: "phrase longer than the text", phrase: "a b c d", locations: words(nil, 1, "a b c")},
+		{name: "last word as a prefix", phrase: "a b", locations: words(nil, 1, "a bc a b ab"), want: []phraseOccurrence{{"", 1}, {"", 3}}},
+		{name: "earlier word stays whole", phrase: "a b", locations: words(nil, 1, "ab b")},
+		{name: "one-word prefix", phrase: "b", locations: words(nil, 1, "a bc ab b"), want: []phraseOccurrence{{"", 2}, {"", 4}}},
+		{name: "last word expands to an earlier word", phrase: "a a", locations: words(nil, 1, "a ab a a"), want: []phraseOccurrence{{"", 1}, {"", 3}}},
+		{name: "expanded term equal to an earlier word", phrase: "ab a", locations: words(nil, 1, "ab ab ab x"), want: []phraseOccurrence{{"", 1}, {"", 2}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -219,9 +243,59 @@ func bleveIndexOf(t *testing.T, service *Service) bleve.Index {
 	return index
 }
 
-// The adjacency matcher is a drop-in replacement for Bleve's phrase query:
-// same hits, order, locations and scores, on every exact field alone and on
-// the boosted disjunction the service builds.
+// lastWordExpansion lists, independently of the code under test, the terms
+// the last word of a phrase stands for in field: the first limit indexed terms
+// that start with it, in dictionary order, or the word itself when none does.
+func lastWordExpansion(t *testing.T, index bleve.Index, field string, terms []string, limit int) []string {
+	t.Helper()
+	last := terms[len(terms)-1]
+	reader := indexReaderOf(t, index)
+	dict, err := reader.FieldDict(field)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, dict.Close()) }()
+	var indexed []string
+	for entry, err := dict.Next(); entry != nil || err != nil; entry, err = dict.Next() {
+		require.NoError(t, err)
+		if strings.HasPrefix(entry.Term, last) {
+			indexed = append(indexed, entry.Term)
+		}
+	}
+	slices.Sort(indexed)
+	expansion := indexed[:min(len(indexed), limit)]
+	if len(expansion) == 0 {
+		return []string{last}
+	}
+	return expansion
+}
+
+func indexReaderOf(t *testing.T, idx bleve.Index) index.IndexReader {
+	t.Helper()
+	advanced, err := idx.Advanced()
+	require.NoError(t, err)
+	reader, err := advanced.Reader()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = reader.Close() })
+	return reader
+}
+
+// bleveMultiPhrase is Bleve's multi-phrase query for terms with the last
+// position standing for every term of expansion.
+func bleveMultiPhrase(terms, expansion []string, field string, boost float64) query.Query {
+	positions := make([][]string, 0, len(terms))
+	for _, term := range terms[:len(terms)-1] {
+		positions = append(positions, []string{term})
+	}
+	positions = append(positions, expansion)
+	q := query.NewMultiPhraseQuery(positions, field)
+	q.SetBoost(boost)
+	return q
+}
+
+// The adjacency matcher matches and scores like Bleve's multi-phrase query
+// whose last position holds the last word's expansion: same hits, order,
+// locations and scores, on every exact field alone and on the boosted
+// disjunction the service builds. A last word that expands only to itself
+// scores exactly as Bleve's phrase query.
 func TestAdjacentPhrase_BleveParity(t *testing.T) {
 	chunks := append(corpusChunks(t, zeroConfigCorpus, curatedCorpus), adjacentFixture()...)
 	service := NewService(testSettings())
@@ -229,7 +303,7 @@ func TestAdjacentPhrase_BleveParity(t *testing.T) {
 	indexChunks(t, service, chunks)
 	index := bleveIndexOf(t, service)
 
-	matched := 0
+	matched, expanded := 0, 0
 	for _, phrase := range parityPhrases(chunks) {
 		terms := exactTerms(phrase)
 		if len(terms) == 0 {
@@ -238,9 +312,9 @@ func TestAdjacentPhrase_BleveParity(t *testing.T) {
 		var bleveClauses, adjacentClauses []query.Query
 		for _, f := range service.boostedFields() {
 			field := exactFields[f.name]
-			bleveQuery := bleve.NewPhraseQuery(terms, field)
-			bleveQuery.SetBoost(f.boost)
-			adjacentQuery := &adjacentPhraseQuery{terms: terms, field: field, boost: f.boost}
+			expansion := lastWordExpansion(t, index, field, terms, maxPrefixExpansion)
+			bleveQuery := bleveMultiPhrase(terms, expansion, field, f.boost)
+			adjacentQuery := &adjacentPhraseQuery{exactPhrase: exactPhrase{terms: terms, last: expansion}, field: field, boost: f.boost}
 			bleveClauses = append(bleveClauses, bleveQuery)
 			adjacentClauses = append(adjacentClauses, adjacentQuery)
 
@@ -248,6 +322,13 @@ func TestAdjacentPhrase_BleveParity(t *testing.T) {
 			want := runParityQuery(t, index, bleveQuery, true)
 			requireParity(t, want, runParityQuery(t, index, adjacentQuery, true), label)
 			requireParity(t, runParityQuery(t, index, bleveQuery, false), runParityQuery(t, index, adjacentQuery, false), label+" without locations")
+			if slices.Equal(expansion, terms[len(terms)-1:]) {
+				phraseQuery := bleve.NewPhraseQuery(terms, field)
+				phraseQuery.SetBoost(f.boost)
+				requireParity(t, runParityQuery(t, index, phraseQuery, true), runParityQuery(t, index, adjacentQuery, true), label+" against the phrase query")
+			} else if len(want) > 0 {
+				expanded++
+			}
 			if len(want) > 0 {
 				matched++
 			}
@@ -258,11 +339,14 @@ func TestAdjacentPhrase_BleveParity(t *testing.T) {
 			runParityQuery(t, index, bleve.NewDisjunctionQuery(adjacentClauses...), true), label)
 	}
 	require.Greater(t, matched, 100, "the parity phrases must mostly match something")
+	require.Greater(t, expanded, 20, "the parity phrases must often match through an expanded last word")
 }
 
 func adjacentHits(t *testing.T, service *Service, field, phrase string) map[string]search.FieldTermLocationMap {
 	t.Helper()
-	request := bleve.NewSearchRequest(&adjacentPhraseQuery{terms: exactTerms(phrase), field: field, boost: 1})
+	terms := exactTerms(phrase)
+	last := lastWordExpansion(t, bleveIndexOf(t, service), field, terms, maxPrefixExpansion)
+	request := bleve.NewSearchRequest(&adjacentPhraseQuery{exactPhrase: exactPhrase{terms: terms, last: last}, field: field, boost: 1})
 	request.Size = 100
 	request.IncludeLocations = true
 	result, err := bleveIndexOf(t, service).SearchInContext(context.Background(), request)

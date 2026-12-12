@@ -49,20 +49,22 @@ func oversizedBlockChunks(b *testing.B, tokens int) []domain.Chunk {
 	return chunks
 }
 
-// benchPhraseQuery builds the service's query for queryStr and runs it on the
-// index directly, bypassing the entry points' query checks.
+// benchPhraseQuery builds the service's query for queryStr, expanding its
+// phrases' last words, and runs it on the index directly, bypassing the entry
+// points' query checks. Each iteration builds the query, since the expansion
+// reads the index.
 func benchPhraseQuery(b *testing.B, service *Service, queryStr string) {
 	b.Helper()
 	index, ok := service.index.(bleve.Index)
 	require.True(b, ok, "expected a Bleve index")
-	request := bleve.NewSearchRequest(service.parsedTextQuery(parseQuery(queryStr)))
-	request.Size = 10
-	request.Fields = []string{"*"}
-	request.IncludeLocations = true
-	request.SortBy(rankedSortOrder)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
+		request := bleve.NewSearchRequest(service.textQuery(queryStr))
+		request.Size = 10
+		request.Fields = []string{"*"}
+		request.IncludeLocations = true
+		request.SortBy(rankedSortOrder)
 		result, err := index.SearchInContext(context.Background(), request)
 		require.NoError(b, err)
 		require.NotEmpty(b, result.Hits)
@@ -109,4 +111,24 @@ func BenchmarkPhraseQuery_ManyPhrases(b *testing.B) {
 	b.Run("repeated", func(b *testing.B) {
 		benchPhraseQuery(b, service, strings.Repeat(`"w1 w2" `, 100))
 	})
+}
+
+// A one-letter phrase over a dictionary of many words that start with it: the
+// expansion cap keeps the cost independent of the dictionary's size.
+func BenchmarkPhraseQuery_ShortPrefixOverLargeDictionary(b *testing.B) {
+	for _, words := range []int{1_000, 20_000} {
+		b.Run(fmt.Sprintf("words=%d", words), func(b *testing.B) {
+			contents := make([]string, 0, words/100)
+			for chunk := range words / 100 {
+				var text strings.Builder
+				text.WriteString("a")
+				for i := range 100 {
+					fmt.Fprintf(&text, " a%05d", chunk*100+i)
+				}
+				contents = append(contents, text.String())
+			}
+			service := phraseBenchService(b, phraseBenchChunks(contents...)...)
+			benchPhraseQuery(b, service, `"a"`)
+		})
+	}
 }

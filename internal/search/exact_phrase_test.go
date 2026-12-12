@@ -88,9 +88,11 @@ func TestSearch_ExactPhraseWordMatching(t *testing.T) {
 			query:  `"double quotes"`, want: []string{"plural"},
 		},
 		{
-			name:   "no stemming of a singular",
-			chunks: []domain.Chunk{phraseChunk("plural", "Use double quotes."), phraseChunk("singular", "Use a double quote.")},
-			query:  `"double quote"`, want: []string{"singular"},
+			name: "no stemming of a singular, whose plural extends it",
+			chunks: []domain.Chunk{
+				phraseChunk("plural", "Use double quotes."), phraseChunk("singular", "Use a double quote."), phraseChunk("stem", "Stop double quoting."),
+			},
+			query: `"double quote"`, want: []string{"plural", "singular"},
 		},
 		{
 			name:   "single quoted word is exact",

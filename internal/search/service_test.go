@@ -46,6 +46,8 @@ func (i *failingSearchIndex) SearchInContext(ctx context.Context, request *bleve
 	return i.backing.SearchInContext(ctx, request)
 }
 
+func (i *failingSearchIndex) Advanced() (bleveindex.Index, error) { return i.backing.Advanced() }
+
 func (i *failingSearchIndex) Close() error { return i.backing.Close() }
 
 func (i *failingSearchIndex) DocCount() (uint64, error) {

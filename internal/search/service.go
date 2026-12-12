@@ -10,6 +10,7 @@ import (
 	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/index/scorch"
 	"github.com/blevesearch/bleve/v2/mapping"
+	index "github.com/blevesearch/bleve_index_api"
 	"github.com/sha1n/mcp-acdc-server/internal/config"
 	"github.com/sha1n/mcp-acdc-server/internal/domain"
 )
@@ -62,6 +63,7 @@ type BatchIndexer interface {
 type searchIndex interface {
 	BatchIndexer
 	SearchInContext(ctx context.Context, request *bleve.SearchRequest) (*bleve.SearchResult, error)
+	Advanced() (index.Index, error)
 	Close() error
 	DocCount() (uint64, error)
 }
@@ -480,7 +482,11 @@ func (s *Service) Search(ctx context.Context, queryStr string, candidateLimit in
 		return []SearchResult{}, nil
 	}
 
-	searchRequest := bleve.NewSearchRequest(s.parsedTextQuery(parsed))
+	expansions, err := s.expandPhrases(ctx, parsed)
+	if err := backendError(ctx, "search failed", err); err != nil {
+		return nil, err
+	}
+	searchRequest := bleve.NewSearchRequest(s.parsedTextQuery(parsed, expansions))
 	searchRequest.Size = s.resultLimit(candidateLimit)
 	searchRequest.Fields = []string{"*"}
 	searchRequest.IncludeLocations = true
@@ -506,7 +512,7 @@ func (s *Service) Search(ctx context.Context, queryStr string, candidateLimit in
 			StartLine:   fieldInt(hit.Fields, domain.FieldStartLine),
 			EndLine:     fieldInt(hit.Fields, domain.FieldEndLine),
 			Score:       hit.Score,
-			Snippet:     snippetSpans(hit.Locations, parsed.terms, markdown, title),
+			Snippet:     snippetSpans(hit.Locations, expansions[domain.FieldContentExact], markdown, title),
 			Content:     markdown,
 		})
 	}
