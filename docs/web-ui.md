@@ -2,7 +2,7 @@
 
 The SSE server, and a stdio [shared server](configuration.md#server-mode) through [`acdc-mcp browse`](#acdc-mcp-browse), can serve a read-only browser interface over the same search index that MCP hosts search. People can search the content, filter by label, preview matching chunks, and read whole documents rendered from Markdown, without an MCP host.
 
-On the SSE server the Web UI is **disabled by default**. A deployment that does not enable it behaves exactly as before: `/ui` and `/api/v1/` are not registered and return `404`.
+On the SSE server the Web UI is **disabled by default**. A deployment that does not enable it behaves exactly as before: `/ui` and `/api/v1/` are not registered and return `404`. With [authentication](#authentication) enabled, authentication runs before routing, so an unauthenticated request to `/ui` or `/api/v1/` gets `401` first, and only an authenticated one gets `404`.
 
 ## Enabling it
 
@@ -154,7 +154,7 @@ A chunk's labels are the union of its document's [path labels](authoring-resourc
 
 Content is rendered on the server with GitHub-flavored Markdown (tables, task lists, strikethrough, autolinks). The rules below are deliberate and hold for both the document page and result previews, except where noted.
 
-**Raw HTML is never rendered.** HTML blocks and inline HTML in Markdown are dropped from the output. A `<script>` or `<img onerror=…>` in a document produces nothing.
+**Raw HTML is never rendered.** Each HTML block and each inline HTML tag in Markdown is replaced by the comment `<!-- raw HTML omitted -->`, so a `<script>` or `<img onerror=…>` in a document never reaches the page as markup. Text between inline tags is ordinary Markdown text and is still shown, escaped: `Inline <script>alert(1)</script> end.` renders as `<p>Inline <!-- raw HTML omitted -->alert(1)<!-- raw HTML omitted --> end.</p>`, which displays `Inline alert(1) end.`
 
 **Snippets are escaped plain text.** A snippet is cut from the chunk's text with Markdown syntax removed from prose (heading markers, emphasis, link destinations, table pipes). Code spans and code blocks lose only their backtick and fence delimiters; the code text keeps its syntax as written. Separators keep the structure readable: ` — ` between blocks (a heading and the paragraph after it, consecutive paragraphs, list items), ` · ` between table cells, and ` / ` between table rows; lines within a block are joined by single spaces. The only markup it contains is `<mark>` around matched terms. Raw HTML in the source stays visible as escaped text: a document that literally contains `<mark>x</mark>` shows those characters, and they are not highlighted.
 
@@ -196,9 +196,10 @@ A listener bound to a loopback address rejects every request whose `Host` header
 | Route | Methods | Response |
 |-------|---------|----------|
 | `/ui` | `GET`, `HEAD` | `301` to `/ui/`, keeping the query string |
-| `/ui/` | `GET`, `HEAD` | Search page |
-| `/ui/doc` | `GET`, `HEAD` | Document page. Always `200`; the page itself reports a missing or unknown `uri`. |
+| `/ui/`, `/ui/index.html` | `GET`, `HEAD` | Search page |
+| `/ui/doc`, `/ui/doc.html` | `GET`, `HEAD` | Document page. Always `200`; the page itself reports a missing or unknown `uri`. |
 | `/ui/<asset>` | `GET`, `HEAD` | Embedded script, stylesheet, or icon. Unknown names return `404`; directories are never listed. |
+| `/api/v1` | Any | `307` to `/api/v1/`, keeping the query string |
 | `/api/v1/config` | `GET` | UI limits |
 | `/api/v1/labels` | `GET` | Label suggestions with counts |
 | `/api/v1/search` | `GET` | Search results |
@@ -211,7 +212,7 @@ Any other method on a `/ui` route returns `405` with `Allow: GET, HEAD`.
 
 The page is built on a small JSON API under `/api/v1/`. It is the Web UI's backend: it is served only when the UI is enabled, under the same authentication.
 
-Every response, success or error, has `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-store`, and `X-Content-Type-Options: nosniff`, except the heartbeat's bodiless `204`, which carries only `Cache-Control: no-store`. Array fields are always arrays, never `null`.
+Every response, success or error, has `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-store`, and `X-Content-Type-Options: nosniff`, except the heartbeat's bodiless `204`, which carries only `Cache-Control: no-store`, and the `401` and `403` described below the error table. Array fields are always arrays, never `null`.
 
 **Errors** have one shape:
 
@@ -221,10 +222,11 @@ Every response, success or error, has `Content-Type: application/json; charset=u
 
 | Status | `error` | When |
 |--------|---------|------|
-| `400` | `limit must be an integer between 1 and 100` | `limit` is not an integer, or is outside `1`–`100` |
+| `400` | `limit must be an integer between 1 and 100` | `limit` is not an integer, or is outside `1`–`100`. An empty `limit=` is the same as no `limit` and gets the default. |
 | `400` | `query exceeds the 16384-byte limit` | The untrimmed `q` value on `/api/v1/search` exceeds 16 KiB |
 | `400` | `uri is required` | `/api/v1/document` without a non-blank `uri` |
 | `400` | `viewer_id must be 1 to 64 letters, digits, '-' or '_'` | Heartbeat body is not exactly one JSON object, or its `viewer_id` is invalid |
+| `401` | None; plain text, see below | Authentication is enabled and the request does not carry valid credentials (checked before the path) |
 | `404` | `not found` | Unknown path under `/api/v1/` (checked before the method) |
 | `404` | `document not found` | `uri` is not a document in the catalog |
 | `405` | `method not allowed` | Any method other than `GET` (`POST` for the heartbeat); the response carries `Allow: GET` (`Allow: POST`) |
@@ -232,7 +234,7 @@ Every response, success or error, has `Content-Type: application/json; charset=u
 | `415` | `content type must be application/json` | Heartbeat without `Content-Type: application/json` |
 | `500` | `internal server error` | Any other failure. The cause is logged on the server and never returned. |
 
-A `403` from the [Host check](#host-check) is plain text and does not use this shape.
+A `401` from [authentication](#authentication) and a `403` from the [Host check](#host-check) are plain text and do not use this shape. The `401` has `Content-Type: text/plain; charset=utf-8`, `X-Content-Type-Options: nosniff`, and the body `Unauthorized`; with `basic` authentication it also carries `WWW-Authenticate: Basic realm="Restricted"`. It has no `Cache-Control: no-store`.
 
 ### `GET /api/v1/config`
 
@@ -247,7 +249,7 @@ A `403` from the [Host check](#host-check) is plain text and does not use this s
 | Parameter | Description |
 |-----------|-------------|
 | `q` | Optional label prefix, trimmed and matched case-insensitively. Empty lists all labels. |
-| `limit` | `1`–`100`. Default `10`. |
+| `limit` | `1`–`100`. Default `10`, also when empty. |
 
 ```json
 {"labels": [{"name": "reference", "count": 15}, {"name": "guides", "count": 13}]}
@@ -261,7 +263,7 @@ Ordered by `count` descending, then `name` ascending. `count` is the number of c
 |-----------|-------------|
 | `q` | Text query. The decoded value must be at most 16,384 bytes before trimming. Non-blank queries are matched the same way as in the MCP `search` tool. |
 | `label` | Label filter. Repeatable; values are trimmed and lower-cased, empty values are dropped, duplicates removed. All given labels must match. |
-| `limit` | `1`–`100`. Default `--ui-max-results`. |
+| `limit` | `1`–`100`. Default `--ui-max-results`, also when empty. |
 
 With neither `q` nor a `label`, the response is `200` with an empty `results` array. With a query, results are ordered by score; with labels only, by document URI and line.
 
@@ -350,4 +352,4 @@ Sent by every page when it loads and about every 30 seconds while it stays open.
 {"viewer_id": "3f2b8c1e-7a4d-4f0e-9b6a-2c5d8e1f0a7b"}
 ```
 
-`viewer_id` is 1 to 64 letters, digits, `-` or `_`, chosen once per page load. The body is at most 1 KiB and holds that one object, with nothing but whitespace after it. The response is `204 No Content` with `Cache-Control: no-store`. On a shared server the heartbeat makes that page a live viewer for 2 minutes, which holds off the [linger](#acdc-mcp-browse); on the SSE server it is accepted and has no effect. Requiring a JSON content type means a page on another origin cannot send it without a CORS preflight, which the API never grants.
+`viewer_id` is 1 to 64 letters, digits, `-` or `_`, chosen once per page load. The body is at most 1 KiB and holds that one object, with nothing but whitespace after it. Fields other than `viewer_id` are ignored. The response is `204 No Content` with `Cache-Control: no-store`. On a shared server the heartbeat makes that page a live viewer for 2 minutes, which holds off the [linger](#acdc-mcp-browse); on the SSE server it is accepted and has no effect. Requiring a JSON content type means a page on another origin cannot send it without a CORS preflight, which the API never grants.
