@@ -54,7 +54,7 @@ func Compute(s *config.Settings, bin Binary) (string, error) {
 // length-prefixed key/value records, so no two distinct inputs share a byte
 // sequence.
 func canonicalInput(s *config.Settings, bin Binary) ([]byte, error) {
-	contentDir, err := resolveContentDir(s.ContentDir)
+	contentDir, err := ResolveContentDir(s.ContentDir)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,9 @@ func canonicalInput(s *config.Settings, bin Binary) ([]byte, error) {
 	return w.buf, nil
 }
 
-func resolveContentDir(dir string) (string, error) {
+// ResolveContentDir returns dir as the server identity hashes it: absolute,
+// with symbolic links resolved, so two spellings of one directory are equal.
+func ResolveContentDir(dir string) (string, error) {
 	absolute, err := filepath.Abs(dir)
 	if err != nil {
 		return "", fmt.Errorf("resolve content directory %q: %w", dir, err)

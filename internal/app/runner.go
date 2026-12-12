@@ -53,6 +53,9 @@ type RunParams struct {
 	// soon as Browse returns, before printing anything. finish may end the
 	// process instead of returning.
 	SharedBrowseSignals func(ctx context.Context) (context.Context, func())
+	// BrowseByPID asks the running shared server with the process ID pid,
+	// among those with a socket in dir, for its Web UI URL.
+	BrowseByPID func(ctx context.Context, dir string, pid, uiMaxResults int) (sharedserver.ReadyLine, error)
 }
 
 // DefaultRunParams returns production dependencies
@@ -68,6 +71,7 @@ func DefaultRunParams() RunParams {
 		SpawnSharedServer: spawnSharedServer,
 		Stdin:             os.Stdin,
 		Stdout:            os.Stdout,
+		BrowseByPID:       sharedserver.BrowseByPID,
 	}
 }
 

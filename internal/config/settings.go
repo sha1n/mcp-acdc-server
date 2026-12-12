@@ -273,8 +273,14 @@ func validateUI(ui UISettings) error {
 	if !ui.Enabled {
 		return nil
 	}
-	if ui.MaxResults < 1 || ui.MaxResults > MaxUIResultLimit {
-		return fmt.Errorf("ui.max_results must be between 1 and %d, got: %d", MaxUIResultLimit, ui.MaxResults)
+	return ValidateUIMaxResults(ui.MaxResults)
+}
+
+// ValidateUIMaxResults checks ui.max_results on its own, for a caller that
+// uses no other setting.
+func ValidateUIMaxResults(maxResults int) error {
+	if maxResults < 1 || maxResults > MaxUIResultLimit {
+		return fmt.Errorf("ui.max_results must be between 1 and %d, got: %d", MaxUIResultLimit, maxResults)
 	}
 
 	return nil
