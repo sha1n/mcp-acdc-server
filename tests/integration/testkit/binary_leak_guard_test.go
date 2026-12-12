@@ -134,8 +134,10 @@ type fakeSharedServer struct {
 }
 
 // startFakeSharedServer starts one process, with no descendants, in its own
-// process group, with args among its arguments. With a lockPath it returns
-// once the process holds that lock.
+// process group, with args among its arguments. It returns once the process
+// runs its own image. With a lockPath, it also waits until the process holds
+// that lock. On Linux, cmd.Start can return before the kernel sets the new
+// argument vector, so /proc/<pid>/cmdline may still read empty.
 func startFakeSharedServer(t *testing.T, deadline time.Time, lockPath string, args ...string) *fakeSharedServer {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], append([]string{"-test.run=^TestFakeSharedServerProcess$", "--"}, args...)...)
@@ -167,6 +169,8 @@ func startFakeSharedServer(t *testing.T, deadline time.Time, lockPath string, ar
 	})
 	if lockPath != "" {
 		f.requireLine(t, deadline, fakeServerLocked)
+	} else {
+		f.requireAlive(t, deadline)
 	}
 	return f
 }
@@ -415,6 +419,21 @@ func expiryEntry(at time.Time, linger string) string {
 
 func stoppedEntry(at time.Time) string {
 	return fmt.Sprintf("time=%s level=INFO msg=\"Shared server stopped\"\n", at.Format(time.RFC3339Nano))
+}
+
+// Tests that start a holder without a lock read its arguments at once, so the
+// fixture must not return before the process runs its own image. The race is
+// narrow, so one attempt rarely shows it.
+func TestStartFakeSharedServer_ReturnsAProcessWhoseArgumentsCarryItsIdentity(t *testing.T) {
+	const attempts = 50
+	for i := range attempts {
+		t.Run(fmt.Sprintf("attempt %d", i), func(t *testing.T) {
+			deadline := time.Now().Add(guardTestBudget)
+			process := startFakeSharedServer(t, deadline, "", sharedServerArgs(fakeIdentity)...)
+
+			require.NoError(t, verifyServer(process.pid, fakeIdentity))
+		})
+	}
 }
 
 // A free lock proves no server of the log alive, whatever process its pid
