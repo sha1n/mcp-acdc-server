@@ -25,6 +25,8 @@ type recordingUIHandler struct {
 	calls []int
 }
 
+const serveTestDeadline = 10 * time.Second
+
 // A request to /beat reports a heartbeat of the viewer in its viewer query
 // parameter.
 func (r *recordingUIHandler) build(maxResults int, heartbeat func(viewerID string)) (http.Handler, error) {

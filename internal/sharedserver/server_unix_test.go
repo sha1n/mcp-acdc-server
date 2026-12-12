@@ -19,8 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const serveTestDeadline = 10 * time.Second
-
 func TestServe_AcceptFailureClosesListenerAndIdleSessions(t *testing.T) {
 	listener, socketPath := bindTestEndpoint(t)
 
