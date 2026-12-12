@@ -23,7 +23,8 @@ func snippetChunk(id, title, content string) domain.Chunk {
 
 func onlySnippet(t *testing.T, service *Service, query string, labels []string) []SnippetSpan {
 	t.Helper()
-	results, err := service.LabelledSearch(context.Background(), query, labels, 10)
+	resultsPage, err := service.LabelledSearch(context.Background(), query, labels, 10)
+	results := resultsPage.Hits
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	require.NotNil(t, results[0].Snippet)

@@ -19,7 +19,7 @@ import (
 
 type uiSearcher interface {
 	search.Searcher
-	LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, error)
+	LabelledSearch(ctx context.Context, query string, labels []string, limit int) (search.LabelledResults, error)
 	Labels(ctx context.Context, prefix string, limit int) ([]search.LabelCount, error)
 }
 

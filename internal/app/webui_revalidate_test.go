@@ -48,12 +48,12 @@ type loggingUIBackend struct {
 	onSearch func()
 }
 
-func (b loggingUIBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, error) {
+func (b loggingUIBackend) LabelledSearch(context.Context, string, []string, int) (search.LabelledResults, error) {
 	b.log.calls = append(b.log.calls, "search")
 	if b.onSearch != nil {
 		b.onSearch()
 	}
-	return b.results, b.err
+	return search.LabelledResults{Hits: b.results, Total: len(b.results)}, b.err
 }
 
 func (b loggingUIBackend) Labels(context.Context, string, int) ([]search.LabelCount, error) {
@@ -90,8 +90,8 @@ func TestRevalidatingSearchBackend_RevalidatesWithRequestContextBeforeDelegating
 		{
 			name: "search",
 			call: func(ctx context.Context, b webui.SearchBackend) (any, error) {
-				results, _, err := b.LabelledSearch(ctx, "q", []string{"ops"}, 5)
-				return results, err
+				page, _, err := b.LabelledSearch(ctx, "q", []string{"ops"}, 5)
+				return page.Hits, err
 			},
 			want: inner.results,
 			op:   "search",
@@ -166,13 +166,13 @@ type sequencedUIBackend struct {
 	calls   *int
 }
 
-func (b sequencedUIBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, error) {
+func (b sequencedUIBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) (search.LabelledResults, error) {
 	if _, err := b.loggingUIBackend.LabelledSearch(ctx, query, labels, limit); err != nil {
-		return nil, err
+		return search.LabelledResults{}, err
 	}
 	answer := b.answers[*b.calls]
 	*b.calls++
-	return answer, nil
+	return search.LabelledResults{Hits: answer, Total: len(answer)}, nil
 }
 
 func TestRevalidatingSearchBackend_PublishDuringQueryRepeatsItAgainstTheNewCatalog(t *testing.T) {
@@ -190,7 +190,8 @@ func TestRevalidatingSearchBackend_PublishDuringQueryRepeatsItAgainstTheNewCatal
 		calls:   new(int),
 	}
 
-	results, snapshot, err := newRevalidatingSearchBackend(inner, holder, log).LabelledSearch(requestContext("search"), "q", nil, 5)
+	resultsPage, snapshot, err := newRevalidatingSearchBackend(inner, holder, log).LabelledSearch(requestContext("search"), "q", nil, 5)
+	results := resultsPage.Hits
 
 	require.NoError(t, err)
 	require.Equal(t, repeated, results, "the hits must come from the repeated query")
@@ -206,7 +207,8 @@ func TestRevalidatingSearchBackend_PublishDuringEveryQueryFailsAfterBoundedAttem
 		holder.Swap(newRevalidateTestProvider(t))
 	}}
 
-	results, snapshot, err := newRevalidatingSearchBackend(inner, holder, log).LabelledSearch(requestContext("search"), "q", nil, 5)
+	resultsPage, snapshot, err := newRevalidatingSearchBackend(inner, holder, log).LabelledSearch(requestContext("search"), "q", nil, 5)
+	results := resultsPage.Hits
 
 	require.ErrorIs(t, err, errContentRepublished)
 	require.Nil(t, results)

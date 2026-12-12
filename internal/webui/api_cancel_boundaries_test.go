@@ -25,9 +25,9 @@ type cancelThenSucceedBackend struct {
 	counts  []search.LabelCount
 }
 
-func (b *cancelThenSucceedBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
+func (b *cancelThenSucceedBackend) LabelledSearch(context.Context, string, []string, int) (search.LabelledResults, webui.DocumentSnapshot, error) {
 	b.cancel()
-	return b.results, nil, nil
+	return search.LabelledResults{Hits: b.results, Total: len(b.results)}, nil, nil
 }
 
 func (b *cancelThenSucceedBackend) Labels(context.Context, string, int) ([]search.LabelCount, error) {
@@ -146,11 +146,11 @@ type hitsBackend struct {
 	reader webui.DocumentReader
 }
 
-func (b hitsBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
+func (b hitsBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) (search.LabelledResults, webui.DocumentSnapshot, error) {
 	if _, _, err := b.contextBackend.LabelledSearch(ctx, query, labels, limit); err != nil {
-		return nil, nil, err
+		return search.LabelledResults{}, nil, err
 	}
-	return []search.LabelledResult{widgetHit}, b.reader.Snapshot(ctx), nil
+	return search.LabelledResults{Hits: []search.LabelledResult{widgetHit}, Total: 1}, b.reader.Snapshot(ctx), nil
 }
 
 // cancelThenFailBackend cancels the request context and then fails with err.
@@ -162,9 +162,9 @@ type cancelThenFailBackend struct {
 
 var errIndexUnavailable = errors.New("index unavailable")
 
-func (b *cancelThenFailBackend) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
+func (b *cancelThenFailBackend) LabelledSearch(context.Context, string, []string, int) (search.LabelledResults, webui.DocumentSnapshot, error) {
 	b.cancel()
-	return nil, nil, b.err
+	return search.LabelledResults{}, nil, b.err
 }
 
 func (b *cancelThenFailBackend) Labels(context.Context, string, int) ([]search.LabelCount, error) {

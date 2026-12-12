@@ -37,19 +37,19 @@ func newRevalidatingSearchBackend(inner uiSearcher, catalog *resources.CatalogHo
 // while it runs, so a catalog that is current both before and after the query
 // is the one published with the index it read. Otherwise a publish landed in
 // between and the query is repeated against the new snapshot.
-func (b revalidatingSearchBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
+func (b revalidatingSearchBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) (search.LabelledResults, webui.DocumentSnapshot, error) {
 	b.revalidator.Revalidate(ctx)
 	for range maxPinnedSearchAttempts {
 		pinned := b.catalog.Current()
 		results, err := b.inner.LabelledSearch(ctx, query, labels, limit)
 		if err != nil {
-			return nil, nil, err
+			return search.LabelledResults{}, nil, err
 		}
 		if b.catalog.Current() == pinned {
 			return results, catalogSnapshot{provider: pinned}, nil
 		}
 	}
-	return nil, nil, errContentRepublished
+	return search.LabelledResults{}, nil, errContentRepublished
 }
 
 func (b revalidatingSearchBackend) Labels(ctx context.Context, prefix string, limit int) ([]search.LabelCount, error) {

@@ -59,8 +59,8 @@ func (*fakeSearcher) Search(context.Context, string, int) ([]search.SearchResult
 }
 func (s *fakeSearcher) Close() { s.closeCalls++ }
 
-func (*fakeSearcher) LabelledSearch(context.Context, string, []string, int) ([]search.LabelledResult, error) {
-	return nil, nil
+func (*fakeSearcher) LabelledSearch(context.Context, string, []string, int) (search.LabelledResults, error) {
+	return search.LabelledResults{}, nil
 }
 
 func (*fakeSearcher) Labels(context.Context, string, int) ([]search.LabelCount, error) {

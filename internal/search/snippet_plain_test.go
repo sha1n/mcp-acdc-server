@@ -276,7 +276,8 @@ func TestLabelledSearch_MarkdownSnippetsKeepSearchRanking(t *testing.T) {
 			plain, err := service.Search(context.Background(), query, 100)
 			require.NoError(t, err)
 
-			got, err := service.LabelledSearch(context.Background(), query, nil, 100)
+			gotPage, err := service.LabelledSearch(context.Background(), query, nil, 100)
+			got := gotPage.Hits
 			require.NoError(t, err)
 			require.Len(t, got, len(plain))
 			for i := range plain {

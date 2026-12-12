@@ -126,7 +126,8 @@ func TestLabelledSearch_CancelledContext(t *testing.T) {
 			t.Run(done.name+"/"+request.name, func(t *testing.T) {
 				service, counting := countingService(t)
 
-				results, err := service.LabelledSearch(done.ctx(t), request.query, request.labels, 10)
+				resultsPage, err := service.LabelledSearch(done.ctx(t), request.query, request.labels, 10)
+				results := resultsPage.Hits
 
 				require.ErrorIs(t, err, done.want)
 				require.Nil(t, results)
@@ -251,7 +252,8 @@ func TestLabelledSearch_CancelledDuringSuccessfulIndexSearchReturnsContextError(
 		t.Run(request.name, func(t *testing.T) {
 			service, ctx := cancelAfterSearchService(t)
 
-			results, err := service.LabelledSearch(ctx, request.query, request.labels, 10)
+			resultsPage, err := service.LabelledSearch(ctx, request.query, request.labels, 10)
+			results := resultsPage.Hits
 
 			require.ErrorIs(t, err, context.Canceled, "a search cancelled before it returned must not report success")
 			require.Nil(t, results)
@@ -334,7 +336,8 @@ func TestLabelledSearch_CancelledDuringFailingIndexSearchReturnsContextError(t *
 		t.Run(request.name, func(t *testing.T) {
 			service, ctx := cancelThenFailService(t)
 
-			results, err := service.LabelledSearch(ctx, request.query, request.labels, 10)
+			resultsPage, err := service.LabelledSearch(ctx, request.query, request.labels, 10)
+			results := resultsPage.Hits
 
 			require.ErrorIs(t, err, context.Canceled, "cancellation must win over a concurrent backend failure; got %v", err)
 			require.Nil(t, results)

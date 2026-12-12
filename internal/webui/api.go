@@ -169,12 +169,12 @@ func (h *apiHandler) search(r *http.Request) (any, error) {
 	if err = search.ContextErrOr(r.Context(), err); err != nil {
 		return nil, fmt.Errorf("search %q: %w", response.Query, err)
 	}
-	if len(results) > 0 {
-		if response.Results, err = toSearchResults(results, snapshot); err != nil {
+	if len(results.Hits) > 0 {
+		if response.Results, err = toSearchResults(results.Hits, snapshot); err != nil {
 			return nil, search.ContextErrOr(r.Context(), err)
 		}
 	}
-	response.Total = len(response.Results)
+	response.Total = results.Total
 	return unlessCancelled(r, response)
 }
 

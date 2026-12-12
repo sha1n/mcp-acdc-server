@@ -26,7 +26,8 @@ func TestLabelledSearchAndLabels_CancelledContextBeforeFirstIndex(t *testing.T) 
 			service := NewService(testSettings())
 			t.Cleanup(service.Close)
 
-			results, err := service.LabelledSearch(done.ctx(t), "", []string{"docs"}, 10)
+			resultsPage, err := service.LabelledSearch(done.ctx(t), "", []string{"docs"}, 10)
+			results := resultsPage.Hits
 			require.ErrorIs(t, err, done.want)
 			require.Nil(t, results)
 

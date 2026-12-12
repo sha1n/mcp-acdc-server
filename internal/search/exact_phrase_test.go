@@ -314,7 +314,8 @@ func TestLabelledSearch_ExactPhrase(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			results, err := service.LabelledSearch(context.Background(), tt.query, tt.labels, 10)
+			resultsPage, err := service.LabelledSearch(context.Background(), tt.query, tt.labels, 10)
+			results := resultsPage.Hits
 			require.NoError(t, err)
 			require.ElementsMatch(t, tt.want, labelledIDs(results))
 		})
@@ -330,10 +331,12 @@ func TestLabelledSearch_NothingSearchableBehavesLikeBlank(t *testing.T) {
 	service := phraseService(t, testSettings(), labelled("a", "guide"), labelled("b", "guide"), labelled("c", "reference"))
 
 	for _, labels := range [][]string{nil, {"guide"}} {
-		blank, err := service.LabelledSearch(context.Background(), "", labels, 10)
+		blankPage, err := service.LabelledSearch(context.Background(), "", labels, 10)
+		blank := blankPage.Hits
 		require.NoError(t, err)
 		for _, query := range []string{`""`, `"..."`, `"*"`} {
-			results, err := service.LabelledSearch(context.Background(), query, labels, 10)
+			resultsPage, err := service.LabelledSearch(context.Background(), query, labels, 10)
+			results := resultsPage.Hits
 			require.NoError(t, err)
 			require.Equal(t, blank, results, "query %q with labels %v", query, labels)
 		}

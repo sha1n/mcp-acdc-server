@@ -27,11 +27,11 @@ type contextBackend struct {
 	err error
 }
 
-func (b *contextBackend) LabelledSearch(ctx context.Context, _ string, _ []string, _ int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
+func (b *contextBackend) LabelledSearch(ctx context.Context, _ string, _ []string, _ int) (search.LabelledResults, webui.DocumentSnapshot, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, fmt.Errorf("labelled search failed: %w", err)
+		return search.LabelledResults{}, nil, fmt.Errorf("labelled search failed: %w", err)
 	}
-	return nil, nil, b.err
+	return search.LabelledResults{}, nil, b.err
 }
 
 func (b *contextBackend) Labels(ctx context.Context, _ string, _ int) ([]search.LabelCount, error) {
@@ -47,10 +47,10 @@ type serviceBackend struct {
 	reader webui.DocumentReader
 }
 
-func (b serviceBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) ([]search.LabelledResult, webui.DocumentSnapshot, error) {
+func (b serviceBackend) LabelledSearch(ctx context.Context, query string, labels []string, limit int) (search.LabelledResults, webui.DocumentSnapshot, error) {
 	results, err := b.Service.LabelledSearch(ctx, query, labels, limit)
 	if err != nil {
-		return nil, nil, err
+		return search.LabelledResults{}, nil, err
 	}
 	return results, b.reader.Snapshot(ctx), nil
 }
