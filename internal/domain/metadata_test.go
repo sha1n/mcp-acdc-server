@@ -274,3 +274,15 @@ func TestToolsMap(t *testing.T) {
 		}
 	})
 }
+
+func TestDefaultToolMetadata_SearchDescriptionListsSearchedFieldsOnce(t *testing.T) {
+	desc := DefaultToolMetadata["search"].Description
+
+	require.Equal(t, 1, strings.Count(desc, "path segments"), "the searched fields should be listed once")
+}
+
+func TestDefaultToolMetadata_SearchDescriptionStatesServerCapsResults(t *testing.T) {
+	desc := DefaultToolMetadata["search"].Description
+
+	require.Contains(t, desc, "The server caps the number of results (10 by default), and this tool has no parameter to change it")
+}

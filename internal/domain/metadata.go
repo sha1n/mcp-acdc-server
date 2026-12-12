@@ -34,11 +34,11 @@ type Manifest struct {
 var DefaultToolMetadata = map[string]ManifestTool{
 	"search": {
 		Name: "search",
-		Description: `Search across all indexed documentation using full-text search. This tool searches source titles, heading text, path segments, markdown content, and keywords to help you find relevant standards, guidelines, and documentation.
+		Description: `Find relevant standards and guidelines with a full-text search across all indexed documentation.
 
 WHEN TO USE: Use this as your first step before generating code or reviewing implementations. Search for relevant topics to discover which resources apply to your task.
 
-HOW IT WORKS: Searches are performed across source titles, heading paths, file/directory path segments, markdown content, and keywords. Results are chunk citations: each includes the source title, a chunk URI (open it with the read tool), a heading breadcrumb, the matched line range, and a relevant snippet. When the server is configured for content result mode, each result also includes the full text of the matched chunk.`,
+HOW IT WORKS: Searches are performed across source titles, heading paths, file/directory path segments, markdown content, and keywords. Results are chunk citations: each includes the source title, a chunk URI (open it with the read tool), a heading breadcrumb, the matched line range, and a relevant snippet. When the server is configured for content result mode, each result also includes the full text of the matched chunk. The server caps the number of results (10 by default), and this tool has no parameter to change it; refine the query to reach other chunks.`,
 	},
 	"read": {
 		Name: "read",
