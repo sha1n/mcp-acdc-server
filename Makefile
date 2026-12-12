@@ -68,14 +68,9 @@ lint: go-lint golangci-lint go-format-check
 .PHONY: build
 build:
 	@[ -d $(GOBUILD) ] || mkdir -p $(GOBUILD)
-	@-mkdir -p $(GOBUILD)/completions
 	@-touch $(STDERR)
 	@-rm $(STDERR)
 	@-$(MAKE) go-build
-	# generate completions
-	$(GOBIN)/acdc-mcp-$(GOHOSTOS)-$(GOHOSTARCH) completion zsh > $(GOBUILD)/completions/_acdc-mcp || true
-	$(GOBIN)/acdc-mcp-$(GOHOSTOS)-$(GOHOSTARCH) completion bash > $(GOBUILD)/completions/acdc-mcp.bash || true
-	$(GOBIN)/acdc-mcp-$(GOHOSTOS)-$(GOHOSTARCH) completion fish > $(GOBUILD)/completions/acdc-mcp.fish || true
 
 ## test: Runs all Go tests
 .PHONY: test
