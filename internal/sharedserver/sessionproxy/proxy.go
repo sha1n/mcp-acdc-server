@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"sync"
 	"time"
 )
 
@@ -88,17 +89,54 @@ func sessionResult(ctx context.Context, err error) error {
 	return err
 }
 
-// eofWriteLimit bounds delivering the lines read before host stdin ended: a
-// shared server that stopped reading must not hold the exit beyond the 500 ms
-// of spec sections 5.6 and 6.5.
+// eofWriteLimit bounds each write to the shared server once host stdin has
+// ended: from EOF for a write already past setting its deadline, and from
+// just before its own start for a later one, so a line the forwarder took is
+// not failed by a deadline that expired before its write began. A shared
+// server that stopped reading ends the session at the first write it does not
+// take in time; one that reads slowly can hold the exit for several bounds.
+// The spec sets no time bound on exit at host stdin EOF once attached: the
+// 500 ms of section 6.5 applies to SIGINT and SIGTERM, and section 5.6 extends
+// it to stdin EOF only during discovery and the readiness wait.
 const eofWriteLimit = 200 * time.Millisecond
+
+// writeBound serializes setting the write deadline between the forwarder and
+// the EOF handling, so every write after EOF has a deadline and none is
+// shortened by EOF after setting its own. Setting the deadline and starting
+// the write are not atomic: a forwarder paused longer than eofWriteLimit
+// between the two still starts its write with an expired deadline.
+type writeBound struct {
+	mu    sync.Mutex
+	ended bool
+}
+
+// end bounds the write in progress, if any, and every later one.
+func (b *writeBound) end(conn net.Conn) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.ended = true
+	return conn.SetWriteDeadline(time.Now().Add(eofWriteLimit))
+}
+
+// start gives a write that starts after EOF its own bound.
+func (b *writeBound) start(conn net.Conn) error {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.ended {
+		return nil
+	}
+	return conn.SetWriteDeadline(time.Now().Add(eofWriteLimit))
+}
 
 // finishInput delivers every line read before host stdin ended, as a
 // per-session server reads up to EOF; only a write the shared server does not
 // take within eofWriteLimit is cut off. The session has ended, so a broken
 // connection is not recovered.
 func finishInput(ctx context.Context, conn net.Conn, ends <-chan relayEnd, input *hostInput) error {
-	if err := conn.SetWriteDeadline(time.Now().Add(eofWriteLimit)); err != nil {
+	if err := input.finalWrites.end(conn); err != nil {
 		return fmt.Errorf("failed to bound the final relay to the shared server: %w", err)
 	}
 	for {

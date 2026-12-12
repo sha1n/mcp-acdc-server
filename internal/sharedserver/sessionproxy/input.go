@@ -27,6 +27,9 @@ type hostInput struct {
 	ended    chan struct{}
 	stopOnce sync.Once
 	stopped  chan struct{}
+	// finalWrites bounds the writes to the shared server of the lines
+	// delivered once host stdin has ended.
+	finalWrites writeBound
 }
 
 func readHostInput(stdin io.Reader) *hostInput {
