@@ -177,30 +177,8 @@ func TestCreateServer_InitializeCapabilities(t *testing.T) {
 		{Name: "test-prompt", Description: "A test prompt", Template: tmpl},
 	}, content.NewContentProvider(t.TempDir()))
 
-	server, _ := CreateServer(slog.New(slog.DiscardHandler), metadata, resourceProvider, promptProvider, &mockSearcher{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences}, nil)
-	require.NotNil(t, server)
+	caps, capsMap := initializeCapabilities(t, metadata, resourceProvider, promptProvider)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	_, err = server.Connect(ctx, serverTransport, nil)
-	require.NoError(t, err)
-
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0.0"}, nil)
-	session, err := client.Connect(ctx, clientTransport, nil)
-	require.NoError(t, err)
-	defer func() { _ = session.Close() }()
-
-	caps := session.InitializeResult().Capabilities
-	require.NotNil(t, caps)
-
-	// Checked via JSON because the Go Logging field is deprecated (SEP-2577)
-	// while the server still advertises it.
-	capsJSON, err := json.Marshal(caps)
-	require.NoError(t, err)
-	var capsMap map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(capsJSON, &capsMap))
 	assert.Contains(t, capsMap, "logging", "logging capability must be advertised")
 	if assert.NotNil(t, caps.Prompts, "prompts capability must be advertised") {
 		assert.True(t, caps.Prompts.ListChanged, "prompts.listChanged must be true")
@@ -211,4 +189,52 @@ func TestCreateServer_InitializeCapabilities(t *testing.T) {
 	if assert.NotNil(t, caps.Tools, "tools capability must be advertised") {
 		assert.False(t, caps.Tools.ListChanged, "tools.listChanged must be false: the tool list is fixed for the process lifetime")
 	}
+}
+
+func TestCreateServer_InitializeCapabilitiesWithEmptyCatalog(t *testing.T) {
+	metadata := domain.Manifest{
+		Server: domain.ManifestServer{Name: "test-server", Version: "1.0.0"},
+	}
+	resourceProvider, err := resources.NewResourceProvider(nil, nil)
+	require.NoError(t, err)
+	promptProvider := prompts.NewPromptProvider(nil, content.NewContentProvider(t.TempDir()))
+
+	caps, capsMap := initializeCapabilities(t, metadata, resourceProvider, promptProvider)
+
+	assert.Contains(t, capsMap, "logging", "logging capability must be advertised")
+	assert.Nil(t, caps.Prompts, "prompts capability must not be advertised without prompts")
+	assert.Nil(t, caps.Resources, "resources capability must not be advertised without resources")
+	if assert.NotNil(t, caps.Tools, "tools capability must be advertised") {
+		assert.False(t, caps.Tools.ListChanged, "tools.listChanged must be false")
+	}
+}
+
+// initializeCapabilities returns the capabilities from the initialize result,
+// both typed and as a JSON map: the Go Logging field is deprecated (SEP-2577)
+// while the server still advertises it, so logging is checked via JSON.
+func initializeCapabilities(t *testing.T, metadata domain.Manifest, resourceProvider resources.Catalog, promptProvider *prompts.PromptProvider) (*mcp.ServerCapabilities, map[string]json.RawMessage) {
+	t.Helper()
+	server, _ := CreateServer(slog.New(slog.DiscardHandler), metadata, resourceProvider, promptProvider, &mockSearcher{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences}, nil)
+	require.NotNil(t, server)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	_, err := server.Connect(ctx, serverTransport, nil)
+	require.NoError(t, err)
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0.0"}, nil)
+	session, err := client.Connect(ctx, clientTransport, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+
+	caps := session.InitializeResult().Capabilities
+	require.NotNil(t, caps)
+
+	capsJSON, err := json.Marshal(caps)
+	require.NoError(t, err)
+	var capsMap map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(capsJSON, &capsMap))
+	return caps, capsMap
 }
