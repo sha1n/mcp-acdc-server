@@ -185,11 +185,20 @@ Content is rendered on the server with GitHub-flavored Markdown (tables, task li
 
 ### Host check
 
-A listener bound to a loopback address rejects every request whose `Host` header names neither `localhost` nor a loopback IP address, with or without a port, except `/health` on the SSE listener. This covers the SSE listener when `--host` is a loopback address and every UI that `browse` starts. A listener bound to any other address, including the default `0.0.0.0`, does not check `Host`.
+A listener bound to a loopback address rejects every request whose `Host` header names neither `localhost` nor a loopback IP address, with or without a port, except `/health` on the SSE listener. This covers the SSE listener when `--host` is a loopback address and every UI that `browse` starts.
 
 - Every other route on the SSE listener, including `/sse`, is checked. The UI that `browse` starts has no exemption.
 - The check runs before authentication and before any route handler.
 - A rejected request gets a plain-text `403 Forbidden` response, not the JSON [error shape](#http-api) of the HTTP API.
+
+A listener bound to any other address, including the default `0.0.0.0` or `::`, does not run this check. Only `/sse` is checked there, by the MCP SDK's own DNS-rebinding guard:
+
+- `GET /sse` and the `POST` message endpoint reject a request that arrives on a loopback address (`127.0.0.1` or `::1`) with a `Host` that names neither `localhost` nor a loopback IP address. The response is `403` with the plain-text body `Forbidden: invalid Host header "<host>"`.
+- A request that arrives on a non-loopback address, such as the machine's LAN address or a Docker port mapping, is not checked.
+- `/ui/`, `/api/v1/`, and `/health` are not checked.
+- The guard runs after [authentication](#authentication): with `basic` or `apikey`, an unauthenticated request gets `401` first.
+
+A reverse proxy or tunnel on the same machine that forwards to `127.0.0.1` must send a loopback `Host` (for example, `proxy_set_header Host localhost;` in nginx), or forward to the machine's non-loopback address instead; otherwise `/sse` answers `403` while the UI works. The SDK guard does not stop DNS rebinding to the machine's LAN address or to a Docker port mapping, so on a non-loopback bind, authentication (`--auth-type basic` or `apikey`) is the control that protects the server.
 
 ## Routes
 

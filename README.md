@@ -219,7 +219,7 @@ Rows marked **SSE** are read only under `--transport sse`. The `stdio` transport
 | `--search-result-mode` | `ACDC_MCP_SEARCH_RESULT_MODE` | `references` | `references` returns search results with a snippet. `content` also returns each chunk body, and raises the per-document cap from 1 chunk to 2. |
 | `--search-keywords-boost` | `ACDC_MCP_SEARCH_KEYWORDS_BOOST` | `3.0` | Boost for a match on frontmatter `keywords`. |
 | `--search-in-memory` | `ACDC_MCP_SEARCH_IN_MEMORY` | `true` | Hold the index in memory. Set `false` to write it to a temporary directory instead. Neither mode survives a restart. |
-| `--host`, `-H` | `ACDC_MCP_HOST` | `0.0.0.0` | **SSE** — interface to bind. An IPv6 address may be bare or bracketed (`::1` or `[::1]`). |
+| `--host`, `-H` | `ACDC_MCP_HOST` | `0.0.0.0` | **SSE** — interface to bind. An IPv6 address may be bare or bracketed (`::1` or `[::1]`). See [Host check](docs/web-ui.md#host-check) for which requests are rejected on the default bind. |
 | `--port`, `-p` | `ACDC_MCP_PORT` | `8080` | **SSE** — port to listen on. |
 | `--auth-type`, `-a` | `ACDC_MCP_AUTH_TYPE` | `none` | **SSE** — `none`, `basic`, or `apikey`. `/health` stays public in every mode. |
 | `--ui-enabled` | `ACDC_MCP_UI_ENABLED` | `false` | **SSE** — serve the [Web UI](docs/web-ui.md) at `/ui/` and its API at `/api/v1/`. Under `stdio` it is ignored with a warning. |

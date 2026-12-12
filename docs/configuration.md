@@ -17,7 +17,7 @@ When the same setting is specified in multiple places, the following priority ap
 |----------|-------|---------------------|-------------|---------|
 | `--content-dir` | `-c` | `ACDC_MCP_CONTENT_DIR` | Path to content directory. May point at a repository root with no `.acdc/config.yaml` — see [Authoring Resources Guide](authoring-resources.md#zero-config-defaults-no-manifest). | current working directory |
 | `--transport` | `-t` | `ACDC_MCP_TRANSPORT` | Transport type: `stdio` or `sse` | `stdio` |
-| `--host` | `-H` | `ACDC_MCP_HOST` | Host for SSE server (SSE mode only). An IPv6 address may be given bare or in brackets: `::1` and `[::1]` are equivalent. An IPv6 zone such as `fe80::1%en0` goes with the address, bare or inside the brackets (`[fe80::1%en0]`) | `0.0.0.0` |
+| `--host` | `-H` | `ACDC_MCP_HOST` | Host for SSE server (SSE mode only). An IPv6 address may be given bare or in brackets: `::1` and `[::1]` are equivalent. An IPv6 zone such as `fe80::1%en0` goes with the address, bare or inside the brackets (`[fe80::1%en0]`). See [Host check](web-ui.md#host-check) for which requests are rejected on the default bind | `0.0.0.0` |
 | `--port` | `-p` | `ACDC_MCP_PORT` | Port for SSE server (SSE mode only) | `8080` |
 | `--uri-scheme` | `-s` | `ACDC_MCP_URI_SCHEME` | URI scheme of document URIs (e.g. `acdc`, `myorg`) | `acdc` |
 | `--cross-ref` | — | `ACDC_MCP_CROSS_REF` | Transform relative markdown links between documents into document URIs. Links inside code blocks and code spans are left verbatim | `false` |
