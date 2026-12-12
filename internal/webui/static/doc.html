@@ -20,9 +20,13 @@
     </a>
     <a id="backToSearch" class="back-link" href="/ui/">
       <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13 8H3M7 4L3 8l4 4"/></svg>
-      <span>Search</span>
+      <span class="back-link-text">Back to search</span>
     </a>
     <span class="topbar-title" id="topbarTitle" aria-hidden="true"></span>
+    <button type="button" id="helpOpen" class="help-open" aria-haspopup="dialog" title="Search help (?)">
+      <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 14.5a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13zM6.2 6.2a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.3M8 11.5v.01"/></svg>
+      <span>Help</span>
+    </button>
     <button type="button" id="themeToggle" class="theme-toggle">
       <svg class="icon theme-icon theme-icon-system" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M5.5 14h5M8 11.5V14"/></svg>
       <svg class="icon theme-icon theme-icon-light" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.06 1.06M11.89 11.89l1.06 1.06M3.05 12.95l1.06-1.06M11.89 4.11l1.06-1.06"/></svg>
@@ -33,8 +37,9 @@
 </header>
 <main id="mainContent" class="doc-main" tabindex="-1">
   <div id="docStatus" class="doc-status" data-state="loading" role="status" aria-live="polite">
-    <div class="doc-state doc-state-loading" aria-hidden="true">
-      <div class="delayed">
+    <div class="doc-state doc-state-loading">
+      <p class="visually-hidden">Loading document…</p>
+      <div class="delayed" aria-hidden="true">
         <span class="skeleton-line skeleton-meta"></span>
         <span class="skeleton-line skeleton-heading"></span>
         <span class="skeleton-line"></span>
@@ -46,8 +51,8 @@
       <div class="notice">
         <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 14.5a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13zM8 7.5v4M8 5v.01"/></svg>
         <div class="notice-body">
-          <h1 class="notice-title">No document selected</h1>
-          <p class="notice-text">This page shows one document at a time, and the link that led here does not say which one.</p>
+          <h1 class="notice-title">No document specified</h1>
+          <p class="notice-text">This link doesn’t specify a document.</p>
           <p class="notice-actions"><a class="button" href="/ui/">Go to search</a></p>
         </div>
       </div>
@@ -56,10 +61,10 @@
       <div class="notice">
         <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M7 12.5a5.5 5.5 0 1 1 0-11 5.5 5.5 0 0 1 0 11zM11 11l3.5 3.5"/></svg>
         <div class="notice-body">
-          <h1 class="notice-title">This document no longer exists</h1>
-          <p class="notice-text">It may have been renamed or removed since this link was made. The server itself is working.</p>
+          <h1 class="notice-title">Document not found</h1>
+          <p class="notice-text">It may have been renamed or removed since this link was made.</p>
           <p class="notice-uri" id="docMissingUri"></p>
-          <p class="notice-actions"><a class="button" id="docSearchLink" href="/ui/">Search for it</a></p>
+          <p class="notice-actions"><a class="button" id="docSearchLink" href="/ui/">Go to search</a></p>
         </div>
       </div>
     </div>
@@ -67,7 +72,7 @@
       <div class="notice notice-danger">
         <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 5v4M8 11.5v.01M8 1.5l6.5 12h-13z"/></svg>
         <div class="notice-body">
-          <h1 class="notice-title">The document could not be loaded</h1>
+          <h1 class="notice-title">Couldn’t load the document</h1>
           <p class="notice-text" id="docErrorMessage">Something went wrong while loading this document.</p>
           <p class="notice-actions"><button type="button" id="docRetry" class="button">Try again</button></p>
         </div>
