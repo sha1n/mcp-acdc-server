@@ -50,7 +50,8 @@ func TestSessionProxyFallback_ContentThatFailsToLoadFailsPromptlyWithoutRespawnO
 
 			started := time.Now()
 			l := testkit.StartLaunch(t, h.SessionProxyParams(args), h.Binary, args...)
-			l.WriteLine(rawInitializeRequest)
+			// The launch can fail before its stdin reader first runs.
+			l.WriteLineUnlessEnded(rawInitializeRequest)
 			proxyErr := l.Wait(testkit.SharedServerDeadline)
 			elapsed := time.Since(started)
 			referenceErr := testkit.StartLaunch(t, h.SessionProxyParams(sessionArgs), h.Binary, sessionArgs...).
