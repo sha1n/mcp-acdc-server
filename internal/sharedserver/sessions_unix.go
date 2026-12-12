@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"sync"
@@ -70,6 +72,10 @@ type sessionAcceptor struct {
 	revalidate  func(context.Context)
 	logPath     string
 	ui          *webUI
+	clients     *clientRegistry
+	// status and startedAt are written only before start.
+	status    StatusInfo
+	startedAt time.Time
 	// helloTimeout is read by every connection, so a test sets it before
 	// start.
 	helloTimeout time.Duration
@@ -95,6 +101,7 @@ func newSessionAcceptor(ctx context.Context, logger *slog.Logger, listener *net.
 		wake:     &acceptWake{listener: listener},
 		built:    make(chan struct{}),
 		stopped:  make(chan struct{}),
+		clients:  newClientRegistry(),
 
 		helloTimeout: HelloTimeout,
 	}
@@ -107,7 +114,16 @@ func newSessionAcceptor(ctx context.Context, logger *slog.Logger, listener *net.
 }
 
 func (a *sessionAcceptor) start() {
+	a.startedAt = time.Now().UTC()
 	go a.run()
+}
+
+// setStatus supplies what a status line reports besides the live state; it
+// must be called before start. The settings are copied, so a later change of
+// the caller's map is not reported.
+func (a *sessionAcceptor) setStatus(info StatusInfo) {
+	info.Settings = maps.Clone(info.Settings)
+	a.status = info
 }
 
 // run is the one stop sequence for every way the shared server ends. Sessions
@@ -224,14 +240,20 @@ func (a *sessionAcceptor) closeAndUnlink() {
 // handle reads the hello before anything else, against a deadline measured
 // from accept, so neither a slow build nor a pending hello can hold the
 // connection open past the hello timeout. Only a connection with a valid
-// session hello attaches a session and so counts against the linger.
+// session hello attaches a session and so counts against the linger; a
+// status hello is answered before the linger and the build are consulted, so
+// it neither waits for the build nor keeps the shared server alive.
 func (a *sessionAcceptor) handle(conn *net.UnixConn, accepted time.Time) {
 	hello, ok := a.awaitHello(conn, accepted.Add(a.helloTimeout))
 	if !ok {
 		_ = conn.Close()
 		return
 	}
-	if hello.Kind == HelloBrowse {
+	switch hello.Kind {
+	case HelloStatus:
+		a.answerStatus(conn)
+		return
+	case HelloBrowse:
 		a.browse(conn, hello.UIMaxResults)
 		return
 	}
@@ -250,20 +272,28 @@ func (a *sessionAcceptor) handle(conn *net.UnixConn, accepted time.Time) {
 		a.dropOnceAcceptingStopped(conn)
 		return
 	}
-	attach(a.sessionCtx, a.logger, conn, a.server, a.admit, a.logPath)
+	attach(a.sessionCtx, a.logger, conn, a.server, a.admit, a.logPath, a.clients)
 }
 
 // awaitHello reads the hello line before the session is admitted or gets its
 // ready line. A connection whose hello is missing, malformed or not complete
-// by deadline is refused; one cut short by shutdown is dropped silently. The
+// by deadline is refused; one cut short by shutdown is dropped silently. A
+// peer that closes without sending a byte is not warned about: that is how a
+// client that only reads this server's peer PID, or one that went away,
+// leaves. The
 // hello deadline is set before the shutdown interrupt is installed, so it can
 // never replace the immediate deadline the interrupt sets.
 func (a *sessionAcceptor) awaitHello(conn *net.UnixConn, deadline time.Time) (HelloLine, bool) {
 	_ = conn.SetReadDeadline(deadline)
 	stopOnCancel := context.AfterFunc(a.sessionCtx, func() { _ = conn.SetReadDeadline(time.Now()) })
-	hello, err := ReadHelloLine(conn)
+	received := &countingReader{r: conn}
+	hello, err := ReadHelloLine(received)
 	interrupted := !stopOnCancel()
 	if interrupted || a.sessionCtx.Err() != nil {
+		return HelloLine{}, false
+	}
+	if err != nil && received.n == 0 && errors.Is(err, io.EOF) {
+		a.logger.Debug("Shared server connection closed before any hello byte")
 		return HelloLine{}, false
 	}
 	if err != nil {
@@ -272,6 +302,18 @@ func (a *sessionAcceptor) awaitHello(conn *net.UnixConn, deadline time.Time) (He
 	}
 	_ = conn.SetReadDeadline(time.Time{})
 	return hello, true
+}
+
+// countingReader counts the bytes read through it.
+type countingReader struct {
+	r io.Reader
+	n int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err
 }
 
 // admit is the one admission decision, made after revalidation and just

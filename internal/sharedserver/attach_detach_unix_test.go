@@ -28,7 +28,7 @@ func (a *attributedAttach) startCancellable(t *testing.T) context.CancelFunc {
 	t.Cleanup(cancel)
 	go func() {
 		defer close(a.done)
-		attach(ctx, a.logger, a.serverConn, a.server, nil, "/var/log/acdc.log")
+		attach(ctx, a.logger, a.serverConn, a.server, nil, "/var/log/acdc.log", newClientRegistry())
 	}()
 	return cancel
 }

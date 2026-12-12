@@ -22,6 +22,13 @@ const HelloSession HelloKind = "session"
 // shared server answers with one ready line and closes it.
 const HelloBrowse HelloKind = "browse"
 
+// HelloStatus is the hello kind a client sends to get the status line of the
+// shared server. A status connection is not an attached session and does not
+// keep the shared server from lingering out: the shared server answers with
+// one status line, at once even while its catalog is being built, and closes
+// the connection.
+const HelloStatus HelloKind = "status"
+
 // HelloTimeout bounds how long the shared server waits for the hello line of
 // a connection before it refuses the connection.
 const HelloTimeout = 5 * time.Second
@@ -38,7 +45,7 @@ type HelloLine struct {
 // EncodeHelloLine encodes a hello line that carries nothing but its kind; a
 // browse hello is encoded with EncodeBrowseHelloLine.
 func EncodeHelloLine(kind HelloKind) ([]byte, error) {
-	if kind != HelloSession {
+	if kind != HelloSession && kind != HelloStatus {
 		return nil, fmt.Errorf("failed to encode hello line: unknown kind %q", kind)
 	}
 	return encodeHello(HelloLine{Kind: kind})
@@ -75,7 +82,7 @@ func DecodeHelloLine(line []byte) (HelloLine, error) {
 
 func (h HelloLine) validate() error {
 	switch h.Kind {
-	case HelloSession:
+	case HelloSession, HelloStatus:
 		return nil
 	case HelloBrowse:
 		if h.UIMaxResults < 1 || h.UIMaxResults > config.MaxUIResultLimit {

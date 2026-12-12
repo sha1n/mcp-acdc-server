@@ -6,9 +6,14 @@ package endpoint
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
+
+const socketSuffix = ".sock"
 
 // ErrSocketPathTooLong reports a socket path the platform cannot bind.
 var ErrSocketPathTooLong = errors.New("socket path exceeds the platform limit")
@@ -25,7 +30,7 @@ type Endpoint struct {
 // SocketPath returns the socket path of the shared server for identity,
 // rejecting a path longer than the platform allows.
 func (e Endpoint) SocketPath(identity string) (string, error) {
-	path, err := e.identityPath(identity, ".sock")
+	path, err := e.identityPath(identity, socketSuffix)
 	if err != nil {
 		return "", err
 	}
@@ -38,6 +43,30 @@ func (e Endpoint) SocketPath(identity string) (string, error) {
 // LockPath returns the lock file path of the shared server for identity.
 func (e Endpoint) LockPath(identity string) (string, error) {
 	return e.identityPath(identity, ".lock")
+}
+
+// SocketIdentities returns, sorted, the identities that have a socket
+// <identity>.sock in the directory, whether or not a shared server still
+// listens on it. An entry counts only if it is itself a socket: a symbolic
+// link is never followed. The directory is only listed, so no lock file is
+// opened or inspected.
+func (e Endpoint) SocketIdentities() ([]string, error) {
+	if e.dir == "" {
+		return nil, errEndpointNotOpened
+	}
+	// ReadDir returns the entries sorted by name, and so by identity.
+	entries, err := os.ReadDir(e.dir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list endpoint directory: %w", err)
+	}
+	var identities []string
+	for _, entry := range entries {
+		identity, isSocketName := strings.CutSuffix(entry.Name(), socketSuffix)
+		if isSocketName && ValidIdentity(identity) && entry.Type()&fs.ModeSocket != 0 {
+			identities = append(identities, identity)
+		}
+	}
+	return identities, nil
 }
 
 func (e Endpoint) identityPath(identity, suffix string) (string, error) {

@@ -174,6 +174,13 @@ func (l *sessionLinger) viewersQuiet(generation uint64) {
 	}
 }
 
+// viewersLive reports whether a viewer is live.
+func (l *sessionLinger) viewersLive() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.viewers.armed()
+}
+
 // occupy stops the linger for a session, hold or viewer that is about to
 // count, and reports false once the linger has shut the shared server down
 // or stopped.

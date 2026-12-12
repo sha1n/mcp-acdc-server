@@ -24,7 +24,7 @@ func TestAttach_ARefusedAdmissionClosesTheConnectionWithoutAReadyLineOrLogEntry(
 		attach(ctx, a.logger, a.serverConn, a.server, func(ctx context.Context) bool {
 			asked <- ctx
 			return false
-		}, "/var/log/acdc.log")
+		}, "/var/log/acdc.log", newClientRegistry())
 	}()
 
 	received, err := io.ReadAll(a.client)

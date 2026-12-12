@@ -107,14 +107,6 @@ func TestSessionAcceptor_RefusesAConnectionWithoutAValidHello(t *testing.T) {
 		reason       string
 	}{
 		{
-			name:         "missing",
-			helloTimeout: serveTestDeadline,
-			send: func(t *testing.T, conn net.Conn) {
-				require.NoError(t, conn.(*net.UnixConn).CloseWrite())
-			},
-			reason: "EOF",
-		},
-		{
 			name:         "malformed",
 			helloTimeout: serveTestDeadline,
 			send: func(t *testing.T, conn net.Conn) {

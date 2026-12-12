@@ -58,7 +58,7 @@ func startAttach(t *testing.T) *attachUnderTest {
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1.0"}, nil)
 	go func() {
 		defer close(a.done)
-		attach(ctx, logger, serverConn.(*net.UnixConn), server, nil, "/var/log/acdc.log")
+		attach(ctx, logger, serverConn.(*net.UnixConn), server, nil, "/var/log/acdc.log", newClientRegistry())
 	}()
 
 	require.NoError(t, client.SetDeadline(time.Now().Add(serveTestDeadline)))

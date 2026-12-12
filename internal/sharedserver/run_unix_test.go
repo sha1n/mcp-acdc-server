@@ -216,7 +216,7 @@ func TestAttach_ReadyLineWriteFailureClosesTheConnectionWithoutServing(t *testin
 
 	done := make(chan struct{})
 	go func() {
-		attach(context.Background(), slog.New(slog.DiscardHandler), conn, mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1.0"}, nil), nil, "")
+		attach(context.Background(), slog.New(slog.DiscardHandler), conn, mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1.0"}, nil), nil, "", newClientRegistry())
 		close(done)
 	}()
 
