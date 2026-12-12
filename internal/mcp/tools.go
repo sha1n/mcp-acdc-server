@@ -16,7 +16,7 @@ import (
 
 // SearchToolArgument represents arguments for search tool
 type SearchToolArgument struct {
-	Query string `json:"query" jsonschema:"The search query. Use natural language or keywords. Text between double quotes is matched as an exact phrase, and every result contains each exact phrase. The last word of a phrase also matches longer words that start with it, so \"environment variable\" matches \"environment variables\". A query longer than 16384 bytes is rejected."`
+	Query string `json:"query" jsonschema:"The search query: natural language or keywords. A chunk is returned when it matches any one unquoted word, and matching more words ranks it higher. Unquoted words match by English stem (\"run\" matches \"running\"); there is no typo tolerance or prefix matching. Text between double quotes is an exact phrase that every result must contain: words in order and adjacent, case ignored, no stemming, punctuation separating words. When the query has an exact phrase, its unquoted words only rank the results. The last word of a phrase also matches longer words that start with it, so \"environment variable\" matches \"environment variables\". Must not be blank or longer than 16384 bytes."`
 }
 
 // ReadToolArgument represents arguments for read tool

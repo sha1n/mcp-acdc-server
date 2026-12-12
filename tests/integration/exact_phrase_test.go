@@ -152,7 +152,7 @@ func TestSearchTool_QueryDescriptionMentionsExactPhrase(t *testing.T) {
 		var schema map[string]any
 		require.NoError(t, json.Unmarshal(raw, &schema))
 		description, _ := schemaObject(t, schemaObject(t, schema, "properties"), "query")["description"].(string)
-		require.Contains(t, description, "Use natural language or keywords.", "the existing text stays")
+		require.Contains(t, description, "natural language or keywords.", "the existing text stays")
 		require.Contains(t, description, "exact phrase")
 		require.Contains(t, description, "double", "the description names double quotes")
 		return

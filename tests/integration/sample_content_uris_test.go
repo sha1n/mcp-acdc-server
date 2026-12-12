@@ -10,9 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sha1n/mcp-acdc-server/internal/domain"
 	"github.com/sha1n/mcp-acdc-server/tests/integration/testkit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -167,4 +169,24 @@ func collectSampleURIs(t *testing.T, root string) map[string][]string {
 	})
 	require.NoError(t, err)
 	return cited
+}
+
+// TestSampleContent_ReadDescriptionMentionsChunkFragment guards the sample
+// manifest's read override against describing whole-document reads only.
+func TestSampleContent_ReadDescriptionMentionsChunkFragment(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(sampleContentDir, ".acdc", "config.yaml"))
+	require.NoError(t, err)
+	var manifest domain.Manifest
+	require.NoError(t, yaml.Unmarshal(raw, &manifest))
+
+	var read string
+	for _, tool := range manifest.Tools {
+		if tool.Name == "read" {
+			read = tool.Description
+		}
+	}
+	require.NotEmpty(t, read, "expected the sample manifest to override the read description")
+	require.Contains(t, read, "single chunk")
+	require.Contains(t, read, "'#fragment' suffix")
+	require.Contains(t, read, "exactly as returned by search")
 }

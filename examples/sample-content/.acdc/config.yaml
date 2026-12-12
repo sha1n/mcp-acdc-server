@@ -26,8 +26,8 @@ tools:
 
   - name: read
     description: |
-      Read the full content of a specified document. This tool allows you to retrieve the complete markdown content of any development document using its URI.
+      Read the full content of a development document, or a single chunk within it. This tool allows you to retrieve markdown content using a URI returned by search or a resource listing.
 
-      WHEN TO USE: Use this after you have found a relevant URI (e.g., via the search tool or by listing resources) and need to read its full content to understand specific standards, guidelines, or instructions.
+      WHEN TO USE: Use this after you have found a relevant URI (e.g., via the search tool or by listing resources) and need to read its content to understand specific standards, guidelines, or instructions.
 
-      HOW IT WORKS: Provide the URI of the document you wish to read without a file extension (e.g., '<scheme>://guides/getting-started', where <scheme> is `acdc` by default). The tool returns the full markdown content of the document with frontmatter removed.
+      HOW IT WORKS: Provide a document URI without a file extension (e.g., '<scheme>://guides/getting-started', where <scheme> is `acdc` by default) to read the whole document, or that same URI with a '#fragment' suffix (e.g., '<scheme>://guides/getting-started#key-concepts') to read a single chunk, exactly as returned by search. The tool returns markdown content with frontmatter removed.

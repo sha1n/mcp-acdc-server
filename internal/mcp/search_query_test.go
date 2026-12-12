@@ -247,11 +247,16 @@ func TestSearchTool_QueryDescriptionStatesExactPhraseMatching(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &schema))
 
 	description := schema.Properties["query"].Description
-	require.Contains(t, description, "The search query. Use natural language or keywords.")
-	require.Contains(t, description,
-		"Text between double quotes is matched as an exact phrase, and every result contains each exact phrase.")
-	require.Contains(t, description,
-		"The last word of a phrase also matches longer words that start with it")
+	for _, rule := range []string{
+		"The search query: natural language or keywords.",
+		"A chunk is returned when it matches any one unquoted word, and matching more words ranks it higher.",
+		`Unquoted words match by English stem ("run" matches "running"); there is no typo tolerance or prefix matching.`,
+		"Text between double quotes is an exact phrase that every result must contain: words in order and adjacent, case ignored, no stemming, punctuation separating words.",
+		"When the query has an exact phrase, its unquoted words only rank the results.",
+		`The last word of a phrase also matches longer words that start with it, so "environment variable" matches "environment variables".`,
+	} {
+		require.Contains(t, description, rule)
+	}
 }
 
 // The jsonschema tag cannot reference search.MaxQueryBytes, so this guards the
@@ -274,5 +279,5 @@ func TestSearchTool_QueryDescriptionStatesSizeLimit(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &schema))
 
 	require.Contains(t, schema.Properties["query"].Description,
-		fmt.Sprintf("A query longer than %d bytes is rejected.", search.MaxQueryBytes))
+		fmt.Sprintf("Must not be blank or longer than %d bytes.", search.MaxQueryBytes))
 }
