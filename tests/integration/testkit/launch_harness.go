@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"sync"
@@ -38,6 +39,12 @@ type LaunchUnderTest struct {
 	// in the test must not change the identity the launch ran with.
 	identity string
 }
+
+// errLaunchReturned closes host stdin once the launch has returned. It wraps
+// io.ErrClosedPipe for callers that treat any closed host stream alike, and
+// is distinct from every other closure, so WriteLineUnlessEnded can tell a
+// launch that ended from host stdin closed too early.
+var errLaunchReturned = fmt.Errorf("%w: the launch returned", io.ErrClosedPipe)
 
 type lineResult struct {
 	line []byte
@@ -118,7 +125,7 @@ func startLaunch(t testing.TB, params app.RunParams, binary identity.Binary, gat
 		gate.await()
 		l.err = app.RunWithDeps(ctx, params, flags, binary)
 		// Unblocks host reads and writes still pending on the ended launch.
-		hostIn.CloseWithError(io.ErrClosedPipe)
+		hostIn.CloseWithError(errLaunchReturned)
 		hostOut.CloseWithError(io.EOF)
 	}()
 	t.Cleanup(func() {
@@ -156,6 +163,19 @@ func (l *LaunchUnderTest) tearDown() {
 func (l *LaunchUnderTest) WriteLine(line string) {
 	l.t.Helper()
 	_, err := io.WriteString(l.stdin, line+"\n")
+	require.NoError(l.t, err)
+}
+
+// WriteLineUnlessEnded writes one host line as WriteLine does, except that a
+// launch that ended without reading it does not fail the test. Use it only
+// where the launch may end before it reads host stdin, which the launch never
+// promises to read.
+func (l *LaunchUnderTest) WriteLineUnlessEnded(line string) {
+	l.t.Helper()
+	_, err := io.WriteString(l.stdin, line+"\n")
+	if errors.Is(err, errLaunchReturned) {
+		return
+	}
 	require.NoError(l.t, err)
 }
 
