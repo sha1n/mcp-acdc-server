@@ -62,7 +62,7 @@ func RegisterListFlags(flags *pflag.FlagSet) {
 	flags.Bool(listClientsFlag, false, "List the clients (attached sessions) of the shared servers")
 	flags.Bool(listSettingsFlag, false, "List the settings each shared server runs with")
 	flags.String(listFormatFlag, listFormatTable, "Output format: table or json")
-	flags.Bool(listNoTruncFlag, false, "Print full IDs, timestamps and paths in a table on a terminal, as when the output is piped")
+	flags.Bool(listNoTruncFlag, false, "Print the full table on a terminal, with every server and column and full IDs, timestamps and paths, as when the output is piped")
 }
 
 // listOptions are the parsed flags of one list.
@@ -92,7 +92,8 @@ func parseListOptions(flags *pflag.FlagSet) (listOptions, error) {
 // RunList probes the shared servers of this user once and writes the
 // selected sections to params.Stdout, which gets nothing else. With none of
 // --servers, --clients and --settings it lists servers and clients. A table
-// has the full spellings when --no-trunc is set or stdout is not a terminal.
+// is in its full form when --no-trunc is set or stdout is not a terminal, and
+// in its compact form, fitted to the terminal width, otherwise.
 //
 // A scan that completes is a success whatever it found: no endpoint
 // directory, no server, stale or unanswering sockets. It fails on a bad

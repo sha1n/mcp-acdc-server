@@ -96,9 +96,12 @@ func listCommand() *cobra.Command {
 		Short: "List this user's shared servers and the clients on them",
 		Long: "List the shared servers this user is running and the clients (attached sessions) on them. " +
 			"--servers, --clients and --settings select the sections to list; with none of them, servers and " +
-			"clients are listed. What a selected section could not get from a server is listed under UNAVAILABLE. " +
-			"--format selects a table (the default) or json. On a terminal the table abbreviates IDs, times and " +
-			"paths to fit; --no-trunc prints them in full, as a table that is piped always does. " +
+			"clients are listed. What a selected section could not get from a server is listed under UNAVAILABLE, " +
+			"except a stale socket, which the compact table only counts. " +
+			"--format selects a table (the default) or json. On a terminal the table is compact: servers are grouped " +
+			"under their content directory, IDs, times and paths are abbreviated, the log path and live viewers " +
+			"are left out, and stale sockets are only counted. --no-trunc prints the full table, as a table that " +
+			"is piped always does. " +
 			"Per-session servers (server mode session) and SSE servers are not listed. " +
 			"list is not available on Windows.",
 		Args:         cobra.NoArgs,
