@@ -20,11 +20,6 @@ const (
 	unknownCell = "-"
 	// shortIDLength is the least an identity is abbreviated to.
 	shortIDLength = 12
-	// minCutContentDir is the least of a content directory a cut leaves
-	// after its ellipsis, so a narrow terminal still shows which directory
-	// it is.
-	minCutContentDir = 8
-	cutMark          = "…"
 )
 
 var (
@@ -34,13 +29,16 @@ var (
 	unavailableHeader = []string{"PID", "ID", "SECTION", "REASON"}
 )
 
-// TableOptions choose how RenderTable spells its values. They never change
-// which rows or columns it prints.
+// TableOptions choose how RenderTable spells its values and which of its two
+// forms it writes.
 type TableOptions struct {
-	// Full spells identities, times and paths in full and ignores Width and
-	// Home.
+	// Full selects the full form: identities, times and paths spelled in
+	// full, every column and every server. Width and Home are then ignored.
+	// Without it RenderTable writes the compact form meant for a terminal.
 	Full bool
-	// Width is the width of the terminal in columns; 0 is unlimited.
+	// Width is the width of the terminal in columns; 0 is unlimited. Only
+	// the content directory headings of the compact form are shortened to
+	// fit it.
 	Width int
 	// Now is the time ages are relative to.
 	Now time.Time
@@ -49,45 +47,57 @@ type TableOptions struct {
 	Home string
 }
 
-// RenderTable writes r as one block per selected section, in the order
-// SERVERS, CLIENTS, SETTINGS, followed by UNAVAILABLE, which is always
-// printed. A block is its title, a header row and one row per record (per
-// key, sorted, for SETTINGS); blocks are separated by one empty line.
+// RenderTable writes r as one block per selected section, separated by one
+// empty line. A block is its title, a header row and one row per record (per
+// key, sorted, for SETTINGS).
 //
-// With opts.Full an identity is whole, a time is UTC RFC 3339 and a path is
-// complete. Otherwise an identity is its shortest prefix of at least 12
-// characters that no other identity of r shares, a time is an age relative
-// to opts.Now, a path under opts.Home starts with ~, and the CONTENT DIR of
-// a SERVERS row wider than opts.Width is cut on the left behind an ellipsis.
+// With opts.Full it writes the full form: the blocks SERVERS, CLIENTS and
+// SETTINGS as selected, followed by UNAVAILABLE, which is always printed.
+// SERVERS has one row per server, stale ones included, with every column. An
+// identity is whole, a time is UTC RFC 3339 and a path is complete.
+//
+// Otherwise it writes the compact form. An identity is its shortest prefix
+// of at least 12 characters that no other identity of r shares, a time is an
+// age relative to opts.Now and a path under opts.Home starts with ~. Stale
+// servers and stale UNAVAILABLE entries are not shown; a last line counts
+// their distinct identities and points at the full form. SERVERS groups
+// consecutive servers with the same content directory under a heading line
+// that names it, shortened in the middle when wider than opts.Width, and
+// has no LIVE VIEWERS, LOG PATH or CONTENT DIR column; its header and rows
+// are indented by two spaces. A WEB UI block after it lists the URL of each
+// server that serves one, and is omitted when none does. UNAVAILABLE is
+// omitted when it has no row.
 //
 // Every value is written with its non-printable runes escaped, so nothing a
 // shared server or the file system supplies can move the cursor or break a
 // row. No colour or other terminal sequence is ever written.
 func RenderTable(w io.Writer, r Result, opts TableOptions) error {
 	spell := newSpelling(r, opts)
-	var blocks []block
-	if r.Selection.Servers {
-		blocks = append(blocks, serversBlock(r.Servers, spell))
+	var sections []string
+	if opts.Full {
+		sections = fullSections(r, spell)
+	} else {
+		sections = compactSections(r, spell)
 	}
-	if r.Selection.Clients {
-		blocks = append(blocks, clientsBlock(r.Clients, spell))
-	}
-	if r.Selection.Settings {
-		blocks = append(blocks, settingsBlock(r.Settings, spell))
-	}
-	blocks = append(blocks, unavailableBlock(r.Unavailable, spell))
-
-	var out bytes.Buffer
-	for i, b := range blocks {
-		if i > 0 {
-			out.WriteByte('\n')
-		}
-		b.writeTo(&out)
-	}
-	if _, err := w.Write(out.Bytes()); err != nil {
+	if _, err := io.WriteString(w, strings.Join(sections, "\n")); err != nil {
 		return fmt.Errorf("failed to write the list: %w", err)
 	}
 	return nil
+}
+
+// fullSections returns the blocks of the full form of r.
+func fullSections(r Result, spell spelling) []string {
+	var sections []string
+	if r.Selection.Servers {
+		sections = append(sections, serversBlock(r.Servers, spell).String())
+	}
+	if r.Selection.Clients {
+		sections = append(sections, clientsBlock(r.Clients, spell).String())
+	}
+	if r.Selection.Settings {
+		sections = append(sections, settingsBlock(r.Settings, spell).String())
+	}
+	return append(sections, unavailableBlock(r.Unavailable, spell).String())
 }
 
 // block is one titled table.
@@ -95,15 +105,15 @@ type block struct {
 	title  string
 	header []string
 	rows   [][]string
-	// fitWidth, when positive, is the width the last cell of a row is cut to
-	// fit the row in.
-	fitWidth int
+	// indent prefixes the header and every row.
+	indent string
+	// headings, when set, holds per row the heading line written before it,
+	// or "" for none.
+	headings []string
 }
 
-func (b block) writeTo(out *bytes.Buffer) {
-	out.WriteString(b.title)
-	out.WriteByte('\n')
-
+// String returns the block as lines, each ending with a newline.
+func (b block) String() string {
 	var aligned bytes.Buffer
 	tw := tabwriter.NewWriter(&aligned, 0, 0, 2, ' ', 0)
 	writeRow(tw, b.header)
@@ -113,45 +123,26 @@ func (b block) writeTo(out *bytes.Buffer) {
 	// Neither the tabwriter nor the buffer under it can fail.
 	_ = tw.Flush()
 
-	if b.fitWidth <= 0 {
-		out.Write(aligned.Bytes())
-		return
+	var out strings.Builder
+	out.WriteString(b.title + "\n")
+	for i, line := range strings.SplitAfter(aligned.String(), "\n") {
+		if line == "" {
+			continue
+		}
+		if i > 0 && i <= len(b.headings) && b.headings[i-1] != "" {
+			out.WriteString(b.headings[i-1] + "\n")
+		}
+		out.WriteString(b.indent + line)
 	}
-	lines := strings.SplitAfter(aligned.String(), "\n")
-	out.WriteString(lines[0])
-	for i, row := range b.rows {
-		line := strings.TrimSuffix(lines[i+1], "\n")
-		out.WriteString(fitLastCell(line, row[len(row)-1], b.fitWidth))
-		out.WriteByte('\n')
-	}
+	return out.String()
 }
 
 func writeRow(w io.Writer, cells []string) {
 	_, _ = io.WriteString(w, strings.Join(cells, "\t")+"\n")
 }
 
-// fitLastCell cuts last, which line ends with, on the left so that line is
-// width columns wide, keeping at least minCutContentDir of its characters.
-// A line that fits, or a cell too short to cut, is returned as it is.
-func fitLastCell(line, last string, width int) string {
-	excess := utf8.RuneCountInString(line) - width
-	if excess <= 0 {
-		return line
-	}
-	cell := []rune(last)
-	// The ellipsis takes one of the columns the cut frees.
-	keep := max(len(cell)-excess-1, minCutContentDir)
-	if keep >= len(cell) {
-		return line
-	}
-	return strings.TrimSuffix(line, last) + cutMark + string(cell[len(cell)-keep:])
-}
-
 func serversBlock(servers []Server, spell spelling) block {
 	b := block{title: "SERVERS", header: serversHeader}
-	if !spell.opts.Full {
-		b.fitWidth = spell.opts.Width
-	}
 	for _, s := range servers {
 		b.rows = append(b.rows, []string{
 			pidCell(s.PID),

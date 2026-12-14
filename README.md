@@ -239,12 +239,13 @@ On macOS and Linux, stdio launches that share a server identity (same settings, 
 
 `acdc-mcp browse`, with the same settings as a stdio launch, finds or starts the shared server for their server identity, starts its [Web UI](docs/web-ui.md#acdc-mcp-browse) on demand on `127.0.0.1`, prints the URL and opens the browser on it unless `--no-open` is set. Under the `session` server mode, and on Windows, it builds the index and serves the UI itself in the foreground until interrupted, with no shared server; on Windows it prints the URL and does not open a browser. The UI has no authentication, so other local users can read it.
 
-`acdc-mcp list` shows the shared servers you are running and the clients (attached sessions) on them, as a table or as JSON, and `acdc-mcp browse --pid <PID>` opens the Web UI of one of them by its process ID without starting anything. Per-session servers and SSE servers are not listed, and neither command is available on Windows. See [Listing shared servers](docs/configuration.md#listing-shared-servers):
+`acdc-mcp list` shows the shared servers you are running and the clients (attached sessions) on them, as a table or as JSON, and `acdc-mcp browse --pid <PID>` opens the Web UI of one of them by its process ID without starting anything. On a terminal the table is compact: servers are grouped under their content directory, log paths and live viewers are left out, and stale sockets are only counted; `--no-trunc`, a piped table and JSON show everything. Per-session servers and SSE servers are not listed, and neither command is available on Windows. See [Listing shared servers](docs/configuration.md#listing-shared-servers):
 
 ```bash
 acdc-mcp list                         # servers and clients
 acdc-mcp list --settings              # the settings each server runs with
 acdc-mcp list --format json           # the same result for scripts
+acdc-mcp list --no-trunc              # the full table on a terminal
 acdc-mcp browse --pid 12345           # open that server's Web UI
 ```
 

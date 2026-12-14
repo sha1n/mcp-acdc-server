@@ -308,7 +308,7 @@ It reads the sockets in the per-user endpoint directory ([Files and directories]
 
 **What is listed.** Only shared servers of the current user, found in the endpoint directory this command resolves (on Linux that depends on `XDG_RUNTIME_DIR`, so a launch made with a different value is not found). Per-session servers (`--server-mode session`, every launch on Windows, and launches that fell back) and SSE servers register nowhere and are not listed. On Windows, `list` fails with `shared server is not supported on windows`.
 
-**Sections.** `--servers`, `--clients` and `--settings` each select a section. With none of them, servers and clients are listed; with any of them, exactly the selected ones. A fourth section, unavailable, is always present: it names each server from which a selected clients or settings section could not be obtained, so an empty clients section means no client only when the server is not listed there.
+**Sections.** `--servers`, `--clients` and `--settings` each select a section. With none of them, servers and clients are listed; with any of them, exactly the selected ones. A fourth section, unavailable, names each server from which a selected clients or settings section could not be obtained, so an empty clients section means no client only when the server is not listed there. JSON and the full table always include it. The compact table leaves out its `stale` entries, which it only counts (a stale socket has no server behind it, so no client), and omits the section when nothing is left.
 
 | Flag | Effect |
 |------|--------|
@@ -316,9 +316,9 @@ It reads the sockets in the per-user endpoint directory ([Files and directories]
 | `--clients` | List the clients (attached sessions) |
 | `--settings` | List the settings each shared server runs with |
 | `--format` | `table` (default, also when piped) or `json` |
-| `--no-trunc` | Print a table in full on a terminal, as a piped table always is |
+| `--no-trunc` | Print the full table on a terminal, as a piped table always is, instead of the compact one |
 
-The selection decides the result; the format only decides how that result is written. A table and its JSON contain the same records, with the same fields, in the same order.
+The selection decides the result; the format only decides how that result is written. The full table and the JSON contain the same records, with the same fields, in the same order; the compact table a terminal gets leaves out some fields and the stale sockets (see **Table** below).
 
 **Server states.**
 
@@ -336,7 +336,7 @@ Newer versions may report other states.
 
 | Section | Table columns | JSON fields |
 |---------|---------------|-------------|
-| servers | `PID`, `STATE`, `CLIENTS`, `STARTED`, `VERSION`, `WEB UI`, `LIVE VIEWERS`, `LOG PATH`, `ID`, `CONTENT DIR` | `server_id`, `pid`, `state`, `version`, `started_at`, `client_count`, `viewers_live`, `ui_url`, `log_path`, `content_dir` |
+| servers | `PID`, `STATE`, `CLIENTS`, `STARTED`, `VERSION`, `WEB UI`, `LIVE VIEWERS`, `LOG PATH`, `ID`, `CONTENT DIR` (full table) | `server_id`, `pid`, `state`, `version`, `started_at`, `client_count`, `viewers_live`, `ui_url`, `log_path`, `content_dir` |
 | clients | `SESSION`, `PROXY PID`, `MCP HOST`, `ATTACHED`, `SERVER PID`, `ID` | `server_id`, `server_pid`, `session_id`, `proxy_pid`, `host_name`, `host_version`, `attached_at` |
 | settings | `PID`, `ID`, `KEY`, `VALUE`, one row per setting | `server_id`, `pid`, `values` (an object keyed by setting) |
 | unavailable | `PID`, `ID`, `SECTION`, `REASON` | `server_id`, `pid`, `section`, `reason` |
@@ -354,22 +354,33 @@ Newer versions may report other states.
 
 **Order.** Servers are ordered by content directory, then by identity, with servers whose content directory is unknown last. Clients follow the order of their servers, then attach time, then session ID. Settings and unavailable entries follow the order of their servers.
 
-**Table.** Each section is a title line, a header row and one row per record, with an empty line between sections; an empty section still prints its title and header. An unknown value is `-`. Non-printable characters in values are escaped. The table has no colour. When stdout is a terminal, the table abbreviates: `ID` is the first 12 characters of the identity (more when two listed identities share them), `STARTED` and `ATTACHED` are ages such as `3m ago`, the home directory is written `~`, and `CONTENT DIR` is cut on the left, marked with `…`, when a row is wider than the terminal. When stdout is not a terminal, or with `--no-trunc`, identities and paths are complete and times are UTC RFC 3339 timestamps.
+**Table.** Each section is a title line, a header row and one row per record, with an empty line between sections; an empty servers, clients or settings section still prints its title and header. An unknown value is `-`. Non-printable characters in values are escaped. The table has no colour. It has two forms.
+
+When stdout is not a terminal, or with `--no-trunc`, the table is in full: every server is a row, `stale` ones included, with every column of the fields table above; unavailable is always printed; identities and paths are complete and times are UTC RFC 3339 timestamps.
+
+When stdout is a terminal, the table is compact:
+
+- `ID` is the first 12 characters of the identity (more when two listed identities share them), `STARTED` and `ATTACHED` are ages such as `3m ago`, and the home directory is written `~`.
+- Servers are grouped by content directory. Each run of consecutive servers with the same content directory follows one heading line that names it, `(content dir unknown)` when it is unknown; the header and server rows are indented by two spaces. A heading wider than the terminal is shortened in the middle, marked with `…`, keeping its first named directory and as many of its last directories as fit; its last directory is never cut. Rows are never cut.
+- The servers section has the columns `PID`, `STATE`, `CLIENTS`, `STARTED`, `VERSION`, `WEB UI` and `ID`. `WEB UI` is `live` while the Web UI runs and a viewer holds off the linger, `yes` while it runs otherwise, and `-` when it does not run. `LIVE VIEWERS`, `LOG PATH` and `CONTENT DIR` are not columns; the log path and live viewers are shown only in the full table and in JSON.
+- A web UI section follows the servers section with the `PID`, `ID` and whole `URL` of each server whose Web UI runs, and is omitted when none does.
+- `stale` sockets are not shown, neither as servers nor as unavailable entries. The table ends with one line that counts them, such as `1 stale socket is not shown; --no-trunc lists it.`
+- The unavailable section is omitted when it has no entry.
 
 ```text
 SERVERS
-PID    STATE  CLIENTS  STARTED  VERSION  WEB UI  LIVE VIEWERS  LOG PATH                           ID            CONTENT DIR
-82843  ready  1        2m ago   v0.11.0  -       no            ~/Library/Logs/acdc-mcp/5ce1….log  5ce1e19aa479  ~/code/content
+  PID    STATE  CLIENTS  STARTED  VERSION  WEB UI  ID
+~/code/content
+  82843  ready  1        2m ago   v0.11.0  live    5ce1e19aa479
+
+WEB UI
+PID    ID            URL
+82843  5ce1e19aa479  http://127.0.0.1:53817/
 
 CLIENTS
 SESSION   PROXY PID  MCP HOST         ATTACHED  SERVER PID  ID
 987bf31c  82840      claude-code 2.1  2m ago    82843       5ce1e19aa479
-
-UNAVAILABLE
-PID  ID  SECTION  REASON
 ```
-
-(The log path is shortened here for the page; `list` prints it whole.)
 
 **JSON.** One object with the keys `servers`, `clients`, `settings` and `unavailable`, in that order. The key of a section that is not selected is absent; a selected section with no record is `[]`; `unavailable` is always present. An unknown value is `null`, identities are complete and times are UTC RFC 3339 timestamps. Setting values keep their types; durations are strings such as `30s`. Later versions may add fields, sections, states and reasons, and will not rename or remove the ones listed here.
 

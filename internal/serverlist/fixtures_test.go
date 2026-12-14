@@ -256,3 +256,62 @@ var errWrite = errors.New("write refused")
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
+
+// renderCompact returns the compact table exactly as written, trailing
+// spaces included: the compact form must not write any.
+func renderCompact(t testing.TB, r serverlist.Result, opts serverlist.TableOptions) string {
+	t.Helper()
+	require.False(t, opts.Full, "renderCompact renders the compact form only")
+	var out bytes.Buffer
+	require.NoError(t, serverlist.RenderTable(&out, r, opts))
+	return out.String()
+}
+
+// compactTable is a rendered compact table: its blocks, the group heading
+// of each row of its SERVERS block, and its stale summary ("" without one).
+type compactTable struct {
+	Blocks  []tableBlock
+	Groups  []string
+	Summary string
+}
+
+// parseCompactTable splits a rendered compact table into its blocks. The
+// SERVERS header and rows are indented by two spaces and each run of rows
+// follows the unindented heading of its group. A last block of one line
+// that mentions stale sockets is the stale summary.
+func parseCompactTable(t testing.TB, text string) compactTable {
+	t.Helper()
+	require.True(t, strings.HasSuffix(text, "\n"), "the table must end with a newline:\n%q", text)
+	table := compactTable{Groups: []string{}}
+	chunks := strings.Split(strings.TrimSuffix(text, "\n"), "\n\n")
+	if last := chunks[len(chunks)-1]; !strings.Contains(last, "\n") && strings.Contains(last, "stale socket") {
+		table.Summary = last
+		chunks = chunks[:len(chunks)-1]
+	}
+	for _, chunk := range chunks {
+		if !strings.HasPrefix(chunk, "SERVERS\n") {
+			table.Blocks = append(table.Blocks, parseTable(t, chunk+"\n")...)
+			continue
+		}
+		lines := strings.Split(chunk, "\n")
+		require.GreaterOrEqual(t, len(lines), 2, "a block is a title line and a header row:\n%q", chunk)
+		header, indented := strings.CutPrefix(lines[1], "  ")
+		require.True(t, indented, "the SERVERS header row is indented by two spaces:\n%q", chunk)
+		block := tableBlock{Title: lines[0], Header: cellSeparator.Split(header, -1), Rows: [][]string{}}
+		group := ""
+		for _, line := range lines[2:] {
+			row, indented := strings.CutPrefix(line, "  ")
+			if !indented {
+				group = line
+				continue
+			}
+			require.NotEmpty(t, group, "row %q precedes every group heading", line)
+			cells := cellSeparator.Split(row, -1)
+			require.Len(t, cells, len(block.Header), "row %q of block %s", line, block.Title)
+			block.Rows = append(block.Rows, cells)
+			table.Groups = append(table.Groups, group)
+		}
+		table.Blocks = append(table.Blocks, block)
+	}
+	return table
+}

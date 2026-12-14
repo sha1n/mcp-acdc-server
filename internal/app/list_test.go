@@ -193,10 +193,12 @@ func TestRunList_PassesItsContextToTheProbe(t *testing.T) {
 }
 
 func TestRunList_TableSpelling(t *testing.T) {
-	// Narrow enough that the content directory of the server row is cut.
-	const width = 100
+	// Narrower than the content directory heading, ~/work/projects/documentation/team-handbook/content
+	// (51 columns), so only the terminal width shortens it in the middle.
+	const width = 30
 	short := serverlist.TableOptions{Width: width, Now: listTestNow, Home: listTestHome}
-	require.Contains(t, listTestTable(t, serverlist.Selection{}, short), "…", "precondition: the width cuts the content directory")
+	require.Contains(t, listTestTable(t, serverlist.Selection{}, short), "\n~/…/team-handbook/content\n", "precondition: the width shortens the content directory heading")
+	require.Contains(t, listTestTable(t, serverlist.Selection{}, serverlist.TableOptions{Now: listTestNow, Home: listTestHome}), "\n~/work/projects/documentation/team-handbook/content\n", "precondition: without a width the heading is whole")
 	require.Contains(t, listTestTable(t, serverlist.Selection{}, short), "1h ago", "precondition: ages are relative to the injected time")
 	tests := []struct {
 		name       string

@@ -64,14 +64,14 @@ func TestRenderTable_ANoStatusServerHasTheStartTimeAndContentDirOfItsProcess(t *
 	result := serverlist.Build([]sharedserver.Probe{probe}, serverlist.Selection{})
 
 	full := parseTable(t, renderTable(t, result, fullOptions(t)))
-	short := parseTable(t, renderTable(t, result, serverlist.TableOptions{Now: fixedNow(t), Home: "/home/u"}))
+	short := parseCompactTable(t, renderCompact(t, result, serverlist.TableOptions{Now: fixedNow(t), Home: "/home/u"}))
 
 	assert.Equal(t, []string{"no-status"}, tableColumn(t, full, "SERVERS", "STATE"))
 	assert.Equal(t, []string{"-"}, tableColumn(t, full, "SERVERS", "VERSION"))
 	assert.Equal(t, []string{"2025-06-01T10:00:00Z"}, tableColumn(t, full, "SERVERS", "STARTED"))
 	assert.Equal(t, []string{"/home/u/docs"}, tableColumn(t, full, "SERVERS", "CONTENT DIR"))
-	assert.Equal(t, []string{"6m ago"}, tableColumn(t, short, "SERVERS", "STARTED"))
-	assert.Equal(t, []string{"~/docs"}, tableColumn(t, short, "SERVERS", "CONTENT DIR"))
+	assert.Equal(t, []string{"6m ago"}, tableColumn(t, short.Blocks, "SERVERS", "STARTED"))
+	assert.Equal(t, []string{"~/docs"}, short.Groups, "the content dir is the heading of the server's group")
 }
 
 func TestRenderers_ANoStatusServerWithoutProcessInfoShowsItAsUnknown(t *testing.T) {
