@@ -12,6 +12,7 @@ import (
 	"github.com/sha1n/mcp-acdc-server/internal/content"
 	"github.com/sha1n/mcp-acdc-server/internal/domain"
 	"github.com/sha1n/mcp-acdc-server/internal/mcp"
+	"github.com/sha1n/mcp-acdc-server/internal/ontology"
 	"github.com/sha1n/mcp-acdc-server/internal/prompts"
 	"github.com/sha1n/mcp-acdc-server/internal/resources"
 	"github.com/sha1n/mcp-acdc-server/internal/search"
@@ -92,7 +93,7 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 
 	warnIfLegacyLayoutIgnored(logger, cp, resolved.defaulted, discovery)
 
-	resourceProvider, err := assembleResourceProvider(discovery, settings.CrossRef, settings.Scheme)
+	resourceProvider, err := assembleResourceProvider(logger, discovery, settings.CrossRef, settings.Scheme)
 	if err != nil {
 		return Components{}, fmt.Errorf("failed to create resource provider: %w", err)
 	}
@@ -130,7 +131,7 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 			return deps.discover(ctx, logger, cp, metadata.Index, settings.Scheme, discoverOpts...)
 		},
 		assemble: func(discovery resources.DiscoveryResult) (*resources.ResourceProvider, error) {
-			return assembleResourceProvider(discovery, settings.CrossRef, settings.Scheme)
+			return assembleResourceProvider(logger, discovery, settings.CrossRef, settings.Scheme)
 		},
 		now:           time.Now,
 		interval:      refreshInterval,
@@ -163,14 +164,52 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 // result exactly the same way at startup and on every later refresh,
 // cross-ref transformer included, so a future change to provider options
 // cannot apply to only one of those call sites.
-func assembleResourceProvider(discovery resources.DiscoveryResult, crossRef bool, scheme string) (*resources.ResourceProvider, error) {
+func assembleResourceProvider(logger *slog.Logger, discovery resources.DiscoveryResult, crossRef bool, scheme string) (*resources.ResourceProvider, error) {
 	var opts []resources.Option
 	if crossRef {
 		opts = append(opts, resources.WithTransformer(
 			resources.NewCrossRefTransformer(discovery.Documents, scheme),
 		))
 	}
-	return resources.NewResourceProvider(discovery.Documents, discovery.Chunks, opts...)
+	provider, err := resources.NewResourceProvider(discovery.Documents, discovery.Chunks, opts...)
+	if err != nil {
+		return nil, err
+	}
+	logOntologyDiagnostics(logger, provider.OntologyDiagnostics())
+	return provider, nil
+}
+
+const maxOntologyDiagnosticLogs = 20
+
+// logOntologyDiagnostics reports graph build problems: one summary Warn and
+// at most maxOntologyDiagnosticLogs per-issue Warns.
+func logOntologyDiagnostics(logger *slog.Logger, diags ontology.Diagnostics) {
+	total := len(diags.Dangling) + len(diags.DuplicateAlias) + len(diags.OwnsConflicts)
+	if total == 0 {
+		return
+	}
+	logger.Warn("ontology graph has diagnostics",
+		"dangling", len(diags.Dangling),
+		"duplicate_alias", len(diags.DuplicateAlias),
+		"owns_conflicts", len(diags.OwnsConflicts),
+		"omitted", max(0, total-maxOntologyDiagnosticLogs),
+	)
+	logged := 0
+	logIssue := func(kind, detail string) {
+		if logged < maxOntologyDiagnosticLogs {
+			logger.Warn("ontology diagnostic", "kind", kind, "detail", detail)
+			logged++
+		}
+	}
+	for _, d := range diags.Dangling {
+		logIssue("dangling", fmt.Sprintf("%s %s %q: %s", d.From, d.Type, d.Target, d.Reason))
+	}
+	for _, detail := range diags.DuplicateAlias {
+		logIssue("duplicate_alias", detail)
+	}
+	for _, detail := range diags.OwnsConflicts {
+		logIssue("owns_conflict", detail)
+	}
 }
 
 // warnIfLegacyLayoutIgnored flags the likely cause of a silently empty

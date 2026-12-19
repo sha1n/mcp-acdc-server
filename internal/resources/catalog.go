@@ -6,6 +6,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sha1n/mcp-acdc-server/internal/domain"
+	"github.com/sha1n/mcp-acdc-server/internal/ontology"
 )
 
 // Catalog is the read side of a discovered source and chunk catalog: the
@@ -64,4 +65,9 @@ func (h *CatalogHolder) ReadResource(uri string) (string, error) {
 // call; a later Swap does not affect an in-flight stream.
 func (h *CatalogHolder) StreamChunks(ctx context.Context, ch chan<- domain.Chunk) error {
 	return h.current.Load().StreamChunks(ctx, ch)
+}
+
+// Ontology returns the ontology graph of the current snapshot.
+func (h *CatalogHolder) Ontology() *ontology.Graph {
+	return h.current.Load().Ontology()
 }

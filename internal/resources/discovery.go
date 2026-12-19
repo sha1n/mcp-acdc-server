@@ -306,6 +306,7 @@ func discoverLegacy(ctx context.Context, logger *slog.Logger, cp *content.Conten
 		source := buildParsedSource(parsed, content.SourceOptions{
 			URI: uri, FilePath: file.path, RelativePath: file.relativePath, Raw: raw,
 		})
+		attachOntology(logger, &source, parsed.Metadata, file.relativePath)
 		chunks := chunkParsedSource(source, parsed)
 		result.Documents = append(result.Documents, source)
 		result.Chunks = append(result.Chunks, chunks...)
@@ -427,6 +428,7 @@ func buildCatalog(ctx context.Context, logger *slog.Logger, root string, files [
 		source := buildParsedSource(parsed, content.SourceOptions{
 			URI: uri, FilePath: filePath, RelativePath: relativePath, Raw: raw,
 		})
+		attachOntology(logger, &source, parsed.Metadata, relativePath)
 		chunks := chunkParsedSource(source, parsed)
 		result.Documents = append(result.Documents, source)
 		result.Chunks = append(result.Chunks, chunks...)
@@ -436,6 +438,21 @@ func buildCatalog(ctx context.Context, logger *slog.Logger, root string, files [
 			"skipped", skipped, "indexed", len(result.Documents), "root", root)
 	}
 	return result, nil
+}
+
+// attachOntology sets source.Ontology from the frontmatter's ontology block.
+// An invalid block costs only the ontology: the document stays indexed as
+// plain Markdown, matching the per-document skip policy of discovery.
+func attachOntology(logger *slog.Logger, source *domain.Document, metadata map[string]any, relativePath string) {
+	spec, warnings, err := content.ParseOntology(metadata)
+	if err != nil {
+		logger.Warn("Ignoring invalid ontology block", "file", relativePath, "error", err)
+		return
+	}
+	for _, warning := range warnings {
+		logger.Warn("Ontology block warning", "file", relativePath, "warning", warning)
+	}
+	source.Ontology = spec
 }
 
 func skipSelectedFile(logger *slog.Logger, reason, relativePath string, err error) {
