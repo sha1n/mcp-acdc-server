@@ -287,7 +287,7 @@ A connection lost after the session is attached is a crash. The session proxy co
 - every ordinary request that was waiting for a response is answered with the JSON-RPC error `{"code":-32000,"message":"shared server connection lost before a response was received"}` and is not sent again; the code and message are public contract. Open `subscriptions/listen` requests are the exception: they get no error and are kept, to be re-issued as described below. A request the host cancelled with `notifications/cancelled` before the crash gets no error and is not re-issued, as the MCP specification has a cancelled request get no response;
 - messages the host sends during the outage are held, in order and without a limit, and sent once recovery completes;
 - for a host that opened the session with `initialize`, the handshake and the last `logging/setLevel` are replayed; the kept `subscriptions/listen` requests are re-issued with the same id;
-- the session proxy then sends `notifications/resources/list_changed` and `notifications/prompts/list_changed`, whether or not anything changed: after an `initialize` handshake, each one whose `listChanged` capability the host saw advertised; otherwise, on each re-opened listen stream, those it subscribed to. The server's `initialize` result advertises `resources.listChanged` and `prompts.listChanged` as `true` when the content has at least one document or prompt respectively, and omits that capability otherwise; it advertises `tools` without `listChanged` (`"tools":{}`, that is, `false`), as tools are fixed by the binary and get no announcement;
+- the session proxy then sends `notifications/resources/list_changed` and `notifications/prompts/list_changed`, whether or not anything changed: after an `initialize` handshake, each one whose `listChanged` capability the host saw advertised; otherwise, on each re-opened listen stream, those it subscribed to. The server's `initialize` result advertises `resources.listChanged` and `prompts.listChanged` as `true` when the content has at least one document or prompt respectively, and omits that capability otherwise; it advertises `tools` without `listChanged` (`"tools":{}`, that is, `false`), as the tool list is fixed for the server's lifetime by the binary and the startup manifest, and gets no announcement;
 - because the identity is computed again, a recovered session moves to the current manifest and prompts; see [Content fixed at startup](#also-on-a-per-session-server).
 
 There is no limit on successive recoveries. A connection lost while the session proxy writes the change announcements to the host is a new crash and starts another recovery. While the session proxy is reaching a shared server or replaying, stdin end of file ends it normally.
@@ -514,6 +514,29 @@ Every limitation below comes from sharing or proxying and is avoided by [opting 
 #### Test coverage (contributors)
 
 - Code run in a subprocess contributes no coverage. The in-process tests do not prove that the operating system releases the lock when a process dies; one binary-tier test does.
+
+## Tool Descriptions
+
+By default the server registers two tools, `search` and `read`. When the manifest [enables the ontology](authoring-resources.md#ontology-block), it registers five: `get_entity_subgraph`, `get_blast_radius` and `check_boundary` as well, and `search` gains `graph_depth`. With the ontology enabled, the ontology tools are registered even when no document declares an [ontology entity](authoring-resources.md#ontology-frontmatter), because the tool list is fixed for the life of the process while a content refresh can add entities; until one exists `get_entity_subgraph` and `get_blast_radius` answer `No ontology entities are indexed.`, and `check_boundary` returns that text as a tool error with no verdict.
+
+The switch is part of the manifest, so toggling it follows [Manifest and prompt edits](#manifest-and-prompt-edits): sessions launched after the edit get a new shared server with the new tool list, and running sessions keep theirs.
+
+Each tool has a built-in description. The `tools` block of the manifest replaces the description of any tool by name; tools it does not name keep their defaults. Only the description changes: the argument names and their ranges (`depth` 1–2, `max_depth` 1–5, `graph_depth` 0–2) are fixed. An override for an ontology tool is ignored while the ontology is disabled.
+
+```yaml
+# .acdc/config.yaml (excerpt; the server block is still required)
+tools:
+  - name: get_entity_subgraph
+    description: >-
+      Show a service, contract, invariant or ADR of this monorepo and what it
+      is related to. Pass the service alias, for example "checkout".
+  - name: get_blast_radius
+    description: >-
+      List the services and contracts that may break when the given one
+      changes. Run it before changing a public contract.
+```
+
+See [`tools` block](authoring-resources.md#tools-block) for the required fields and validation.
 
 ## Examples
 

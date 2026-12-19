@@ -26,7 +26,7 @@ content/
 
 ## Manifest (`.acdc/config.yaml`)
 
-The `.acdc/config.yaml` file in the root of your content directory overrides the [built-in zero-config defaults](#zero-config-defaults-no-manifest): it defines server info and instructions explicitly, and controls tool descriptions and the selection. The file is optional — omit it to run with defaults — but once present, the fields below are required within it, and an invalid or unreadable manifest fails startup.
+The `.acdc/config.yaml` file in the root of your content directory overrides the [built-in zero-config defaults](#zero-config-defaults-no-manifest): it defines server info and instructions explicitly, and controls tool descriptions, the selection and the ontology. The file is optional — omit it to run with defaults — but once present, the fields below are required within it, and an invalid or unreadable manifest fails startup.
 
 ### Structure
 
@@ -38,6 +38,10 @@ server:
     You are an assistant with access to documentation.
     Use the search tool to find relevant information before answering.
     Always cite documents by their URI when referencing them.
+
+# Optional: enable the ontology (default: disabled)
+ontology:
+  enabled: true
 ```
 
 ### `server` block
@@ -78,7 +82,7 @@ instructions: |
 
 ### `tools` block
 
-The `tools` block allows overriding descriptions for the server's available tools (`search` and `read`). If this block is omitted, the server provides high-quality default descriptions for these tools.
+The `tools` block allows overriding descriptions for the server's available tools (`search` and `read`, plus `get_entity_subgraph`, `get_blast_radius` and `check_boundary` when the [ontology is enabled](#ontology-block)). An override for an ontology tool while the ontology is disabled is ignored. If this block is omitted, the server provides high-quality default descriptions for these tools.
 
 You might want to override these defaults to provide more specific instructions for your AI agents, such as adding examples tailored to your content or adjusting the tool's perceived scope to better fit your domain.
 
@@ -89,6 +93,16 @@ If you provide a tool in this section, it requires:
 | `name`        | Yes      | Tool identifier (must be unique)         |
 | `description` | Yes      | Human-readable description of the tool   |
 
+### `ontology` block
+
+The `ontology` block turns on the [ontology](#ontology-frontmatter). It is optional and off by default.
+
+| Field     | Required | Default | Description |
+| --------- | -------- | ------- | ----------- |
+| `enabled` | No       | `false` | Parse `ontology:` frontmatter blocks into a graph and register the ontology tools |
+
+Without a manifest, without the block, or with `enabled: false`, the server registers only `search` and `read`, and `search` has no `graph_depth` argument. With `enabled: true` it also registers `get_entity_subgraph`, `get_blast_radius` and `check_boundary`. The switch is read once at startup, like the rest of the manifest; see [Manifest and prompt edits](configuration.md#manifest-and-prompt-edits) for when an edit takes effect. It has no command-line flag or environment variable.
+
 ### Validation
 
 The server validates `.acdc/config.yaml` at startup and will fail to start if:
@@ -97,6 +111,7 @@ The server validates `.acdc/config.yaml` at startup and will fail to start if:
 - `server.instructions` is missing or empty
 - Any tool defined in the `tools` section is missing a `name` or `description`
 - Duplicate tool names exist
+- `ontology.enabled` is not a boolean (for example `enabled: "maybe"` or `enabled: [true]`)
 
 ## Chunking and Chunk URIs
 
@@ -333,6 +348,102 @@ The URI scheme can be customized via the `--uri-scheme` flag or `ACDC_MCP_URI_SC
 See [Configuration Reference](configuration.md) for details.
 
 The same scheme applies to a [selection](#selection-index), except the document path is relative to `--content-dir` instead of `.acdc/resources/` (e.g. `docs/setup/intro.md` → `acdc://docs/setup/intro`). Chunks within a document are addressed with a `#fragment` suffix on the document URI — see [Reading by URI](#reading-by-uri).
+
+## Ontology Frontmatter
+
+These blocks are read only when the manifest [enables the ontology](#ontology-block); otherwise they are ignored, and if any indexed document has a top-level `ontology` key the server logs once at startup, at INFO level: `Ontology blocks found but the ontology is disabled` with the `documents` count and the hint `set ontology.enabled: true in .acdc/config.yaml`.
+
+A document becomes an **ontology entity** when its frontmatter has an `ontology:` block. Entities and their relations form a graph that the `get_entity_subgraph` and `get_blast_radius` tools and the `graph_depth` argument of `search` read. All ontology keys live inside the block; top-level keys such as `type:` or `status:` are not read, so existing frontmatter is unaffected. The block works in both a [selection](#selection-index) and the [resources directory](#frontmatter-in-the-resources-directory), and adds no required fields to either.
+
+### Example
+
+**File:** `services/checkout/README.md` (URI `acdc://services/checkout/README`)
+
+```yaml
+---
+name: Checkout Service
+description: Turns a cart into a placed order.
+ontology:
+  id: checkout
+  type: module
+  owns:
+    - services/checkout/**
+  relations:
+    depends_on: [pricing, promotions-api, logger]
+    implements: [checkout-api]
+---
+```
+
+**File:** `libs/logger/README.md`
+
+```yaml
+---
+name: Logger Library
+description: Structured logging shared by every service.
+ontology:
+  id: logger
+  type: module
+  utility_hub: true
+  owns:
+    - libs/logger/**
+---
+```
+
+[`examples/monorepo-ontology`](../examples/monorepo-ontology/) is a complete content directory of modules, contracts, an invariant and ADRs. [Setting Up an Ontology for a Repository](ontology-setup.md) walks through modeling, verifying and connecting agents to your own repository.
+
+### Fields
+
+| Field | Required | Description |
+| ----- | -------- | ----------- |
+| `type` | Yes | `module`, `contract`, `invariant` or `adr`. |
+| `id` | No | An alias for the entity. Must not contain `://`. |
+| `owns` | No | A list of path globs the entity is responsible for. Only `module` and `contract` entities may own paths. |
+| `utility_hub` | No | `true` marks an entity that many others depend on. Default `false`. |
+| `relations` | No | A mapping from relation type to a list of target entity references. |
+
+### Entity IDs and Aliases
+
+An entity's ID is its document URI (see [URI Generation](#uri-generation)). A relation target, and the `entity` argument of the tools, may be the URI, the URI with a chunk `#fragment` (which refers to the whole document), or the alias from `id`. Aliases keep references readable and keep working under a custom `--uri-scheme`, where URIs written with `acdc://` would not resolve. When two entities declare the same alias, the one whose URI sorts first keeps it and a warning is logged.
+
+### Relation Types
+
+| Relation | Meaning |
+| -------- | ------- |
+| `depends_on` | The entity uses the target. |
+| `implements` | The entity (usually a module) implements the target (usually a contract). |
+| `governs` | The entity (usually an ADR) governs the target. |
+| `constrains` | The entity (usually an invariant) constrains the target. |
+| `supersedes` | The entity replaces the target (usually an earlier ADR). |
+
+Targets are deduplicated and sorted. A relation from an entity to itself is dropped. Cycles are allowed.
+
+Relations are followed in both directions when listing related entities. Neighbors are ordered by hop count, then by score, then by ID. The score is the product of the relation weights along the path (`depends_on` and `implements` 1.0, `governs` and `constrains` 0.8, `supersedes` 0.5) divided by the square root of the greater of one and the incoming `depends_on` plus `implements` edge count of the neighbor, so widely used entities rank lower (**hub dampening**). `governs`, `constrains` and `supersedes` relations do not count, so attaching ADRs to an entity does not lower its rank.
+
+`get_blast_radius` follows only incoming `depends_on` and `implements` relations: it lists the entities that depend on or implement the given one, transitively. It does not continue from a module to the consumers of the contracts it implements; for a module that implements contracts, its output ends with a line naming them, so you can run `get_blast_radius` on each contract.
+
+### Owns Globs
+
+`owns` globs use the same syntax as [selection patterns](#pattern-semantics): they are matched, case-sensitively, against slash-separated paths relative to `--content-dir`, and `**` matches zero or more path segments. A glob must be relative and must not contain `..`, `.` or empty path segments (such as `./private/**`, `a//b` or a trailing `/`); write the canonical form instead. A glob does not have to match a document: it can claim source files that are not indexed.
+
+When several globs match a path, the most specific one wins. A glob is more specific when its literal prefix (the part before the first wildcard) has more path segments, then when it has fewer wildcards, then when it is longer; the remaining ties go to the entity ID that sorts first. In the example monorepo, `services/promotions/api/**` (contract `promotions-api`) wins over `services/promotions/**` (module `promotions`) for `services/promotions/api/v1.yaml`. Globs of different entities with the same literal directory base and the same wildcard count are logged as a potential conflict: one warning per base and wildcard count, naming the entity and glob with the highest priority and up to five other entities in ID order, followed by `(+N more)` when there are more: `owns conflict on base "<base>" with N wildcard(s): <winner> (<glob>) has the highest priority over K node(s): <others>; all globs stay active`. All globs stay active; the first matching rule in specificity order wins for each path, so globs such as `svc/*.go` and `svc/*.ts` share a warning but never compete for a file.
+
+### Utility Hubs
+
+Mark broadly shared entities, such as a logging library, with `utility_hub: true`:
+
+- `search` with `graph_depth` never lists them as related context.
+- `get_entity_subgraph` lists them as direct neighbors but does not expand through them at depth 2.
+- `get_blast_radius` treats them like any other entity.
+
+### Invalid Blocks and Dangling Targets
+
+An ontology problem never drops a document: it is still indexed, searchable and readable like any other.
+
+- **Block ignored, with a warning naming the file:** the block is not a mapping; `type` is missing or unknown; `id` is not a string or contains `://`; `utility_hub` is not a boolean; `owns` is not a list of strings, or a glob is empty, absolute, contains `..`, `.` or empty path segments, or is not a valid pattern; `relations` is not a mapping, or a target list is not a list of non-empty strings. The document is not an entity.
+- **Part ignored, with a warning:** an unknown key inside the block, an unknown relation type, or `owns` on an `invariant` or `adr` entity. The rest of the block is used.
+- **Dangling target:** a relation target that is not a known entity, including a document without an `ontology:` block. The relation is dropped from the graph, a warning is logged when the catalog is built, and `get_entity_subgraph` lists it under `Unresolved` in the entity summary. It resolves on the next content refresh after the target is added.
+
+Warnings go to stderr; a content refresh picks up an edited block like any other edit.
 
 ## Complete Example
 

@@ -40,6 +40,15 @@ This example serves one directory of notes — decisions, preferences, lessons, 
 - **Pattern**: A selection over all Markdown in a dedicated directory, registered with its own name and URI scheme.
 - **Guide**: [Global Corpus Guide](global-corpus/README.md)
 
+### 5. Monorepo Ontology (Typed architecture graph)
+**Location:** [`monorepo-ontology/`](monorepo-ontology/)
+
+A mini monorepo (`checkout`, `pricing`, `promotions` and a shared `logger` utility hub) whose documents declare `ontology:` frontmatter: modules, contracts, an invariant and ADRs, with `owns` globs and typed relations. Its manifest enables the ontology (`ontology: {enabled: true}`). Run `acdc-mcp --content-dir ./examples/monorepo-ontology` and call `get_entity_subgraph`, `get_blast_radius`, or `search` with `graph_depth`.
+
+- **Pattern**: A selection over Markdown next to the code it describes, with typed ontology relations.
+- **Setup guide**: [Setting Up an Ontology for a Repository](../docs/ontology-setup.md) applies the same pattern to your own repository.
+- **Guide**: [Ontology Frontmatter](../docs/authoring-resources.md#ontology-frontmatter)
+
 ---
 
 ## 📂 Sample Content
@@ -49,7 +58,7 @@ The Docker examples (`docker-local-content/` and `docker-image-content/`) use th
 - `.acdc/resources/`: Documents (with frontmatter and keywords).
 - `.acdc/prompts/`: Parameterised prompts the agent can invoke.
 
-`global-corpus/` carries its own sample under `corpus/`. `repository-docs/` is self-contained and instead points at an existing repository's own `docs/` directory — see its guide for setup.
+`global-corpus/` carries its own sample under `corpus/`; `monorepo-ontology/` is its own content directory. `repository-docs/` is self-contained and instead points at an existing repository's own `docs/` directory — see its guide for setup.
 
 ## 📖 Related Guides
 
