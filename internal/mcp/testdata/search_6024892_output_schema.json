@@ -1,0 +1,78 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "query": {
+      "description": "The query the results answer",
+      "type": "string"
+    },
+    "results": {
+      "description": "Matching chunks in rank order; empty when nothing matched",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "description": "Chunk body; present only in content result mode",
+            "type": "string"
+          },
+          "endLine": {
+            "description": "Last line of the chunk in the source document",
+            "type": "integer"
+          },
+          "headingPath": {
+            "description": "Headings enclosing the chunk, outermost first",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "score": {
+            "description": "Relevance score",
+            "type": "number"
+          },
+          "snippet": {
+            "description": "Single-line excerpt with hits wrapped in \u003cmark\u003e tags",
+            "type": "string"
+          },
+          "sourcePath": {
+            "description": "Path of the source document relative to its content location",
+            "type": "string"
+          },
+          "sourceTitle": {
+            "description": "Title of the source document",
+            "type": "string"
+          },
+          "sourceUri": {
+            "description": "URI of the source document",
+            "type": "string"
+          },
+          "startLine": {
+            "description": "First line of the chunk in the source document",
+            "type": "integer"
+          },
+          "uri": {
+            "description": "Chunk URI; pass it to read to fetch the chunk",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uri",
+          "sourceUri",
+          "sourceTitle",
+          "sourcePath",
+          "headingPath",
+          "startLine",
+          "endLine",
+          "score",
+          "snippet"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "query",
+    "results"
+  ],
+  "type": "object"
+}

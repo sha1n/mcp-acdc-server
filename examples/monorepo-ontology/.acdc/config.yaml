@@ -1,0 +1,15 @@
+server:
+  name: Monorepo Ontology Example
+  version: 1.0.0
+  instructions: |
+    Documentation for a small commerce monorepo. Modules, contracts, invariants and ADRs carry an
+    `ontology:` frontmatter block, so get_entity_subgraph and get_blast_radius can explain how they relate.
+
+ontology:
+  enabled: true
+
+index:
+  include:
+    - docs/**/*.md
+    - services/**/*.md
+    - libs/**/*.md

@@ -94,7 +94,7 @@ func querySession(t *testing.T, searcher search.Searcher, logs *syncBuffer) *mcp
 	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	s := newTestServer()
-	RegisterSearchTool(logger, s, searcher, noopRevalidator{},
+	RegisterSearchTool(logger, s, searcher, nil, noopRevalidator{},
 		config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences},
 		domain.ManifestTool{Name: "search", Description: "Search"})
 	return connectClient(context.Background(), t, s, nil)

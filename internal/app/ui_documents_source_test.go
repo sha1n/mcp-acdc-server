@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log/slog"
 	"path/filepath"
 	"testing"
 
@@ -29,7 +30,7 @@ func crossRefSourceDiscovery() resources.DiscoveryResult {
 }
 
 func TestCatalogDocuments_DocumentCarriesAuthoredSourceAndServedContent(t *testing.T) {
-	provider, err := assembleResourceProvider(crossRefSourceDiscovery(), true, "acdc")
+	provider, err := assembleResourceProvider(slog.New(slog.DiscardHandler), crossRefSourceDiscovery(), true, "acdc")
 	require.NoError(t, err)
 	holder := resources.NewCatalogHolder(provider)
 	mcpBody, err := holder.ReadResource("acdc://docs/guide")

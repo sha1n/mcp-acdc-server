@@ -121,7 +121,7 @@ func TestConfiguredSearch_LegacyDiscoveryUnaffected(t *testing.T) {
 	require.Contains(t, uris, "acdc://doc-a")
 	require.Contains(t, uris, "acdc://doc-b")
 
-	// The search/read tool input schemas remain unchanged: query only, uri only.
+	// Without a manifest the ontology is disabled, so the search/read input schemas match v0.11.0: query only, uri only.
 	toolsResult, err := client.ListTools(ctx)
 	require.NoError(t, err)
 	schemasByTool := make(map[string]any)
@@ -129,6 +129,7 @@ func TestConfiguredSearch_LegacyDiscoveryUnaffected(t *testing.T) {
 		schemasByTool[tool.Name] = tool.InputSchema
 	}
 	require.ElementsMatch(t, []string{"query"}, schemaPropertyNames(t, schemasByTool["search"]))
+	require.ElementsMatch(t, []any{"query"}, schemasByTool["search"].(map[string]any)["required"])
 	require.ElementsMatch(t, []string{"uri"}, schemaPropertyNames(t, schemasByTool["read"]))
 
 	// The prompt still works.

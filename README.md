@@ -13,16 +13,25 @@
 
 Agent Content Discovery Companion (ACDC) — a Model Context Protocol (MCP) server that indexes a directory of Markdown documents and serves them to MCP hosts over `stdio` or SSE.
 
-The server reads Markdown from a content directory, splits each document into heading-scoped chunks, indexes the chunks with [Bleve](https://github.com/blevesearch/bleve), and exposes two tools, a resource listing, and optional prompts.
+The server reads Markdown from a content directory, splits each document into heading-scoped chunks, indexes the chunks with [Bleve](https://github.com/blevesearch/bleve), and exposes two tools (five with the ontology enabled), a resource listing, and optional prompts.
 
 ## What it does
 
 **Tools**
 
+`search` and `read` are always registered. `get_entity_subgraph`, `get_blast_radius` and `check_boundary`, and the `graph_depth` argument of `search`, exist only when the [manifest](docs/authoring-resources.md#ontology-block) enables the ontology with `ontology: {enabled: true}`; it is off by default. To model your own repository, see [Setting Up an Ontology for a Repository](docs/ontology-setup.md).
+
 | Tool | Input | Returns |
 |------|-------|---------|
 | `search` | a natural-language or keyword query | ranked search results: title, chunk URI, path, heading path, line range, score, and a snippet. With `--search-result-mode content`, the chunk body is included too. The same results are also returned as `structuredContent` matching the tool's declared `outputSchema`. |
 | `read` | a URI returned by `search` or a resource listing | the raw Markdown of a document, a single chunk, or a whole multi-part section |
+| `get_entity_subgraph` | an `entity` (URI, URI with `#fragment`, or alias) and an optional `depth` (1 or 2, default 1) | a Markdown summary of an [ontology entity](docs/authoring-resources.md#ontology-frontmatter) and its outgoing and incoming relations, within 6,000 characters |
+| `get_blast_radius` | an `entity` and an optional `max_depth` (1 to 5, default 3) | the entities that depend on or implement it, directly or transitively, grouped by depth with the path to each, at most 50 |
+| `check_boundary` | an `active_module` (URI or alias of a module) and a `path` relative to the content directory | `allow` or `deny` on the first line, then the reason or steering text naming the owner and its public contracts; also `{allowed, message}` in `structuredContent`. The check is advisory and blocks nothing. |
+
+With the ontology enabled, `search` also accepts an optional `graph_depth` (0 to 2, default 0). With 1 or 2, the results are unchanged and, when at least one eligible neighbor fits, a `## Related Ontology Context` section follows them, listing up to five neighbors of each of the first three ontology entities among the results, utility hubs excluded, within 1,500 characters shared by all entities. An entity with no neighbors, or only utility-hub neighbors, adds nothing. Depth 2 adds hop-2 neighbors only when an entity has fewer than five listed hop-1 neighbors. The section is also returned as `relatedOntology` in `structuredContent`; when the section is absent, so is `relatedOntology`. With 0 or no entity among the results, the output is the same as without the argument. With `graph_depth` > 0, a search that content refreshes keep overtaking fails with a retryable error. `get_entity_subgraph` and `get_blast_radius` answer `No ontology entities are indexed.` when no document declares an entity; `check_boundary` returns that text as a tool error with no verdict.
+
+With the ontology disabled, `tools/list` and the `search` schema and description are identical to v0.11.0, and a `search` call that passes `graph_depth` is rejected as an unknown argument. Enabling it changes the `search` schema additively: the input schema gains the optional `graph_depth` property and the output schema gains the optional `relatedOntology` property; every other property is unchanged. `depth` and `max_depth` of the ontology tools reject 0 and out-of-range values; omit them to use the defaults (1 and 3).
 
 **Resources.** Documents (not chunks) are listed through the MCP `resources/list` capability, with a `<scheme>://` URI, a name, a description, and the `text/markdown` MIME type.
 

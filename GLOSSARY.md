@@ -11,7 +11,7 @@ The directory a server is launched against, which holds everything it serves.
 _Avoid_: Content root, content repository, content source, content location
 
 **Manifest**:
-The optional file in a **content directory** that declares the **server info**, the instructions, tool description overrides and the **selection**.
+The optional file in a **content directory** that declares the **server info**, the instructions, tool description overrides, the **selection** and whether the ontology is enabled.
 _Avoid_: Metadata, server metadata, metadata manifest, config file, configuration
 
 **Server info**:
@@ -157,6 +157,44 @@ _Avoid_: Result diversity, per-source cap
 **Label filter**:
 A **label** that every **search result** of a **Web UI** search must carry. A label-only search has label filters and no query, and returns the matching **chunks** in document order, unranked.
 _Avoid_: Label search, label listing, browse
+
+### Ontology
+
+**Ontology entity**:
+A **document** whose frontmatter declares it a module, contract, invariant or ADR, so that it can be related to other entities.
+_Avoid_: Node, ontology document, component
+
+**Entity ID**:
+The name by which an **ontology entity** is referenced: its document URI, or an optional alias the author gives it.
+_Avoid_: Entity name, key
+
+**Relation**:
+A typed, directed link from one **ontology entity** to another: depends on, implements, governs, constrains or supersedes.
+_Avoid_: Edge, link, dependency
+
+**Owns glob**:
+A path pattern by which a module or contract claims the files under the **content directory** that it is responsible for.
+_Avoid_: Ownership rule, path pattern, scope
+
+**Owning module**:
+The module responsible for a path: the module whose **owns glob** is the most specific match for it, or, when a contract's is, each module that implements that contract.
+_Avoid_: Owner, code owner
+
+**Utility hub**:
+An **ontology entity** that many others depend on, such as a logging library, marked so that it is not offered as related context.
+_Avoid_: Shared library, common module
+
+**Hub dampening**:
+Ranking a related entity lower the more entities depend on or implement it, so widely used entities do not crowd out specific ones. Governs, constrains and supersedes relations do not count.
+_Avoid_: Hub penalty, popularity filter
+
+**Blast radius**:
+The **ontology entities** that may break when an entity changes: those that depend on it or implement it, directly or transitively.
+_Avoid_: Impact set, dependents, reverse dependencies
+
+**Injection ledger**:
+The per-session record of which **ontology entities**, at which content, an agent session has already been given, so they are not given again.
+_Avoid_: Cache, seen set, history
 
 ### Server mode
 
