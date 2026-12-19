@@ -183,7 +183,7 @@ func TestCheckBoundaryTool_NoEntitiesIndexed(t *testing.T) {
 }
 
 func TestCreateServer_CheckBoundaryWithoutEntitiesIsAToolErrorOverSession(t *testing.T) {
-	session, _ := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, nil)
+	session, _ := ontologyTestServer(t, ontologyManifest(t), nil)
 
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      ToolNameCheckBoundary,
@@ -198,7 +198,7 @@ func TestCreateServer_CheckBoundaryWithoutEntitiesIsAToolErrorOverSession(t *tes
 }
 
 func TestCreateServer_CheckBoundaryRejectsEmptyOrRootPathOverSession(t *testing.T) {
-	session, _ := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, ontologyDocs())
+	session, _ := ontologyTestServer(t, ontologyManifest(t), ontologyDocs())
 
 	for _, p := range []string{"", ".", "dir/.."} {
 		t.Run(p, func(t *testing.T) {
@@ -216,7 +216,7 @@ func TestCreateServer_CheckBoundaryRejectsEmptyOrRootPathOverSession(t *testing.
 }
 
 func TestCreateServer_CheckBoundaryNormalizesInteriorParentOverSession(t *testing.T) {
-	session, _ := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, ontologyDocs())
+	session, _ := ontologyTestServer(t, ontologyManifest(t), ontologyDocs())
 
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      ToolNameCheckBoundary,
@@ -250,7 +250,7 @@ func TestDefaultToolMetadata_CheckBoundaryDescription(t *testing.T) {
 }
 
 func TestCreateServer_ListsExactlyFiveTools(t *testing.T) {
-	session, _ := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, nil)
+	session, _ := ontologyTestServer(t, ontologyManifest(t), nil)
 
 	tools := listedTools(t, session)
 
@@ -262,7 +262,7 @@ func TestCreateServer_ListsExactlyFiveTools(t *testing.T) {
 }
 
 func TestCheckBoundaryTool_Schemas(t *testing.T) {
-	session, _ := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, nil)
+	session, _ := ontologyTestServer(t, ontologyManifest(t), nil)
 	tools := listedTools(t, session)
 	require.Contains(t, tools, ToolNameCheckBoundary)
 	tool := tools[ToolNameCheckBoundary]
@@ -286,10 +286,7 @@ func TestCheckBoundaryTool_Schemas(t *testing.T) {
 }
 
 func TestCreateServer_CheckBoundaryDescriptionOverridable(t *testing.T) {
-	metadata := domain.Manifest{
-		Server: domain.ManifestServer{Name: "s", Version: "1"},
-		Tools:  []domain.ManifestTool{{Name: ToolNameCheckBoundary, Description: "custom boundary"}},
-	}
+	metadata := ontologyManifest(t, domain.ManifestTool{Name: ToolNameCheckBoundary, Description: "custom boundary"})
 	session, _ := ontologyTestServer(t, metadata, nil)
 
 	tools := listedTools(t, session)
@@ -299,7 +296,7 @@ func TestCreateServer_CheckBoundaryDescriptionOverridable(t *testing.T) {
 }
 
 func TestCreateServer_CheckBoundaryOverSession(t *testing.T) {
-	session, provider := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, ontologyDocs())
+	session, provider := ontologyTestServer(t, ontologyManifest(t), ontologyDocs())
 	ctx := context.Background()
 
 	deny, err := session.CallTool(ctx, &mcp.CallToolParams{

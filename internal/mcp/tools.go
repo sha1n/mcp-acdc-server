@@ -21,6 +21,12 @@ type SearchToolArgument struct {
 	GraphDepth int    `json:"graph_depth,omitempty" jsonschema:"Ontology expansion after the results: 0 (default) adds nothing; 1 appends a Related Ontology Context section listing hop-1 neighbors of the top 3 entity documents among the results (at most 5 each, utility hubs skipped), only when at least one eligible neighbor fits; 2 also adds hop-2 nodes, but only when an entity has fewer than 5 listed hop-1 neighbors. Results themselves are unchanged."`
 }
 
+// plainSearchToolArgument is the search tool argument when the ontology is
+// disabled; it is the v0.11.0 interface.
+type plainSearchToolArgument struct {
+	Query string `json:"query" jsonschema:"The search query: natural language or keywords. Without an exact phrase, a chunk is returned when it matches any one unquoted word (common words such as \"the\" are ignored), and matching more words generally ranks it higher; with one, unquoted words only rank the results. Unquoted words match by English stem (\"run\" matches \"running\"); there is no typo tolerance or prefix matching. Text between double quotes is an exact phrase that every result must contain: words in order and adjacent, case ignored, no stemming, punctuation separating words. The last word of a phrase also matches longer words that start with it, so \"environment variable\" matches \"environment variables\". Must not be blank or longer than 16384 bytes."`
+}
+
 // ReadToolArgument represents arguments for read tool
 type ReadToolArgument struct {
 	URI string `json:"uri" jsonschema:"The resource URI, exactly as returned by search or a resource listing (e.g. acdc://guides/setup#install)"`
@@ -32,6 +38,13 @@ type SearchToolOutput struct {
 	Query           string               `json:"query" jsonschema:"The query the results answer"`
 	Results         []SearchResultOutput `json:"results" jsonschema:"Matching chunks in rank order; empty when nothing matched"`
 	RelatedOntology string               `json:"relatedOntology,omitempty" jsonschema:"The Related Ontology Context section appended to the text output; present only when graph_depth is 1 or 2, a result is an ontology entity, and at least one eligible neighbor fits"`
+}
+
+// plainSearchToolOutput is the structured output of the search tool when the
+// ontology is disabled; it is the v0.11.0 interface.
+type plainSearchToolOutput struct {
+	Query   string               `json:"query" jsonschema:"The query the results answer"`
+	Results []SearchResultOutput `json:"results" jsonschema:"Matching chunks in rank order; empty when nothing matched"`
 }
 
 // SearchResultOutput is one search result in the structured output.
@@ -50,16 +63,16 @@ type SearchResultOutput struct {
 	Content *string `json:"content,omitempty" jsonschema:"Chunk body; present only in content result mode"`
 }
 
-// searchOutputSchema returns the schema inferred from SearchToolOutput,
+// searchOutputSchema returns the schema inferred from a search output type,
 // tightened to what the handler emits, because clients validate
-// structuredContent against it. Inference from the handler's *SearchToolOutput
+// structuredContent against it. Inference from the handler's pointer output
 // would make the root nullable, and inference admits null for slices and
 // pointers; the handler always emits an object whose results and headingPath
 // are arrays and whose content, when present, is a string.
-func searchOutputSchema() *jsonschema.Schema {
-	schema, err := jsonschema.For[SearchToolOutput](nil)
+func searchOutputSchema[T SearchToolOutput | plainSearchToolOutput]() *jsonschema.Schema {
+	schema, err := jsonschema.For[T](nil)
 	if err != nil {
-		// SearchToolOutput is a fixed type, so this is a programming error;
+		// T is a fixed type, so this is a programming error;
 		// mcp.AddTool panics on the same condition for inferred schemas.
 		panic(fmt.Sprintf("search output schema: %v", err))
 	}
@@ -88,9 +101,23 @@ func RegisterSearchTool(logger *slog.Logger, s *mcp.Server, searchService search
 			Name:        metadata.Name,
 			Description: metadata.Description,
 			// InputSchema auto-generated from SearchToolArgument
-			OutputSchema: searchOutputSchema(),
+			OutputSchema: searchOutputSchema[SearchToolOutput](),
 		},
 		NewSearchToolHandler(logger, searchService, snapshots, revalidator, settings),
+	)
+}
+
+// registerPlainSearchTool registers the search tool with its v0.11.0
+// interface, without graph_depth or relatedOntology.
+func registerPlainSearchTool(logger *slog.Logger, s *mcp.Server, searchService search.Searcher, revalidator Revalidator, settings config.SearchSettings, metadata domain.ManifestTool) {
+	mcp.AddTool(s,
+		&mcp.Tool{
+			Name:        metadata.Name,
+			Description: metadata.Description,
+			// InputSchema auto-generated from plainSearchToolArgument
+			OutputSchema: searchOutputSchema[plainSearchToolOutput](),
+		},
+		newPlainSearchToolHandler(logger, searchService, revalidator, settings),
 	)
 }
 
@@ -114,21 +141,38 @@ func NewSearchToolHandler(logger *slog.Logger, searchService search.Searcher, sn
 		if args.GraphDepth < 0 || args.GraphDepth > maxSubgraphDepth {
 			return nil, nil, fmt.Errorf("graph_depth must be between 0 and %d, got %d", maxSubgraphDepth, args.GraphDepth)
 		}
-		selected, pinned, err := searchPage(ctx, logger, searchService, snapshots, revalidator, settings, args)
+		return runSearchTool(ctx, logger, searchService, snapshots, revalidator, settings, args)
+	}
+}
+
+// newPlainSearchToolHandler creates the handler for the search tool without
+// graph_depth expansion.
+func newPlainSearchToolHandler(logger *slog.Logger, searchService search.Searcher, revalidator Revalidator, settings config.SearchSettings) mcp.ToolHandlerFor[plainSearchToolArgument, *plainSearchToolOutput] {
+	return func(ctx context.Context, req *mcp.CallToolRequest, args plainSearchToolArgument) (*mcp.CallToolResult, *plainSearchToolOutput, error) {
+		result, structured, err := runSearchTool(ctx, logger, searchService, nil, revalidator, settings, SearchToolArgument{Query: args.Query})
 		if err != nil {
 			return nil, nil, err
 		}
-		text := formatSearchResults(args.Query, selected, settings.ResultMode)
-		structured := structuredSearchResults(args.Query, selected, settings.ResultMode)
-		if args.GraphDepth > 0 {
-			structured.RelatedOntology = relatedOntology(pinned, selected, args.GraphDepth)
-			text += structured.RelatedOntology
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, structured, nil
+		return result, &plainSearchToolOutput{Query: structured.Query, Results: structured.Results}, nil
 	}
+}
+
+// runSearchTool runs a search with validated arguments and builds both outputs.
+func runSearchTool(ctx context.Context, logger *slog.Logger, searchService search.Searcher, snapshots SnapshotSource, revalidator Revalidator, settings config.SearchSettings, args SearchToolArgument) (*mcp.CallToolResult, *SearchToolOutput, error) {
+	selected, pinned, err := searchPage(ctx, logger, searchService, snapshots, revalidator, settings, args)
+	if err != nil {
+		return nil, nil, err
+	}
+	text := formatSearchResults(args.Query, selected, settings.ResultMode)
+	structured := structuredSearchResults(args.Query, selected, settings.ResultMode)
+	if args.GraphDepth > 0 {
+		structured.RelatedOntology = relatedOntology(pinned, selected, args.GraphDepth)
+		text += structured.RelatedOntology
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, structured, nil
 }
 
 // prepareSearchQuery validates the query and revalidates the catalog.

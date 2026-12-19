@@ -28,19 +28,36 @@ type Manifest struct {
 	Server ManifestServer `yaml:"server"`
 	Tools  []ManifestTool `yaml:"tools"`
 	Index  *ManifestIndex `yaml:"index,omitempty"`
+	// Ontology is nil when the manifest has no ontology block, which leaves
+	// the ontology disabled.
+	Ontology *ManifestOntology `yaml:"ontology,omitempty"`
 }
+
+// ManifestOntology represents the ontology section of .acdc/config.yaml.
+type ManifestOntology struct {
+	Enabled bool `yaml:"enabled"`
+}
+
+// OntologyEnabled reports whether the manifest opts in to the ontology.
+func (m *Manifest) OntologyEnabled() bool {
+	return m.Ontology != nil && m.Ontology.Enabled
+}
+
+// searchDescription is the default search tool description when the ontology
+// is disabled.
+const searchDescription = `Find relevant standards and guidelines with a full-text search across all indexed documentation.
+
+WHEN TO USE: Use this as your first step before generating code or reviewing implementations. Search for relevant topics to discover which resources apply to your task.
+
+HOW IT WORKS: Searches are performed across source titles, heading paths, file/directory path segments, markdown content, and keywords. Results are chunk citations: each includes the source title, a chunk URI (open it with the read tool), a heading breadcrumb, the matched line range, and a relevant snippet. When the server is configured for content result mode, each result also includes the full text of the matched chunk. The server caps the number of results (10 by default), and this tool has no parameter to change it; refine the query to reach other chunks.`
+
+const searchOntologyContext = `ONTOLOGY CONTEXT: Set graph_depth to 1 to append a Related Ontology Context section with the direct ontology neighbors of the top 3 entity documents among the results (at most 5 each, utility hubs skipped). The section is appended only when at least one eligible neighbor fits; an entity with no neighbors, or only utility-hub neighbors, adds nothing. graph_depth 2 adds hop-2 nodes only when an entity has fewer than 5 listed hop-1 neighbors. The default, 0, adds nothing. With graph_depth > 0, a search that content refreshes keep overtaking fails with a retryable error.`
 
 // DefaultToolMetadata provides sensible defaults for known tools
 var DefaultToolMetadata = map[string]ManifestTool{
 	"search": {
-		Name: "search",
-		Description: `Find relevant standards and guidelines with a full-text search across all indexed documentation.
-
-WHEN TO USE: Use this as your first step before generating code or reviewing implementations. Search for relevant topics to discover which resources apply to your task.
-
-HOW IT WORKS: Searches are performed across source titles, heading paths, file/directory path segments, markdown content, and keywords. Results are chunk citations: each includes the source title, a chunk URI (open it with the read tool), a heading breadcrumb, the matched line range, and a relevant snippet. When the server is configured for content result mode, each result also includes the full text of the matched chunk. The server caps the number of results (10 by default), and this tool has no parameter to change it; refine the query to reach other chunks.
-
-ONTOLOGY CONTEXT: Set graph_depth to 1 to append a Related Ontology Context section with the direct ontology neighbors of the top 3 entity documents among the results (at most 5 each, utility hubs skipped). The section is appended only when at least one eligible neighbor fits; an entity with no neighbors, or only utility-hub neighbors, adds nothing. graph_depth 2 adds hop-2 nodes only when an entity has fewer than 5 listed hop-1 neighbors. The default, 0, adds nothing. With graph_depth > 0, a search that content refreshes keep overtaking fails with a retryable error.`,
+		Name:        "search",
+		Description: searchDescription + "\n\n" + searchOntologyContext,
 	},
 	"read": {
 		Name: "read",
@@ -107,6 +124,25 @@ func (m *Manifest) GetToolMetadata(name string) ManifestTool {
 		}
 	}
 	return DefaultToolMetadata[name]
+}
+
+// SearchToolMetadata returns the search tool metadata. Without the ontology,
+// the default description omits the graph_depth guidance.
+func (m *Manifest) SearchToolMetadata() ManifestTool {
+	meta := m.GetToolMetadata("search")
+	if !m.OntologyEnabled() && !m.hasToolOverride("search") {
+		meta.Description = searchDescription
+	}
+	return meta
+}
+
+func (m *Manifest) hasToolOverride(name string) bool {
+	for _, t := range m.Tools {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // ToolsMap returns tools as a map for easy lookup

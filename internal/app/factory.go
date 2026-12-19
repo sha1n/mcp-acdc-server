@@ -71,6 +71,9 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 	if resolved.defaulted {
 		discoverOpts = append(discoverOpts, resources.WithLenientIndex())
 	}
+	if !metadata.OntologyEnabled() {
+		discoverOpts = append(discoverOpts, resources.WithoutOntology())
+	}
 
 	// Fingerprint before discovery so a file that changes between the two
 	// calls is seen as pending work by the first refresh check rather than
@@ -92,6 +95,7 @@ func createServer(ctx context.Context, logger *slog.Logger, settings *config.Set
 	}
 
 	warnIfLegacyLayoutIgnored(logger, cp, resolved.defaulted, discovery)
+	hintIfOntologyDisabled(logger, discovery)
 
 	resourceProvider, err := assembleResourceProvider(logger, discovery, settings.CrossRef, settings.Scheme)
 	if err != nil {
@@ -177,6 +181,18 @@ func assembleResourceProvider(logger *slog.Logger, discovery resources.Discovery
 	}
 	logOntologyDiagnostics(logger, provider.OntologyDiagnostics())
 	return provider, nil
+}
+
+// hintIfOntologyDisabled tells an operator whose documents declare ontology
+// blocks that the manifest has not enabled the ontology. It runs at startup
+// only, so content refreshes do not repeat it.
+func hintIfOntologyDisabled(logger *slog.Logger, discovery resources.DiscoveryResult) {
+	if discovery.UnparsedOntologyBlocks == 0 {
+		return
+	}
+	logger.Info("Ontology blocks found but the ontology is disabled",
+		"documents", discovery.UnparsedOntologyBlocks,
+		"hint", "set ontology.enabled: true in .acdc/config.yaml")
 }
 
 const maxOntologyDiagnosticLogs = 20

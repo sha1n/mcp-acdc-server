@@ -77,16 +77,29 @@ func CreateServer(
 		logger.Info("Registered prompt", "name", name)
 	}
 
-	// Register Tools
-	RegisterSearchTool(logger, s, searchService, catalog, revalidator, searchSettings, metadata.GetToolMetadata(ToolNameSearch))
+	registerTools(logger, s, metadata, catalog, searchService, searchSettings, revalidator)
+
+	return s, registrar
+}
+
+// registerTools registers search and read, plus the ontology tools when the
+// manifest enables the ontology. Without it, manifest overrides of ontology
+// tools are ignored.
+func registerTools(logger *slog.Logger, s *mcp.Server, metadata domain.Manifest, catalog CatalogSource, searchService search.Searcher, searchSettings config.SearchSettings, revalidator Revalidator) {
+	if metadata.OntologyEnabled() {
+		RegisterSearchTool(logger, s, searchService, catalog, revalidator, searchSettings, metadata.SearchToolMetadata())
+	} else {
+		registerPlainSearchTool(logger, s, searchService, revalidator, searchSettings, metadata.SearchToolMetadata())
+	}
 	logger.Info("Registered tool", "name", ToolNameSearch)
 
 	RegisterReadTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameRead))
 	logger.Info("Registered tool", "name", ToolNameRead)
 
+	if !metadata.OntologyEnabled() {
+		return
+	}
 	RegisterEntitySubgraphTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameEntitySubgraph))
 	RegisterBlastRadiusTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameBlastRadius))
 	RegisterCheckBoundaryTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameCheckBoundary))
-
-	return s, registrar
 }

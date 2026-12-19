@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/sha1n/mcp-acdc-server/internal/domain"
 	"github.com/sha1n/mcp-acdc-server/internal/ontology"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,7 +29,7 @@ var depthParams = []depthParam{
 
 func ontologyToolsSession(t *testing.T) *mcp.ClientSession {
 	t.Helper()
-	session, _ := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, ontologyDocs())
+	session, _ := ontologyTestServer(t, ontologyManifest(t), ontologyDocs())
 	return session
 }
 

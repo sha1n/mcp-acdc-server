@@ -7,12 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sha1n/mcp-acdc-server/internal/config"
-	"github.com/sha1n/mcp-acdc-server/internal/domain"
-	"github.com/sha1n/mcp-acdc-server/internal/prompts"
 	"github.com/sha1n/mcp-acdc-server/internal/search"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -125,10 +122,5 @@ func frozenSchema(t *testing.T, name string) map[string]any {
 
 func frozenCorpusServer(t *testing.T, mode config.SearchResultMode) *mcp.ClientSession {
 	t.Helper()
-	holder := fixtureSnapshots(t)
-	server, _ := CreateServer(slog.New(slog.DiscardHandler), domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, holder, prompts.NewPromptProvider(nil, nil), &TestMockSearcher{results: frozenSearchCorpus()}, config.SearchSettings{MaxResults: 10, ResultMode: mode}, nil)
-	require.NotNil(t, server)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	t.Cleanup(cancel)
-	return connectClient(ctx, t, server, nil)
+	return frozenCorpusServerWith(t, mode, ontologyManifest(t))
 }

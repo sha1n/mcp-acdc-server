@@ -167,7 +167,7 @@ func TestSearchToolHandler_GraphDepthOutOfRangeIsError(t *testing.T) {
 }
 
 func TestSearchTool_InputSchemaGraphDepthIsOptional(t *testing.T) {
-	session, _ := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, nil)
+	session, _ := ontologyTestServer(t, ontologyManifest(t), nil)
 	tools := listedTools(t, session)
 	require.Contains(t, tools, ToolNameSearch)
 
@@ -182,7 +182,7 @@ func TestSearchTool_InputSchemaGraphDepthIsOptional(t *testing.T) {
 }
 
 func TestSearchTool_OutputSchemaRelatedOntologyIsOptional(t *testing.T) {
-	session, _ := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, nil)
+	session, _ := ontologyTestServer(t, ontologyManifest(t), nil)
 	tools := listedTools(t, session)
 	require.Contains(t, tools, ToolNameSearch)
 
@@ -193,7 +193,7 @@ func TestSearchTool_OutputSchemaRelatedOntologyIsOptional(t *testing.T) {
 }
 
 func TestCreateServer_SearchGraphDepthUsesCatalogGraph(t *testing.T) {
-	session, provider := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, ontologyDocs())
+	session, provider := ontologyTestServer(t, ontologyManifest(t), ontologyDocs())
 	require.NotNil(t, provider.Ontology())
 
 	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{

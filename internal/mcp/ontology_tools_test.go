@@ -345,7 +345,7 @@ func requiredFields(schema map[string]any) []string {
 }
 
 func TestCreateServer_RegistersOntologyToolsWithDefaultMetadata(t *testing.T) {
-	session, _ := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, nil)
+	session, _ := ontologyTestServer(t, ontologyManifest(t), nil)
 
 	tools := listedTools(t, session)
 
@@ -358,13 +358,10 @@ func TestCreateServer_RegistersOntologyToolsWithDefaultMetadata(t *testing.T) {
 }
 
 func TestCreateServer_OntologyToolDescriptionsOverridable(t *testing.T) {
-	metadata := domain.Manifest{
-		Server: domain.ManifestServer{Name: "s", Version: "1"},
-		Tools: []domain.ManifestTool{
-			{Name: ToolNameEntitySubgraph, Description: "custom subgraph"},
-			{Name: ToolNameBlastRadius, Description: "custom blast"},
-		},
-	}
+	metadata := ontologyManifest(t,
+		domain.ManifestTool{Name: ToolNameEntitySubgraph, Description: "custom subgraph"},
+		domain.ManifestTool{Name: ToolNameBlastRadius, Description: "custom blast"},
+	)
 	session, _ := ontologyTestServer(t, metadata, nil)
 
 	tools := listedTools(t, session)
@@ -376,7 +373,7 @@ func TestCreateServer_OntologyToolDescriptionsOverridable(t *testing.T) {
 }
 
 func TestOntologyTools_InputSchemas(t *testing.T) {
-	session, _ := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, nil)
+	session, _ := ontologyTestServer(t, ontologyManifest(t), nil)
 	tools := listedTools(t, session)
 
 	cases := []struct {
@@ -401,7 +398,7 @@ func TestOntologyTools_InputSchemas(t *testing.T) {
 }
 
 func TestCreateServer_OntologyToolsServeCatalogGraph(t *testing.T) {
-	session, provider := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, ontologyDocs())
+	session, provider := ontologyTestServer(t, ontologyManifest(t), ontologyDocs())
 	ctx := context.Background()
 
 	subgraph, err := session.CallTool(ctx, &mcp.CallToolParams{
@@ -422,7 +419,7 @@ func TestCreateServer_OntologyToolsServeCatalogGraph(t *testing.T) {
 }
 
 func TestCreateServer_OntologyToolOutOfRangeIsRejected(t *testing.T) {
-	session, _ := ontologyTestServer(t, domain.Manifest{Server: domain.ManifestServer{Name: "s", Version: "1"}}, ontologyDocs())
+	session, _ := ontologyTestServer(t, ontologyManifest(t), ontologyDocs())
 	ctx := context.Background()
 	tools := listedTools(t, session)
 	require.Contains(t, tools, ToolNameEntitySubgraph)
