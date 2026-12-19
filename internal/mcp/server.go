@@ -7,7 +7,6 @@ import (
 	"github.com/sha1n/mcp-acdc-server/internal/config"
 	"github.com/sha1n/mcp-acdc-server/internal/domain"
 	"github.com/sha1n/mcp-acdc-server/internal/prompts"
-	"github.com/sha1n/mcp-acdc-server/internal/resources"
 	"github.com/sha1n/mcp-acdc-server/internal/search"
 )
 
@@ -16,6 +15,10 @@ const (
 	ToolNameSearch = "search"
 	// ToolNameRead is the name of the read tool
 	ToolNameRead = "read"
+	// ToolNameEntitySubgraph is the name of the ontology subgraph tool
+	ToolNameEntitySubgraph = "get_entity_subgraph"
+	// ToolNameBlastRadius is the name of the ontology blast radius tool
+	ToolNameBlastRadius = "get_blast_radius"
 )
 
 // CreateServer creates and configures the MCP server. The returned
@@ -28,7 +31,7 @@ const (
 func CreateServer(
 	logger *slog.Logger,
 	metadata domain.Manifest,
-	catalog resources.Catalog,
+	catalog CatalogSource,
 	promptProvider *prompts.PromptProvider,
 	searchService search.Searcher,
 	searchSettings config.SearchSettings,
@@ -73,11 +76,14 @@ func CreateServer(
 	}
 
 	// Register Tools
-	RegisterSearchTool(logger, s, searchService, revalidator, searchSettings, metadata.GetToolMetadata(ToolNameSearch))
+	RegisterSearchTool(logger, s, searchService, catalog, revalidator, searchSettings, metadata.GetToolMetadata(ToolNameSearch))
 	logger.Info("Registered tool", "name", ToolNameSearch)
 
 	RegisterReadTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameRead))
 	logger.Info("Registered tool", "name", ToolNameRead)
+
+	RegisterEntitySubgraphTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameEntitySubgraph))
+	RegisterBlastRadiusTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameBlastRadius))
 
 	return s, registrar
 }

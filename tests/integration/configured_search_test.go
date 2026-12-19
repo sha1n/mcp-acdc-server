@@ -121,14 +121,15 @@ func TestConfiguredSearch_LegacyDiscoveryUnaffected(t *testing.T) {
 	require.Contains(t, uris, "acdc://doc-a")
 	require.Contains(t, uris, "acdc://doc-b")
 
-	// The search/read tool input schemas remain unchanged: query only, uri only.
+	// The read schema is unchanged; search adds only the optional graph_depth, so query stays the sole required field.
 	toolsResult, err := client.ListTools(ctx)
 	require.NoError(t, err)
 	schemasByTool := make(map[string]any)
 	for _, tool := range toolsResult.Tools {
 		schemasByTool[tool.Name] = tool.InputSchema
 	}
-	require.ElementsMatch(t, []string{"query"}, schemaPropertyNames(t, schemasByTool["search"]))
+	require.ElementsMatch(t, []string{"query", "graph_depth"}, schemaPropertyNames(t, schemasByTool["search"]))
+	require.ElementsMatch(t, []any{"query"}, schemasByTool["search"].(map[string]any)["required"])
 	require.ElementsMatch(t, []string{"uri"}, schemaPropertyNames(t, schemasByTool["read"]))
 
 	// The prompt still works.

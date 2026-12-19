@@ -46,7 +46,7 @@ func (m *TestMockSearcher) Index(ctx context.Context, chunks <-chan domain.Chunk
 func TestToolRegistration(t *testing.T) {
 	// Just verify tools can be created without panic
 	mockSearcher := &TestMockSearcher{}
-	searchHandler := NewSearchToolHandler(slog.New(slog.DiscardHandler), mockSearcher, noopRevalidator{}, config.SearchSettings{})
+	searchHandler := NewSearchToolHandler(slog.New(slog.DiscardHandler), mockSearcher, nil, noopRevalidator{}, config.SearchSettings{})
 	if searchHandler == nil {
 		t.Error("Search handler should not be nil")
 	}
@@ -59,8 +59,8 @@ func TestToolRegistration(t *testing.T) {
 	}
 }
 
-func TestToolArgumentSchemas_ContainOnlyQueryAndURI(t *testing.T) {
-	require.Equal(t, []string{"Query"}, publicFieldNames(reflect.TypeFor[SearchToolArgument]()))
+func TestToolArgumentSchemas_PublicFields(t *testing.T) {
+	require.Equal(t, []string{"Query", "GraphDepth"}, publicFieldNames(reflect.TypeFor[SearchToolArgument]()))
 	require.Equal(t, []string{"URI"}, publicFieldNames(reflect.TypeFor[ReadToolArgument]()))
 }
 
@@ -82,7 +82,7 @@ func TestSearchToolHandler_Success_WithResults(t *testing.T) {
 		},
 	}
 
-	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), mockSearcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
+	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), mockSearcher, nil, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 	require.NotNil(t, handler)
 
 	ctx := context.Background()
@@ -113,7 +113,7 @@ func TestSearchToolHandler_UsesServerWideModeAndCandidateWindow(t *testing.T) {
 		SourceTitle: "One",
 		Content:     "full chunk",
 	}}}
-	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeContent})
+	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, nil, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeContent})
 
 	result, _, err := handler(context.Background(), nil, SearchToolArgument{Query: "chunk"})
 
@@ -125,7 +125,7 @@ func TestSearchToolHandler_UsesServerWideModeAndCandidateWindow(t *testing.T) {
 func TestSearchToolHandler_Success_NoResults(t *testing.T) {
 	mockSearcher := &TestMockSearcher{}
 
-	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), mockSearcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
+	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), mockSearcher, nil, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 	ctx := context.Background()
 	req := &mcp.CallToolRequest{}
 	args := SearchToolArgument{Query: "nonexistent"}
@@ -147,7 +147,7 @@ func TestSearchToolHandler_Error(t *testing.T) {
 		err: expectedErr,
 	}
 
-	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), mockSearcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
+	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), mockSearcher, nil, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 	ctx := context.Background()
 	req := &mcp.CallToolRequest{}
 	args := SearchToolArgument{Query: "failing query"}
@@ -242,7 +242,7 @@ func TestSearchToolHandler_RejectsEmptyQuery(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			searcher := &TestMockSearcher{}
-			handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
+			handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, nil, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 
 			result, _, err := handler(context.Background(), &mcp.CallToolRequest{}, SearchToolArgument{Query: tt.query})
 

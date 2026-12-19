@@ -109,7 +109,7 @@ func TestSearchToolHandler_StructuredContentMatchesResults(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fixtures := structuredFixtureResults()
 			searcher := &TestMockSearcher{results: fixtures}
-			handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: tt.mode})
+			handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, nil, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: tt.mode})
 
 			result, out, err := handler(context.Background(), &mcp.CallToolRequest{}, SearchToolArgument{Query: "config"})
 			require.NoError(t, err)
@@ -144,7 +144,7 @@ func TestSearchToolHandler_StructuredContentMatchesResults(t *testing.T) {
 
 func TestSearchToolHandler_StructuredSnippetEqualsTextSnippet(t *testing.T) {
 	searcher := &TestMockSearcher{results: structuredFixtureResults()}
-	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
+	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, nil, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 
 	result, out, err := handler(context.Background(), &mcp.CallToolRequest{}, SearchToolArgument{Query: "config"})
 	require.NoError(t, err)
@@ -169,7 +169,7 @@ func TestSearchToolHandler_StructuredContentEmptyResults(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), &TestMockSearcher{}, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: tt.mode})
+			handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), &TestMockSearcher{}, nil, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: tt.mode})
 
 			result, out, err := handler(context.Background(), &mcp.CallToolRequest{}, SearchToolArgument{Query: "nothing"})
 			require.NoError(t, err)
@@ -216,7 +216,7 @@ func TestSearchToolHandler_TextOutputUnchanged(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			searcher := &TestMockSearcher{results: structuredFixtureResults()}
-			handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: tt.mode})
+			handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, nil, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: tt.mode})
 
 			result, _, err := handler(context.Background(), &mcp.CallToolRequest{}, SearchToolArgument{Query: "config"})
 			require.NoError(t, err)
