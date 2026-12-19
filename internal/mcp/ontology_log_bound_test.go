@@ -62,6 +62,8 @@ func cancelledContext() context.Context {
 
 func TestOntologyTools_RequestLogBoundsArguments(t *testing.T) {
 	entity := oversizedArg("")
+	activeModule := oversizedArg("m")
+	path := oversizedArg("/abs/")
 
 	subgraph := func(ctx context.Context, logger *slog.Logger) error {
 		handler := NewEntitySubgraphToolHandler(logger, &countingGraphSource{graph: fixtureGraph(t)}, noopRevalidator{})
@@ -73,6 +75,14 @@ func TestOntologyTools_RequestLogBoundsArguments(t *testing.T) {
 		_, _, err := handler(ctx, &mcp.CallToolRequest{}, BlastRadiusArgument{Entity: entity})
 		return err
 	}
+	boundaryCall := func(module string) toolCall {
+		return func(ctx context.Context, logger *slog.Logger) error {
+			handler := NewCheckBoundaryToolHandler(logger, &countingGraphSource{graph: fixtureGraph(t)}, noopRevalidator{})
+			_, _, err := handler(ctx, &mcp.CallToolRequest{}, CheckBoundaryArgument{ActiveModule: module, Path: path})
+			return err
+		}
+	}
+	boundary := boundaryCall(activeModule)
 
 	tests := []struct {
 		name    string
@@ -86,6 +96,9 @@ func TestOntologyTools_RequestLogBoundsArguments(t *testing.T) {
 		{name: "subgraph cancelled", ctx: cancelledContext(), call: subgraph, msg: "Entity subgraph request", args: map[string]string{"entity": entity}},
 		{name: "blast radius unknown entity", ctx: context.Background(), call: blast, msg: "Blast radius request", args: map[string]string{"entity": entity}},
 		{name: "blast radius cancelled", ctx: cancelledContext(), call: blast, msg: "Blast radius request", args: map[string]string{"entity": entity}},
+		{name: "check boundary unknown module", ctx: context.Background(), call: boundary, msg: "Check boundary request", args: map[string]string{"active_module": activeModule, "path": path}, wantErr: "is not a known entity"},
+		{name: "check boundary absolute path", ctx: context.Background(), call: boundaryCall("checkout"), msg: "Check boundary request", args: map[string]string{"path": path}, wantErr: "must be relative to the repository root"},
+		{name: "check boundary cancelled", ctx: cancelledContext(), call: boundary, msg: "Check boundary request", args: map[string]string{"active_module": activeModule, "path": path}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -103,4 +116,21 @@ func TestOntologyTools_RequestLogBoundsArguments(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOntologyTools_RequestLogKeepsShortArguments(t *testing.T) {
+	records, _ := jsonLogRecords(t, context.Background(), func(ctx context.Context, logger *slog.Logger) error {
+		handler := NewCheckBoundaryToolHandler(logger, &countingGraphSource{graph: fixtureGraph(t)}, noopRevalidator{})
+		_, _, err := handler(ctx, &mcp.CallToolRequest{}, CheckBoundaryArgument{ActiveModule: "checkout", Path: "services/checkout/x.go"})
+		return err
+	})
+
+	record := records["Check boundary request"]
+	require.NotNil(t, record)
+	assert.Equal(t, "checkout", record["active_module"])
+	assert.EqualValues(t, len("checkout"), record["active_module_bytes"])
+	assert.Equal(t, false, record["active_module_truncated"])
+	assert.Equal(t, "services/checkout/x.go", record["path"])
+	assert.EqualValues(t, len("services/checkout/x.go"), record["path_bytes"])
+	assert.Equal(t, false, record["path_truncated"])
 }

@@ -39,13 +39,17 @@ func TestOntology_ToolsListIncludesOntologyTools(t *testing.T) {
 	for _, tool := range result.Tools {
 		tools[tool.Name] = tool
 	}
-	assert.Len(t, tools, 4, "search, read and two ontology tools")
+	assert.Len(t, tools, 5, "search, read and three ontology tools")
 	for _, name := range []string{"get_entity_subgraph", "get_blast_radius"} {
 		tool, ok := tools[name]
 		require.True(t, ok, "tools/list must contain %s", name)
 		assert.NotEmpty(t, tool.Description, "%s description", name)
 		assert.Contains(t, schemaProperties(t, tool), "entity", "%s input schema", name)
 	}
+	require.Contains(t, tools, "check_boundary")
+	assert.NotEmpty(t, tools["check_boundary"].Description)
+	assert.Contains(t, schemaProperties(t, tools["check_boundary"]), "active_module")
+	assert.Contains(t, schemaProperties(t, tools["check_boundary"]), "path")
 	assert.Contains(t, schemaProperties(t, tools["get_entity_subgraph"]), "depth")
 	assert.Contains(t, schemaProperties(t, tools["get_blast_radius"]), "max_depth")
 	assert.Contains(t, schemaProperties(t, tools["search"]), "graph_depth")
@@ -87,6 +91,18 @@ func TestOntology_BlastRadiusOfPricingAPIReachesConsumers(t *testing.T) {
 	assert.Contains(t, depth1, "("+promotionsURI+")")
 	assert.NotContains(t, depth1, "("+checkoutURI+")")
 	assert.Contains(t, depth2, "("+checkoutURI+")")
+}
+
+func TestOntology_CheckBoundaryDeniesEditingAnotherModule(t *testing.T) {
+	client := testkit.NewStdioTestClientForDir(t, ontologyFixtureDir)
+	defer client.Close()
+
+	text := callOntologyTool(t, client, "check_boundary", map[string]any{"active_module": "promotions", "path": "services/pricing/x.go"})
+
+	verdict, message, _ := strings.Cut(text, "\n")
+	assert.Equal(t, "deny", verdict)
+	assert.True(t, strings.HasPrefix(message, "services/pricing/x.go is owned by module pricing. Do not edit it from promotions;"), message)
+	assert.Contains(t, message, "pricing-api")
 }
 
 func TestOntology_SearchGraphDepthAppendsRelatedContext(t *testing.T) {

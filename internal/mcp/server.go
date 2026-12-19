@@ -19,6 +19,8 @@ const (
 	ToolNameEntitySubgraph = "get_entity_subgraph"
 	// ToolNameBlastRadius is the name of the ontology blast radius tool
 	ToolNameBlastRadius = "get_blast_radius"
+	// ToolNameCheckBoundary is the name of the ontology boundary check tool
+	ToolNameCheckBoundary = "check_boundary"
 )
 
 // CreateServer creates and configures the MCP server. The returned
@@ -84,6 +86,7 @@ func CreateServer(
 
 	RegisterEntitySubgraphTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameEntitySubgraph))
 	RegisterBlastRadiusTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameBlastRadius))
+	RegisterCheckBoundaryTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameCheckBoundary))
 
 	return s, registrar
 }

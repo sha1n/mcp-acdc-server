@@ -66,6 +66,14 @@ WHEN TO USE: Use before changing a module's or contract's behavior or interface,
 
 HOW IT WORKS: Provide the entity as its document URI, that URI with a '#fragment' suffix as returned by search, or its ontology alias. The tool follows depends_on and implements edges in reverse up to max_depth hops (1 to 5, default 3) and groups impacted entities by depth, each with the path that reaches it. For a module that implements contracts, the result names those contracts; run this tool on a contract to see its consumers. At most 50 impacted entities are listed.`,
 	},
+	"check_boundary": {
+		Name: "check_boundary",
+		Description: `Check whether an agent working in one module may edit a file, according to the ownership declared in the ontology.
+
+WHEN TO USE: Use before editing a file outside the module you are working in, to learn whether it belongs to another module or contract and what to use instead.
+
+HOW IT WORKS: Provide active_module (the module's document URI or ontology alias) and path, a repo-relative file path: relative to the server's content dir, without a leading '/' or '..' segments that leave it. The edit is allowed when the path is unowned, owned by the active module, or part of a contract the active module implements; otherwise it is denied with steering text naming the owner and its public contracts. The text result starts with 'allow' or 'deny' on its own line, followed by the explanation. The check is advisory: it does not block edits.`,
+	},
 }
 
 // DefaultIndexInclude selects the documentation layout assumed when no manifest is present.

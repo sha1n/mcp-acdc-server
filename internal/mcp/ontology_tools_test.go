@@ -282,7 +282,7 @@ func TestBlastRadiusTool_LoadsGraphOncePerCall(t *testing.T) {
 }
 
 func TestDefaultToolMetadata_DescribesOntologyTools(t *testing.T) {
-	for _, name := range []string{ToolNameEntitySubgraph, ToolNameBlastRadius} {
+	for _, name := range []string{ToolNameEntitySubgraph, ToolNameBlastRadius, ToolNameCheckBoundary} {
 		meta, ok := domain.DefaultToolMetadata[name]
 		require.True(t, ok, "no default metadata for %s", name)
 		assert.Equal(t, name, meta.Name)
@@ -349,7 +349,7 @@ func TestCreateServer_RegistersOntologyToolsWithDefaultMetadata(t *testing.T) {
 
 	tools := listedTools(t, session)
 
-	for _, name := range []string{ToolNameEntitySubgraph, ToolNameBlastRadius} {
+	for _, name := range []string{ToolNameEntitySubgraph, ToolNameBlastRadius, ToolNameCheckBoundary} {
 		tool, ok := tools[name]
 		require.True(t, ok, "tool %s not registered (no entities indexed must not hide it)", name)
 		assert.NotEmpty(t, tool.Description)
