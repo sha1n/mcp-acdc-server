@@ -1,0 +1,24 @@
+Search results for 'checkout':
+
+- **Checkout service** · [acdc://services/checkout/README#overview](acdc://services/checkout/README#overview)
+  - services/checkout/README.md > Checkout service > Overview · lines 1-9 · score 3.25
+  - The <mark>checkout</mark> flow <prices> & taxes
+
+# Overview
+
+The checkout flow prices & taxes.
+
+- **Checkout service** · [acdc://services/checkout/README#design](acdc://services/checkout/README#design)
+  - services/checkout/README.md > Checkout service > Design · lines 10-20 · score 2.50
+  - Design of <mark>checkout</mark>
+
+## Design
+
+Checkout calls pricing.
+
+- **Übersicht "quoted"** · [acdc://guides/übersicht#top](acdc://guides/übersicht#top)
+  - guides/übersicht.md · lines 1-3 · score 1.00
+  - Kasse (<mark>checkout</mark>) – schnell
+
+
+

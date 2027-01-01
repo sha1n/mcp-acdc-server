@@ -39,7 +39,7 @@ func runSearchCancelledDuringLog(t *testing.T, marker, query string, searcher *c
 	defer cancel()
 	writer := &cancellingLogWriter{marker: marker, cancel: cancel}
 	logger := slog.New(slog.NewTextHandler(writer, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	handler := NewSearchToolHandler(logger, searcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
+	handler := NewSearchToolHandler(logger, searcher, nil, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 
 	result, structured, err := handler(ctx, nil, SearchToolArgument{Query: query})
 

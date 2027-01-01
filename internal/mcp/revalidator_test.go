@@ -93,7 +93,7 @@ func TestSearchToolHandler_RevalidatesBeforeSearcherAccess(t *testing.T) {
 	searcher := tracingSearcher{trace: &trace}
 	revalidator := tracingRevalidator{trace: &trace}
 
-	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, revalidator, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
+	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, nil, revalidator, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 	_, _, err := handler(context.Background(), &mcp.CallToolRequest{}, SearchToolArgument{Query: "test"})
 
 	require.NoError(t, err)

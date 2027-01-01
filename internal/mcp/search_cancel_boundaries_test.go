@@ -23,7 +23,7 @@ func TestSearchToolHandler_CancelledDuringRevalidationReturnsContextError(t *tes
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			searcher := &TestMockSearcher{}
-			handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher,
+			handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, nil,
 				revalidatorFunc(func(context.Context) { cancel() }),
 				config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 
@@ -46,7 +46,7 @@ func TestSearchToolHandler_CancelledQueryOfManyTermsReturnsContextError(t *testi
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	searcher := &TestMockSearcher{}
-	handler := NewSearchToolHandler(logger, searcher, noopRevalidator{},
+	handler := NewSearchToolHandler(logger, searcher, nil, noopRevalidator{},
 		config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 
 	result, output, err := handler(ctx, nil, SearchToolArgument{Query: query})

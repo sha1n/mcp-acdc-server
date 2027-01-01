@@ -295,3 +295,62 @@ func TestResourceProvider_SourceByPath_UsesNativeSeparatorsAsSlashKey(t *testing
 	require.True(t, ok)
 	require.Equal(t, "acdc://nested", got.URI)
 }
+
+func newOntologyProvider(t *testing.T, spec *domain.OntologySpec) *ResourceProvider {
+	t.Helper()
+	provider, err := NewResourceProvider([]domain.Document{{
+		ID: "acdc://checkout", URI: "acdc://checkout", RelativePath: "checkout.md", Ontology: spec,
+	}}, nil)
+	require.NoError(t, err)
+	return provider
+}
+
+func checkoutSpec() *domain.OntologySpec {
+	return &domain.OntologySpec{
+		ID:   "checkout",
+		Type: domain.EntityModule,
+		Owns: []string{"services/checkout/**"},
+		Relations: map[domain.RelationType][]string{
+			domain.RelationDependsOn: {"pricing"},
+		},
+	}
+}
+
+func TestResourceProvider_Source_ClonesOntology(t *testing.T) {
+	provider := newOntologyProvider(t, checkoutSpec())
+
+	first, ok := provider.Source("acdc://checkout")
+	require.True(t, ok)
+	require.NotNil(t, first.Ontology)
+	first.Ontology.ID = "mutated"
+	first.Ontology.UtilityHub = true
+	first.Ontology.Owns[0] = "mutated/**"
+	first.Ontology.Relations[domain.RelationDependsOn][0] = "mutated"
+	first.Ontology.Relations[domain.RelationGoverns] = []string{"added"}
+
+	second, ok := provider.Source("acdc://checkout")
+	require.True(t, ok)
+	require.Equal(t, checkoutSpec(), second.Ontology)
+}
+
+func TestResourceProvider_Source_OntologyIsolatedFromConstructorInput(t *testing.T) {
+	spec := checkoutSpec()
+	provider := newOntologyProvider(t, spec)
+	spec.ID = "mutated"
+	spec.Owns[0] = "mutated/**"
+	spec.Relations[domain.RelationDependsOn][0] = "mutated"
+
+	got, ok := provider.Source("acdc://checkout")
+
+	require.True(t, ok)
+	require.Equal(t, checkoutSpec(), got.Ontology)
+}
+
+func TestResourceProvider_Source_NilOntologyStaysNil(t *testing.T) {
+	provider := newOntologyProvider(t, nil)
+
+	got, ok := provider.Source("acdc://checkout")
+
+	require.True(t, ok)
+	require.Nil(t, got.Ontology)
+}

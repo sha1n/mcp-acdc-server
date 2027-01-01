@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sha1n/mcp-acdc-server/internal/domain"
+	"github.com/sha1n/mcp-acdc-server/internal/ontology"
 )
 
 var (
@@ -40,6 +42,8 @@ type ResourceProvider struct {
 	chunkByURI   map[string]domain.Chunk
 	sectionByURI map[string][]domain.Chunk
 	transformers []ContentTransformer
+	ontology     *ontology.Graph
+	ontologyDiag ontology.Diagnostics
 }
 
 // NewResourceProvider creates an immutable source and chunk catalog.
@@ -81,10 +85,33 @@ func NewResourceProvider(sources []domain.Document, chunks []domain.Chunk, opts 
 		provider.sectionByURI[sectionURI] = append(provider.sectionByURI[sectionURI], copy)
 	}
 
+	provider.ontology, provider.ontologyDiag = ontology.Build(provider.sources)
+
 	for _, option := range opts {
 		option(provider)
 	}
 	return provider, nil
+}
+
+// Current returns p itself: a standalone snapshot is always its own current
+// snapshot, which lets it serve where a CatalogHolder is expected.
+func (p *ResourceProvider) Current() *ResourceProvider {
+	return p
+}
+
+// Ontology returns the ontology graph built from this snapshot's documents.
+func (p *ResourceProvider) Ontology() *ontology.Graph {
+	return p.ontology
+}
+
+// OntologyDiagnostics returns a copy of the problems found while building
+// the graph; callers may modify the result without affecting the provider.
+func (p *ResourceProvider) OntologyDiagnostics() ontology.Diagnostics {
+	return ontology.Diagnostics{
+		Dangling:       slices.Clone(p.ontologyDiag.Dangling),
+		DuplicateAlias: slices.Clone(p.ontologyDiag.DuplicateAlias),
+		OwnsConflicts:  slices.Clone(p.ontologyDiag.OwnsConflicts),
+	}
 }
 
 // ListResources lists all available source resources.
@@ -186,7 +213,23 @@ func (p *ResourceProvider) chunkSource(chunk domain.Chunk) domain.Document {
 func cloneSource(source domain.Document) domain.Document {
 	source.Keywords = append([]string(nil), source.Keywords...)
 	source.PathLabels = append([]string(nil), source.PathLabels...)
+	source.Ontology = cloneOntology(source.Ontology)
 	return source
+}
+
+func cloneOntology(spec *domain.OntologySpec) *domain.OntologySpec {
+	if spec == nil {
+		return nil
+	}
+	clone := *spec
+	clone.Owns = slices.Clone(spec.Owns)
+	if spec.Relations != nil {
+		clone.Relations = make(map[domain.RelationType][]string, len(spec.Relations))
+		for relation, targets := range spec.Relations {
+			clone.Relations[relation] = slices.Clone(targets)
+		}
+	}
+	return &clone
 }
 
 func cloneChunk(chunk domain.Chunk) domain.Chunk {

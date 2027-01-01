@@ -212,7 +212,7 @@ func TestCreateServer_InitializeCapabilitiesWithEmptyCatalog(t *testing.T) {
 // initializeCapabilities returns the capabilities from the initialize result,
 // both typed and as a JSON map: the Go Logging field is deprecated (SEP-2577)
 // while the server still advertises it, so logging is checked via JSON.
-func initializeCapabilities(t *testing.T, metadata domain.Manifest, resourceProvider resources.Catalog, promptProvider *prompts.PromptProvider) (*mcp.ServerCapabilities, map[string]json.RawMessage) {
+func initializeCapabilities(t *testing.T, metadata domain.Manifest, resourceProvider CatalogSource, promptProvider *prompts.PromptProvider) (*mcp.ServerCapabilities, map[string]json.RawMessage) {
 	t.Helper()
 	server, _ := CreateServer(slog.New(slog.DiscardHandler), metadata, resourceProvider, promptProvider, &mockSearcher{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences}, nil)
 	require.NotNil(t, server)

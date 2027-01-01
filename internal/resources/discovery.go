@@ -22,6 +22,9 @@ import (
 type DiscoveryResult struct {
 	Documents []domain.Document
 	Chunks    []domain.Chunk
+	// UnparsedOntologyBlocks counts documents whose frontmatter has an
+	// ontology key that was left unparsed because of WithoutOntology.
+	UnparsedOntologyBlocks int
 }
 
 // discoveryOps keeps filesystem operations explicit for deterministic error
@@ -48,7 +51,8 @@ func defaultDiscoveryOps() discoveryOps {
 // type), nor the handling of individual unreadable, unparsable or
 // unaddressable documents, which buildCatalog skips under every policy.
 type discoverPolicy struct {
-	lenient bool
+	lenient      bool
+	skipOntology bool
 }
 
 // DiscoverOption configures discovery behavior.
@@ -62,6 +66,13 @@ type DiscoverOption func(*discoverPolicy)
 // before any policy is applied.
 func WithLenientIndex() DiscoverOption {
 	return func(p *discoverPolicy) { p.lenient = true }
+}
+
+// WithoutOntology leaves frontmatter ontology blocks unparsed, so no document
+// carries an ontology spec and no ontology warning is logged. Documents with
+// an ontology key are counted in DiscoveryResult.UnparsedOntologyBlocks.
+func WithoutOntology() DiscoverOption {
+	return func(p *discoverPolicy) { p.skipOntology = true }
 }
 
 func resolvePolicy(opts []DiscoverOption) discoverPolicy {
@@ -105,10 +116,10 @@ func Discover(ctx context.Context, logger *slog.Logger, cp *content.ContentProvi
 }
 
 func discoverWithOps(ctx context.Context, logger *slog.Logger, cp *content.ContentProvider, index *domain.ManifestIndex, scheme string, ops discoveryOps, opts ...DiscoverOption) (DiscoveryResult, error) {
-	if index == nil {
-		return discoverLegacy(ctx, logger, cp, scheme, ops)
-	}
 	policy := resolvePolicy(opts)
+	if index == nil {
+		return discoverLegacy(ctx, logger, cp, scheme, ops, policy)
+	}
 
 	root, selected, err := selectConfiguredFiles(ctx, cp, index, ops, policy)
 	if err != nil {
@@ -126,7 +137,7 @@ func discoverWithOps(ctx context.Context, logger *slog.Logger, cp *content.Conte
 	for i, file := range selected {
 		paths[i] = file.path
 	}
-	return buildCatalog(ctx, logger, root, paths, scheme, ops)
+	return buildCatalog(ctx, logger, root, paths, scheme, ops, policy)
 }
 
 // selectedFile is a member of the file set a Discover call would select,
@@ -267,7 +278,7 @@ func (s *configuredSelector) visitFile(filePath string, entry fs.DirEntry) error
 	return nil
 }
 
-func discoverLegacy(ctx context.Context, logger *slog.Logger, cp *content.ContentProvider, scheme string, ops discoveryOps) (DiscoveryResult, error) {
+func discoverLegacy(ctx context.Context, logger *slog.Logger, cp *content.ContentProvider, scheme string, ops discoveryOps, policy discoverPolicy) (DiscoveryResult, error) {
 	_, files, err := selectLegacyFiles(ctx, cp, ops)
 	if err != nil {
 		return DiscoveryResult{}, err
@@ -306,6 +317,7 @@ func discoverLegacy(ctx context.Context, logger *slog.Logger, cp *content.Conten
 		source := buildParsedSource(parsed, content.SourceOptions{
 			URI: uri, FilePath: file.path, RelativePath: file.relativePath, Raw: raw,
 		})
+		applyOntologyPolicy(logger, policy, &result, &source, parsed.Metadata, file.relativePath)
 		chunks := chunkParsedSource(source, parsed)
 		result.Documents = append(result.Documents, source)
 		result.Chunks = append(result.Chunks, chunks...)
@@ -377,7 +389,7 @@ func sortSelectedFiles(files []selectedFile) {
 	sort.Slice(files, func(i, j int) bool { return files[i].path < files[j].path })
 }
 
-func buildCatalog(ctx context.Context, logger *slog.Logger, root string, files []string, scheme string, ops discoveryOps) (DiscoveryResult, error) {
+func buildCatalog(ctx context.Context, logger *slog.Logger, root string, files []string, scheme string, ops discoveryOps, policy discoverPolicy) (DiscoveryResult, error) {
 	result := DiscoveryResult{}
 	claimed := make(map[string]string, len(files))
 	skipped := 0
@@ -427,6 +439,7 @@ func buildCatalog(ctx context.Context, logger *slog.Logger, root string, files [
 		source := buildParsedSource(parsed, content.SourceOptions{
 			URI: uri, FilePath: filePath, RelativePath: relativePath, Raw: raw,
 		})
+		applyOntologyPolicy(logger, policy, &result, &source, parsed.Metadata, relativePath)
 		chunks := chunkParsedSource(source, parsed)
 		result.Documents = append(result.Documents, source)
 		result.Chunks = append(result.Chunks, chunks...)
@@ -436,6 +449,31 @@ func buildCatalog(ctx context.Context, logger *slog.Logger, root string, files [
 			"skipped", skipped, "indexed", len(result.Documents), "root", root)
 	}
 	return result, nil
+}
+
+func applyOntologyPolicy(logger *slog.Logger, policy discoverPolicy, result *DiscoveryResult, source *domain.Document, metadata map[string]any, relativePath string) {
+	if !policy.skipOntology {
+		attachOntology(logger, source, metadata, relativePath)
+		return
+	}
+	if _, ok := metadata["ontology"]; ok {
+		result.UnparsedOntologyBlocks++
+	}
+}
+
+// attachOntology sets source.Ontology from the frontmatter's ontology block.
+// An invalid block costs only the ontology: the document stays indexed as
+// plain Markdown, matching the per-document skip policy of discovery.
+func attachOntology(logger *slog.Logger, source *domain.Document, metadata map[string]any, relativePath string) {
+	spec, warnings, err := content.ParseOntology(metadata)
+	if err != nil {
+		logger.Warn("Ignoring invalid ontology block", "file", relativePath, "error", err)
+		return
+	}
+	for _, warning := range warnings {
+		logger.Warn("Ontology block warning", "file", relativePath, "warning", warning)
+	}
+	source.Ontology = spec
 }
 
 func skipSelectedFile(logger *slog.Logger, reason, relativePath string, err error) {

@@ -13,6 +13,8 @@ type Document struct {
 	BodyStartLine int
 	Keywords      []string
 	PathLabels    []string
+	// Ontology is nil when the document is not an ontology entity.
+	Ontology *OntologySpec
 }
 
 type Chunk struct {

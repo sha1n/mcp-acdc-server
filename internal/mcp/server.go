@@ -7,7 +7,6 @@ import (
 	"github.com/sha1n/mcp-acdc-server/internal/config"
 	"github.com/sha1n/mcp-acdc-server/internal/domain"
 	"github.com/sha1n/mcp-acdc-server/internal/prompts"
-	"github.com/sha1n/mcp-acdc-server/internal/resources"
 	"github.com/sha1n/mcp-acdc-server/internal/search"
 )
 
@@ -16,6 +15,12 @@ const (
 	ToolNameSearch = "search"
 	// ToolNameRead is the name of the read tool
 	ToolNameRead = "read"
+	// ToolNameEntitySubgraph is the name of the ontology subgraph tool
+	ToolNameEntitySubgraph = "get_entity_subgraph"
+	// ToolNameBlastRadius is the name of the ontology blast radius tool
+	ToolNameBlastRadius = "get_blast_radius"
+	// ToolNameCheckBoundary is the name of the ontology boundary check tool
+	ToolNameCheckBoundary = "check_boundary"
 )
 
 // CreateServer creates and configures the MCP server. The returned
@@ -28,7 +33,7 @@ const (
 func CreateServer(
 	logger *slog.Logger,
 	metadata domain.Manifest,
-	catalog resources.Catalog,
+	catalog CatalogSource,
 	promptProvider *prompts.PromptProvider,
 	searchService search.Searcher,
 	searchSettings config.SearchSettings,
@@ -72,12 +77,29 @@ func CreateServer(
 		logger.Info("Registered prompt", "name", name)
 	}
 
-	// Register Tools
-	RegisterSearchTool(logger, s, searchService, revalidator, searchSettings, metadata.GetToolMetadata(ToolNameSearch))
+	registerTools(logger, s, metadata, catalog, searchService, searchSettings, revalidator)
+
+	return s, registrar
+}
+
+// registerTools registers search and read, plus the ontology tools when the
+// manifest enables the ontology. Without it, manifest overrides of ontology
+// tools are ignored.
+func registerTools(logger *slog.Logger, s *mcp.Server, metadata domain.Manifest, catalog CatalogSource, searchService search.Searcher, searchSettings config.SearchSettings, revalidator Revalidator) {
+	if metadata.OntologyEnabled() {
+		RegisterSearchTool(logger, s, searchService, catalog, revalidator, searchSettings, metadata.SearchToolMetadata())
+	} else {
+		registerPlainSearchTool(logger, s, searchService, revalidator, searchSettings, metadata.SearchToolMetadata())
+	}
 	logger.Info("Registered tool", "name", ToolNameSearch)
 
 	RegisterReadTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameRead))
 	logger.Info("Registered tool", "name", ToolNameRead)
 
-	return s, registrar
+	if !metadata.OntologyEnabled() {
+		return
+	}
+	RegisterEntitySubgraphTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameEntitySubgraph))
+	RegisterBlastRadiusTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameBlastRadius))
+	RegisterCheckBoundaryTool(logger, s, catalog, revalidator, metadata.GetToolMetadata(ToolNameCheckBoundary))
 }

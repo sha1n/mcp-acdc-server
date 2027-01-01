@@ -74,7 +74,7 @@ func runLoggedSearch(t *testing.T, ctx context.Context, searcher search.Searcher
 	t.Helper()
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	handler := NewSearchToolHandler(logger, searcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
+	handler := NewSearchToolHandler(logger, searcher, nil, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 
 	result, _, err := handler(ctx, nil, SearchToolArgument{Query: "widget"})
 
@@ -223,7 +223,7 @@ func cancelledHandlerCall(t *testing.T, query string) (*mcp.CallToolResult, *Sea
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	searcher := &TestMockSearcher{}
-	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, noopRevalidator{},
+	handler := NewSearchToolHandler(slog.New(slog.DiscardHandler), searcher, nil, noopRevalidator{},
 		config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 	result, output, err := handler(ctx, nil, SearchToolArgument{Query: query})
 	return result, output, searcher, err

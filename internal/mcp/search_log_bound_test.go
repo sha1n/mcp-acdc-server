@@ -19,7 +19,7 @@ func runSearchWithJSONLogs(t *testing.T, ctx context.Context, query string, sear
 	t.Helper()
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	handler := NewSearchToolHandler(logger, searcher, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
+	handler := NewSearchToolHandler(logger, searcher, nil, noopRevalidator{}, config.SearchSettings{MaxResults: 10, ResultMode: config.SearchResultModeReferences})
 
 	_, structured, _ := handler(ctx, nil, SearchToolArgument{Query: query})
 
