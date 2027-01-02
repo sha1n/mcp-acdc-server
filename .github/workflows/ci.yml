@@ -96,7 +96,7 @@ jobs:
           ACDC_TEST_CHROME: ${{ steps.setup-chrome.outputs.chrome-path }}
           ACDC_REQUIRE_BROWSER: "1"
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: ./coverage.out
           fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
@@ -279,7 +279,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Update Docker Hub repository overview
-        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        uses: peter-evans/dockerhub-description@19aa72802ae6730a0c3106ae5a7927a91d2177d4 # v5.0.1
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           # Requires a Docker Hub PAT with read/write/delete scope; the
